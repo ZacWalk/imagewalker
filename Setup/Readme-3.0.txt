@@ -8,8 +8,8 @@ For the portable ZIP, extract the whole archive into a writable folder. Open
 x64 on a 64-bit Intel or AMD PC, or x86 on a 32-bit PC, and run
 imagewalker30.exe.
 
-ImageWalker 3.0 (2026) browses and edits photos, plays video and audio, and
-converts, renames and synchronizes files. Use it on Windows 10 or 11, and
+ImageWalker 3.0 (2026) browses and edits photos, plays and trims video and
+audio, and converts, resizes and renames files. Use it on Windows 10 or 11, and
 press F1 to open its guide. On Windows N, video and audio playback may require
 the Windows Media Feature Pack. ImageWalker 1.0 to 2.3 are a separate download,
 the ImageWalker Legacy Collection, at https://imagewalker.com/.
