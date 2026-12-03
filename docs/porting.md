@@ -1,7 +1,7 @@
 # Modern Windows build constraints
 
 Follow these rules when building ImageWalker 1.0 and the WTL releases (2.0, 2.2
-and 2.3). See [build.md](build.md#older-windows) for OS support.
+and 2.3). See [deployment.md](deployment.md#supported-windows) for OS support.
 
 - ImageWalker 1.0 uses the Windows SDK, the C++ standard library and libfiles.
   Keep ATL, WTL and libdesktop out of its headers, resources and link graph,

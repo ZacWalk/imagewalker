@@ -1,7 +1,7 @@
 #requires -Version 7.4
 # Builds, tests, signs and packages ImageWalker's two products from this checkout: ImageWalker 3.0, and the Legacy
 # Collection of 1.0, 2.0, 2.2 and 2.3. Each gets a setup, a portable ZIP, SHA256SUMS.txt and imagewalker-release.json
-# in a folder of its own, which tools\publish-release.ps1 publishes (docs/build.md#releases).
+# in a folder of its own, which tools\publish-release.ps1 publishes (docs/deployment.md).
 [CmdletBinding()]
 param(
     [ValidatePattern('^[0-9A-Fa-f]{40}$')]

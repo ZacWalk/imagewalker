@@ -33,8 +33,8 @@ screen or feature limit. ImageWalker 3.0 and the Legacy Collection of 1.0 to 2.3
 each come as a setup and a portable ZIP of both architectures, from
 [imagewalker.com](https://imagewalker.com/) or
 [GitHub Releases](https://github.com/ZacWalk/imagewalker/releases); see
-[build.md](docs/build.md#releases) for packaging and Windows requirements. For
-help or to report a bug, use
+[deployment.md](docs/deployment.md) for releases, installs and Windows
+requirements. For help or to report a bug, use
 [GitHub Issues](https://github.com/ZacWalk/imagewalker/issues).
 
 ## Screenshots
@@ -100,6 +100,7 @@ cmake --preset linux-release && cmake --build --preset linux-release && ctest --
 | Document | Subject |
 |---|---|
 | [build.md](docs/build.md) | Toolchain, build, tests, help and dependencies |
+| [deployment.md](docs/deployment.md) | Packaging, signing, publishing, imagewalker.com and how installs update |
 | [layout.md](docs/layout.md) | Where things live and who owns them |
 | [imaging.md](docs/imaging.md) | Shared imaging architecture, adapters and validation |
 | [app-rules.md](docs/app-rules.md) | Rules for all five applications |

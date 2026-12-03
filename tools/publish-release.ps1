@@ -1,7 +1,7 @@
 #requires -Version 7.4
 # Publishes one product folder that tools\package-release.ps1 wrote as a GitHub release: it tags the commit the
 # package was built from and uploads the setup, the portable ZIP, SHA256SUMS.txt and imagewalker-release.json.
-# ImageWalker 3.0 becomes the repository's latest release; the Legacy Collection never does (docs/build.md#releases).
+# ImageWalker 3.0 becomes the repository's latest release; the Legacy Collection never does (docs/deployment.md).
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]

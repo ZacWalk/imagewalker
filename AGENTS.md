@@ -15,6 +15,7 @@ commands and indexes every document.
 | [docs/imaging.md](docs/imaging.md) | Any change to shared image loading, codecs or manipulation |
 | [docs/workflows-3.0.md](docs/workflows-3.0.md) | Any change to the ImageWalker 3.0 task views |
 | [docs/build.md](docs/build.md) | Any change to CMake, presets, tests, help or dependencies |
+| [docs/deployment.md](docs/deployment.md) | Any change to packaging, setup, signing, releases or the site's downloads |
 | [docs/warnings.md](docs/warnings.md) | Fixing or suppressing a compiler warning or a clang-tidy finding |
 | [docs/known-issues.md](docs/known-issues.md) | Fixing or finding anything a user of a release would notice |
 

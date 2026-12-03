@@ -65,10 +65,8 @@ x64 binaries in place. The `vs` preset makes a Visual Studio solution in
 `build/vs`, whose `vs-debug` and `vs-release` build and CTest presets select
 Debug and RelWithDebInfo. `ide` generates that solution, and `--yes` opens it.
 
-The applications are portable: keep the chosen executables, the dictionaries in
-`exe\dic` and the optional `imagewalker30-tools.json` together in a writable
-folder. Each executable carries its help; nothing needs installing, registering
-or elevation.
+The applications are portable; [deployment.md](deployment.md#how-installs-update)
+says what a copy needs beside them.
 
 ### Timed screenshots
 
@@ -204,87 +202,9 @@ backends from.
 
 ## Releases
 
-ImageWalker ships as two products, each a signed setup and a portable ZIP,
-published as GitHub releases that [imagewalker.com](https://imagewalker.com/)
-links to:
-
-| Product | Editions | Version | Tag |
-|---|---|---|---|
-| ImageWalker 3.0 | 3.0 | `IW30_VERSION` in `src30/CMakeLists.txt`, which its version resource and About box show | `v3.0.0.8` |
-| ImageWalker Legacy Collection | 1.0, 2.0, 2.2 and 2.3 | A year and month, given when packaging; the editions keep their own versions | `legacy-2026.12` |
-
-Raise `IW30_VERSION` in a commit of its own for each 3.0 release. Release the
-Legacy Collection only when 1.0 to 2.3, or the libraries they link, change.
-
-Install NSIS 3.08 or later and the Windows SDK's SignTool on an x64 build PC,
-select the thumbprint of the current code-signing certificate in the current
-user's Personal store, and connect its key's signing service. From PowerShell
-7.4 or later, at a clean commit that is on GitHub:
-
-```powershell
-.\dd.ps1 package --legacy-version 2026.12 --certificate <publisher-thumbprint> --yes
-.\dd.ps1 release --package out\release-<time>\3.0 --notes <changes.md> --yes
-.\dd.ps1 release --package out\release-<time>\legacy --yes
-```
-
-`package` runs `tools\package-release.ps1`, which builds and tests both
-architectures in separate shipping trees, using the published dependency pins,
-never a sibling checkout. It copies each product's release binaries, notices
-and Readme into its payload, with the dictionaries for the Legacy Collection
-and the tools configuration for 3.0, verifies each executable's version and
-architecture, and requires valid timestamped Authenticode signatures. Each
-product's folder holds its setup, its portable ZIP with `x86\` and `x64\`,
-`SHA256SUMS.txt`, and `imagewalker-release.json`, which records the commit and
-the dependency pins. `--unsigned true` packages any tree without signing, to
-test setup; `release` refuses such a package.
-
-`release` runs `tools\publish-release.ps1`. It tags the package's commit and
-publishes the GitHub release with those four files, under notes that start with
-the `--notes` file and name the source. ImageWalker 3.0 becomes the latest
-release; the Legacy Collection never does. The tag includes these build
-instructions and the dependency pins needed to obtain the corresponding source
-and relink (see the [licence requirements](../README.md#licence)), and 3.0's
-`Licenses\FFmpeg.txt` names FFmpeg's revision, source and configuration. To
-relink with a modified library, select its checkout with
-`FETCHCONTENT_SOURCE_DIR_LIBFILES` or `FETCHCONTENT_SOURCE_DIR_LIBDESKTOP`.
-
-Each setup installs the native set into the current user's writable folder:
-3.0 with one Start shortcut, the Legacy Collection with four in a Start folder.
-Setup and its uninstaller are signed. Uninstall leaves user settings, tools
-configuration, logs and recovery data intact. Update and uninstall check
-managed files before changing anything and report the path of any locked or
-inaccessible file; close every edition before upgrading. The preflight does not
-provide rollback for a later I/O failure.
-
-The ImageWalker Collection, up to 3.0.0.7, installed all five editions in one
-folder. The Legacy Collection keeps its uninstall entry, so it updates such an
-install in place, keeping the settings of 1.0 to 2.3, and removes its 3.0. The
-3.0 setup moves 3.0's settings, tools configuration and undo history from that
-folder into its own. Either order leaves the same result.
-
-Before publishing, clean-install and update on Windows 10 and 11, including
-over a 3.0.0.7 Collection with the two setups run in each order. Launch every
-Start shortcut and verify its About version, F1 topics and settings
-persistence; uninstall and confirm the shortcuts disappear and settings remain.
-Extract each portable ZIP to a writable path with spaces and run from both
-directories on x64; use a native 32-bit Windows 10 machine or VM for the x86
-setup branch. Exercise browse, zoom and fullscreen in 1.0, descriptions and
-print preview in 2.x, tagging and metadata in 2.3, and video/audio, Edit/Convert
-and Rename/Undo on expendable copies in 3.0. Check Windows N separately if
-advertising its media support.
-
-### Older Windows
-
-Advertise both products for Windows 10 and 11 on x86/x64, as the OS's
-architecture supports. The 1.0 and 2.x targets use Windows 7-era SDK
-declarations and a 6.01 subsystem header, but that proves no OS compatibility:
-the [v145 toolset](https://learn.microsoft.com/en-us/cpp/overview/what-s-new-for-msvc?view=msvc-180)
-does not target Windows 7, 8 or 8.1, and its x86 legacy builds import
-`GetSystemTimePreciseAsFileTime`, which Windows 7 lacks. ImageWalker 3.0 is a
-modern Windows build. A Windows 7 edition would need a separate v143 toolchain
-investigation and tests on Windows 7 SP1 (both architectures, including signed
-setup, browsing and Help); do not infer support from the manifest or linker
-switches.
+[deployment.md](deployment.md) describes packaging, signing and publishing
+ImageWalker 3.0 and the Legacy Collection, updating imagewalker.com, how installs
+update, and the Windows versions to advertise.
 
 ## Compilation
 
@@ -452,11 +372,14 @@ ImageWalker's (`"method": "application"`).
 
 A sibling `..\libfiles`, `..\libdesktop` or `..\lib64` checkout is built instead
 of the pin, and configuring says so, unless `-DDD_SIBLINGS=OFF`; CI and the
-shipping build use the pins. `third-party/CMakeLists.txt` owns every recipe,
-version, patch, archive hash, option and linking adapter except the codecs',
-which libfiles builds by its own recipes: libjpeg-turbo, libpng over zlib-ng,
-libwebp, giflib and libtiff, with NASM when none is on the path. libfiles pins
-their versions and SHA-256 hashes in its
+shipping build use the pins. To build or relink with a modified library, select
+its source with `FETCHCONTENT_SOURCE_DIR_LIBFILES`,
+`FETCHCONTENT_SOURCE_DIR_LIBDESKTOP` or, for FFmpeg,
+`FETCHCONTENT_SOURCE_DIR_IW_FFMPEG_SOURCE`. `third-party/CMakeLists.txt` owns
+every recipe, version, patch, archive hash, option and linking adapter except
+the codecs', which libfiles builds by its own recipes: libjpeg-turbo, libpng
+over zlib-ng, libwebp, giflib and libtiff, with NASM when none is on the path.
+libfiles pins their versions and SHA-256 hashes in its
 [cmake/dd-dependencies.json](https://github.com/ZacWalk/libfiles/blob/main/cmake/dd-dependencies.json);
 ImageWalker builds them as of its pinned commit. `iw::jpeg`, `iw::png`,
 `iw::zlib`, `iw::webp`, `iw::gif` and `iw::tiff` name its codec targets. Its
@@ -474,11 +397,9 @@ position-independent code. FFmpeg has no network or file protocols enabled; the
 application supplies local input and staged output. The other editions do not
 link FFmpeg.
 
-FFmpeg is statically linked under LGPL 2.1 or later. Before distributing a 3.0
-binary, include FFmpeg's attribution, its licence, the corresponding source,
-and the materials and instructions to relink the exact ImageWalker build with a
-modified library. Keep the FFmpeg revision and configuration with the release
-materials; see [FFmpeg's legal guidance](https://ffmpeg.org/legal.html).
+FFmpeg is statically linked under LGPL 2.1 or later;
+[deployment.md](deployment.md#licences-and-source) says what a distributed 3.0
+binary carries.
 
 libopenmpt is built from its release's sources, as Diffractor builds it, with
 none of its tools, tests or optional codecs, and is statically linked under its

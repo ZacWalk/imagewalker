@@ -97,7 +97,7 @@ if(NOT WIN32)
 endif()
 
 # The release version: the version resource and About box, and the version its setup, ZIP and GitHub release carry
-# (docs/build.md#releases).
+# (docs/deployment.md).
 set(IW30_VERSION 3.0.0.8)
 
 libdesktop_add_app(imagewalker30

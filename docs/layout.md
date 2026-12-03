@@ -17,8 +17,8 @@
 | `third-party` | CMake recipes, versions and patches for the fetched dependencies |
 | `Help` | Help sources for all five applications, with separate 3.0 topics; 3.0 embeds its pages and opens them in the browser |
 | `res-extra` | Icons, bitmaps and cursors kept outside the built resource scripts |
-| `Setup` | Installer artwork and licence text, not used by the build |
-| `tools` | Help compiler, checkers and capture script, the 3.0 agent-session test, the project commands and the dd contract test |
+| `Setup` | The setup script, artwork and each product's Readme, used by packaging rather than the build |
+| `tools` | Help compiler, checkers and capture script, the 3.0 agent-session test, the packaging and publishing scripts, the project commands and the dd contract test |
 | `exe` | Windows executables, PDBs, ini files, logs, dictionaries, tool configuration and CHM output |
 | `build` | Generated build trees; a Linux build writes its executable, settings and logs in its tree's `exe` |
 | `docs` | Repository reference documents |
