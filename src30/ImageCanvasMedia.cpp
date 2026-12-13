@@ -75,6 +75,8 @@ namespace iw
 		::ui::media_text text;
 		text.play_keys = "Space";
 		text.mute_keys = "F7";
+		text.seek_keys = ::platform::format_keyboard_accelerator(
+			{{::platform::key::comma, 0}, {::platform::key::period, 0}});
 		::ui::media_transport_events events;
 		// The transport is the canvas's, and calls these while both are there; through the scope all the same, as a
 		// control let go in the middle of its own event lasts until the event returns.
@@ -120,6 +122,24 @@ namespace iw
 	bool ImageCanvas::media_playing() const
 	{
 		return player_ && media_preview() && player_->status().state == media::PlaybackState::playing;
+	}
+
+	bool ImageCanvas::can_seek_steps() const
+	{
+		if (!player_ || !media_preview()) return false;
+		const auto& status = player_->status();
+		return status.canSeek && status.duration > 0 &&
+		       (media::can_play(status.state) || status.state == media::PlaybackState::playing);
+	}
+
+	void ImageCanvas::seek_steps(const int steps)
+	{
+		if (!steps || !can_seek_steps()) return;
+		const auto& status = player_->status();
+		const auto step = static_cast<std::int64_t>(
+			std::llround(::ui::default_media_seek_step * static_cast<double>(media::ticksPerSecond)));
+		player_->seek(std::clamp(status.position + steps * step, std::int64_t{}, status.duration));
+		update_transport();
 	}
 
 	void ImageCanvas::open_player(const bool play)

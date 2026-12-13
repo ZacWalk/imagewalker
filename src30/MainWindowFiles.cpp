@@ -223,10 +223,12 @@ namespace iw
 			return menu_command(std::move(text), scope_.guard(std::move(invoke)), enabled, icon);
 		};
 
-		// Cut, copy, paste, rename and delete side by side along the top, as Diffractor's menus have them.
+		// Cut, copy, paste, rename and delete side by side along the top, as Diffractor's menus have them. Copy copies
+		// text selected in the panel while it has the keyboard.
+		const bool textSelected = canvas().text_selected();
 		auto row = std::make_shared<::ui::command>();
 		row->buttons = {guarded("Cut", [this] { copy_selected(true); }, any, icon_index::cut),
-		                guarded("&Copy", [this] { copy_selected(false); }, any, icon_index::copy),
+		                guarded("&Copy", [this] { copy_selected(false); }, any || textSelected, icon_index::copy),
 		                guarded("&Paste", [this] { paste_files(); }, pasteable, icon_index::paste),
 		                guarded("&Rename", [this] { rename_selected(); }, one, icon_index::rename),
 		                guarded("&Delete", [this] { delete_selected(); }, any, icon_index::del)};
@@ -465,6 +467,13 @@ namespace iw
 
 	void MainWindow::copy_selected(const bool cut)
 	{
+		// While the panel's text has the keyboard, Copy copies what is selected in it, and Cut does nothing rather than
+		// cut the file being shown.
+		if (build_command_context().focus == FocusTarget::canvas && canvas().text_selected())
+		{
+			if (!cut) canvas().copy_text_selection();
+			return;
+		}
 		const auto paths = selected_paths();
 		if (paths.empty()) return;
 		const auto items = items_of(paths);

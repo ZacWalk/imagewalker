@@ -128,6 +128,11 @@ namespace iw::files
 		std::wstring copyrightCredit;
 		std::wstring copyrightSource;
 		std::wstring copyrightUrl;
+		// What Windows' Explorer shows first of a photo's title, comment and subject: its own XP tags, else the EXIF
+		// ones it reads next.
+		std::wstring windowsTitle;
+		std::wstring windowsComment;
+		std::wstring windowsSubject;
 		std::wstring retroSystem;
 		std::wstring retroGame;
 		std::vector<std::wstring> retroContents;
@@ -202,6 +207,18 @@ namespace iw::files
 	std::vector<std::filesystem::path> scan_folder(const std::filesystem::path& folder, const std::stop_token& stop,
 	                                               const std::function<void(size_t, size_t)>& progress = {});
 	Metadata read_metadata(const std::filesystem::path& path);
+
+	// One of Windows' texts that is not the photo's own, as the description section lists it beside the photo's.
+	struct WindowsDifference
+	{
+		std::string_view name;
+		std::string_view id;
+		std::wstring text;
+	};
+
+	// Diffractor's prop::windows_differences: Windows' title, subject and comment where each is another text than the
+	// photo's own title, description and comment - not merely Windows' line breaks or the space around it.
+	std::vector<WindowsDifference> windows_differences(const Metadata& metadata);
 	std::wstring read_colour_profile(const std::filesystem::path& path);
 	// The upright dimensions: a photo stored on its side reports its height as its width.
 	bool read_dimensions(const std::filesystem::path& path, int& width, int& height);

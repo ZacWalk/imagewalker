@@ -54,7 +54,7 @@ CTest presets. Configure and build `x86-release` in the **x64_x86 Cross Tools
 Command Prompt for VS 2026**; its binaries go to `exe\x86\`, leaving the default
 x64 binaries in place. The `vs` preset makes a Visual Studio solution in
 `build/vs`, whose `vs-debug` and `vs-release` build and CTest presets select
-Debug and RelWithDebInfo. `ide` generates that solution, and `--yes` opens it.
+Debug and RelWithDebInfo. `ide` generates that solution.
 
 The applications are portable; [deployment.md](deployment.md#how-installs-update)
 says what a copy needs beside them.
@@ -137,14 +137,15 @@ python tools\test_iw30_mcp.py .\exe\imagewalker30d.exe
 ```
 
 The README's picture of 3.0 is a session's screenshot, taken through
-libdesktop's client, `tools/mcp_client.py`, of a folder of photos with the
-folder tree hidden and one photo selected:
+libdesktop's client, `tools/mcp_client.py`, of the sample collection in
+`C:\diffractor\collection` that Diffractor's screenshots show, with a profile of
+its own, the folder tree hidden and one photo selected:
 
 ```powershell
 python ..\libdesktop\tools\mcp_client.py --exe .\exe\imagewalker30.exe --size 1280x800 `
-  --args "/profile:C:\Temp\iw30-shot" "C:\Sample Photos" --call wait_until_idle `
-  --call command_run command=folder_tree --call select names=photo.jpg `
-  --call screenshot path=docs\screenshots\imagewalker-3.0.png
+  --args "/profile:C:\Temp\iw30-shot" "C:\diffractor\collection" --call wait_until_idle `
+  --call command_run command=folder_tree --call select names=247622535_15cd0f677d_o.jpg `
+  --call wait_until_idle --call screenshot path=docs\screenshots\imagewalker-3.0.png
 ```
 
 ## Linux

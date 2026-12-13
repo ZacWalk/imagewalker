@@ -440,6 +440,7 @@ namespace iw
 		stripOffset_ = 0;
 		comparisonImage_ = {};
 		comparisonPath_.clear();
+		comparedVideos_ = {};
 		comparisonView_.sourceWidth = comparisonView_.sourceHeight = 0;
 		comparisonView_.zoom.set_source({});
 		++comparisonGeneration_;
@@ -543,6 +544,7 @@ namespace iw
 			comparisonView_.zoom.set_source({});
 			load(files_[index]);
 		}
+		restart_compared_videos();
 		ensure_visible(index);
 		notify_selection();
 	}
@@ -620,11 +622,13 @@ namespace iw
 		return false;
 	}
 
-	// Escape, as Diffractor unwinds it: what was turned on last comes off first - a press under way, a Commodore 64
-	// running, the slideshow, a zoom, full screen - and last what plays pauses.
+	// Escape, as Diffractor unwinds it: what was turned on last comes off first - a press under way, text selected in the
+	// panel while it has the keyboard, a Commodore 64 running, the slideshow, a zoom, full screen - and last what plays
+	// pauses.
 	bool ImageCanvas::back_out()
 	{
 		if (escape_controller()) return true;
+		if (clear_text_selection()) return true;
 		if (cancel_transient_state()) return true;
 		if (retro_ && retro_->stop_machine()) return true;
 		if (slideshow_)
@@ -661,9 +665,10 @@ namespace iw
 		return false;
 	}
 
+	// bounds are the canvas's client pixels, as its elements draw them; the menu opens where they are on the screen.
 	void ImageCanvas::track_menu(const core::recti bounds, const std::vector<::ui::command_ptr>& commands)
 	{
-		pane_.frame().track_menu(bounds, commands);
+		pane_.frame().track_menu(bounds.offset(pane_.frame().client_to_screen({})), commands);
 	}
 
 	void ImageCanvas::controller_changed()
@@ -1258,7 +1263,8 @@ namespace iw
 				comparisonView_.sourceWidth = comparisonImage_.width;
 				comparisonView_.sourceHeight = comparisonImage_.height;
 				comparisonView_.zoom.set_source({comparisonImage_.width, comparisonImage_.height});
-				++comparisonGeneration_;
+				// The frame is all the pane is to show: the poster it replaces is no longer waited for.
+				comparisonLoading_.begin(++comparisonGeneration_, 0, 0, false);
 			}
 			invalidate();
 		});
@@ -1289,6 +1295,24 @@ namespace iw
 			::platform::run_ui([deliver = std::move(deliver), a = std::move(a), b = std::move(b)]() mutable
 			{ deliver(std::move(a), std::move(b)); });
 		});
+	}
+
+	void ImageCanvas::restart_compared_videos()
+	{
+		const auto indices = selected_indices();
+		if (!comparing_videos())
+		{
+			comparedVideos_ = {};
+			return;
+		}
+		const std::array pair{files_[indices[0]], files_[indices[1]]};
+		if (paths::equal(pair[0], comparedVideos_[0]) && paths::equal(pair[1], comparedVideos_[1])) return;
+		comparedVideos_ = pair;
+		compareVideoPos_ = 0;
+		// Frames still on their way for the pair before are dropped, and both are read afresh from their start at the
+		// size their panes show, so neither keeps a frame it was scrubbed to.
+		++compareVideoGen_;
+		request_compare_video_frames(0);
 	}
 
 	void ImageCanvas::paint_compare_chrome(const ui::CanvasRenderer& renderer) const
@@ -1488,6 +1512,7 @@ namespace iw
 			else open_player(plays_on_open());
 			break;
 		}
+		restart_compared_videos();
 	}
 
 	void ImageCanvas::select_next()

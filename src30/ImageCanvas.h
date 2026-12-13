@@ -98,6 +98,10 @@ namespace iw
 		bool can_play_media() const;
 		bool media_playing() const;
 		void play_pause();
+		// , and . jump back and on through the video or sound shown by the scrubber's step, playing or paused as it
+		// was, as Diffractor's do; where it cannot seek there is nothing to jump through.
+		bool can_seek_steps() const;
+		void seek_steps(int steps);
 		void toggle_mute();
 		bool muted() const { return playback_.muted; }
 		// The playback options the player follows, as Diffractor's do: how loud, whether what is selected plays at
@@ -269,6 +273,20 @@ namespace iw
 		void step_focus(int direction);
 		// The menu a right-click at point, in the canvas's client pixels, opens.
 		void context_menu(app::pointi screenPoint);
+
+		// The panel's texts - the description and its fields, the metadata's prose - share one selection, which a
+		// press on one gives the keyboard and a press anywhere else takes back, leaving what is selected shown. While
+		// one has the keyboard, Copy copies what is selected in it, Select all selects all of it, and Escape clears it.
+		bool text_has_keyboard() const;
+		bool text_selected() const;
+		bool copy_text_selection() const;
+		bool select_all_text();
+		bool clear_text_selection();
+		void release_texts();
+		// What a right-click at screenPoint on the panel's text or title offers above the files' menu.
+		std::vector<::ui::command_ptr> text_commands(app::pointi screenPoint);
+		// Whether a text the panel shows is at loc, in the canvas's client pixels.
+		bool text_at(core::pointi loc) const;
 
 		// frame_host / element_host
 		void on_window_layout(render::measure_context& mc, core::sizei extent, bool is_minimized) override;
@@ -501,6 +519,8 @@ namespace iw
 		void queue_compare_equality();
 		void update_compare_pixel_equality();
 		void request_compare_video_frames(double position);
+		// Two videos newly compared start together at 0:00, as Diffractor's do, wherever either was left.
+		void restart_compared_videos();
 		bool comparing_videos() const;
 		void paint_compare_chrome(const ui::CanvasRenderer& renderer) const;
 		void paint_zoom_overlay(const ui::CanvasRenderer& renderer) const;
@@ -754,6 +774,10 @@ namespace iw
 		::ui::elements_ptr selectionStack_;
 		::ui::property_tree_state_ptr treeState_;
 		selection_stack::Actions stackActions_;
+		// The actions the panel was built with last, which its menu's commands run, and the item its texts' selection is
+		// in: shown again, the panel keeps it, and another item starts without one.
+		selection_stack::Actions builtActions_;
+		std::filesystem::path textsPath_;
 		int selectionStackWidth_{};
 		int selectionStackHeight_{};
 		app::recti selectionStackBounds_;
@@ -767,6 +791,8 @@ namespace iw
 		double compareVideoPos_{};
 		bool draggingCompareScrubber_{};
 		std::uint64_t compareVideoGen_{};
+		// The pair of videos the scrubber was started for, first and second; empty while none are compared.
+		std::array<std::filesystem::path, 2> comparedVideos_;
 		selection_stack::CompareEquality compareEquality_{selection_stack::CompareEquality::unknown};
 		std::uint64_t compareEqualityGen_{};
 		std::array<app::recti, 4> zoomBarButtons_{}; // Fit, Out, 100%, In

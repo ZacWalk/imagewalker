@@ -158,6 +158,15 @@ namespace iw
 
 	bool ImageCanvas::on_event(const ::ui::frame_event& event)
 	{
+		// A press anywhere takes the keyboard back from the panel's text, a right-click too - its menu is then about
+		// the items - but for one on a text, which gives it the keyboard or offers its own.
+		if (const auto* pd = std::get_if<::ui::pointer_down_event>(&event))
+		{
+			if (pd->button == ::platform::pointer_button::left ||
+			    (pd->button == ::platform::pointer_button::right && !text_at(pd->loc)))
+				release_texts();
+		}
+
 		if (std::holds_alternative<::ui::capture_lost_event>(event))
 		{
 			::ui::element_host::on_event(event);

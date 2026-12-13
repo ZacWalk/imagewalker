@@ -12,6 +12,7 @@ set(IW30_SOURCES
     CanvasRenderer.cpp
     Commands.cpp
     ControlPanel.cpp
+    CrashReports.cpp
     DiagnosticLog.cpp
     Display.cpp
     EditGeometry.cpp
@@ -109,7 +110,7 @@ endif()
 
 # The release version: the version resource and About box, and the version its setup, ZIP and GitHub release carry
 # (docs/deployment.md).
-set(IW30_VERSION 3.0.0.9)
+set(IW30_VERSION 3.0.0.10)
 set(IW30_VERSION "${IW30_VERSION}" PARENT_SCOPE)
 
 libdesktop_add_app(imagewalker30

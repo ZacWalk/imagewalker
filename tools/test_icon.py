@@ -40,6 +40,28 @@ class IconTests(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
+    def test_setup_shows_the_mark_on_its_pages(self) -> None:
+        import struct
+        from generate_icon import HEADER_PATH, WELCOME_PATH
+
+        for path, size in ((HEADER_PATH, (150, 57)), (WELCOME_PATH, (164, 314))):
+            data = path.read_bytes()
+            with self.subTest(picture=path.name):
+                self.assertEqual(size, struct.unpack_from("<ii", data, 18))
+                self.assertEqual(24, struct.unpack_from("<H", data, 28)[0])
+        header = HEADER_PATH.read_bytes()
+        stride = (150 * 3 + 3) & ~3
+
+        def colour(x: int, y: int) -> tuple[int, ...]:
+            offset = 54 + (56 - y) * stride + x * 3
+            return tuple(reversed(header[offset:offset + 3]))
+
+        self.assertEqual((255, 255, 255), colour(10, 28), "the header's left is the pages' white")
+        self.assertIn(colour(150 - 6 - 24, 4 + 10), PALETTE, "the mark sits at its right")
+        script = (ROOT / "Setup/ImageWalker.nsi").read_text(encoding="utf-8")
+        for name in ("installer-header.bmp", "installer-welcome.bmp", r"..\src30\Res\ImageWalker.ico"):
+            self.assertIn(name, script)
+
     def test_all_four_overlaps_form_classic_cycle_at_desktop_sizes(self) -> None:
         # Classic cycle: Yellow covers Green (TL), Green covers Cyan (TR),
         # Cyan covers Red (BR), Red covers Yellow (BL).

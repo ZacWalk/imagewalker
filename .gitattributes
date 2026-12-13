@@ -4,3 +4,5 @@
 /tools/iconlib.py -text linguist-vendored
 /src30/Res/ImageWalker.ico -text
 /src30/Res/app-icon.bmp -text
+/Setup/installer-header.bmp -text
+/Setup/installer-welcome.bmp -text

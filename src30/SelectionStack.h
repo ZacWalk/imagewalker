@@ -63,6 +63,12 @@ namespace iw::selection_stack
 		std::filesystem::path pinnedPath;
 	};
 
-	// Builds the complete libdesktop::ui stack for the current selection.
+	// Builds the complete libdesktop::ui stack for the current selection. Its texts share treeState's selection.
 	::ui::elements_ptr build(const Input& input, const Actions& actions, ::ui::property_tree_state_ptr treeState);
+
+	// What a right-click at loc on the stack offers above the files' menu: on text to read, the link under the pointer
+	// opened or its address copied, and the whole text selected; on a title, the links in it opened and the title
+	// copied. offset is where the stack's content coordinates sit, and redraw shows the text selected.
+	std::vector<::ui::command_ptr> context_commands(::ui::element& stack, core::pointi loc, core::pointi offset,
+	                                                const Actions& actions, const std::function<void()>& redraw);
 }

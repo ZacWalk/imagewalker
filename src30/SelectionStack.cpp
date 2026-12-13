@@ -126,35 +126,230 @@ namespace iw::selection_stack
 			}
 		};
 
-		// Single-line title that elides cleanly with an ellipsis when action icons compete for space.
-		class ElidedTitleElement final : public ::ui::element
+		// A web or mail address in a title, which a click opens.
+		class TitleLinkController final : public ::ui::controller
 		{
-			std::string text_;
-			render::font_face font_;
+			std::function<void(const std::string&)> open_;
+			std::string url_;
+			bool pressed_{};
 
 		public:
-			ElidedTitleElement(std::string text, const render::font_face font, const ::ui::element_options& options) :
-				::ui::element(options), text_(std::move(text)), font_(font)
+			TitleLinkController(::ui::element_host& host, const ::ui::element& title, const ::core::recti bounds,
+			                    std::function<void(const std::string&)> open, std::string url) :
+				::ui::controller(host, title, bounds), open_(std::move(open)), url_(std::move(url))
 			{
-				set_content_kind(::ui::content_kind::text);
+			}
+
+			::platform::cursor cursor() const override { return ::platform::cursor::link; }
+
+			bool on_event(const ::ui::controller_event& event) override
+			{
+				return ::ui::dispatch(event, [this](const ::ui::pointer_down_event& e)
+				{ pressed_ = e.button == ::platform::pointer_button::left; }, [this](const ::ui::pointer_up_event& e)
+				{
+					if (e.button != ::platform::pointer_button::left || !pressed_) return;
+					pressed_ = false;
+					if (_bounds.contains(e.loc) && open_) open_(url_);
+				}, [this](const ::ui::escape_event&) -> bool { return std::exchange(pressed_, false); });
+			}
+		};
+
+		// Single-line title that elides cleanly with an ellipsis when action icons compete for space. The web and mail
+		// addresses in it are links where the whole title shows, which a click opens.
+		class ElidedTitleElement final : public ::ui::text_element_base
+		{
+			std::function<void(const std::string&)> open_;
+			std::vector<::core::url_range> links_;
+			mutable std::vector<std::pair<size_t, ::core::recti>> linkBounds_;
+
+			// Draws the title with its addresses in the links' colour, keeping where each is; false where it cannot be
+			// shaped to find them.
+			bool draw_with_links(render::draw_context& dc, const ::core::recti r, const ::core::pointi offset,
+			                     const ::core::color ink) const
+			{
+				const auto layout = dc.create_text_layout(_font);
+				if (!layout) return false;
+				std::vector<size_t> offsets;
+				offsets.reserve(links_.size() * 2);
+				for (const auto& link : links_)
+				{
+					offsets.push_back(link.start);
+					offsets.push_back(link.end);
+				}
+				layout->update(_text, render::text_style::single_line);
+				const auto xs = layout->offset_xs(offsets, 100000);
+				if (xs.size() != offsets.size()) return false;
+
+				const ::core::color linkInk(::ui::link_foreground_color(), dc.colors.alpha);
+				std::vector<render::text_highlight_t> highlights;
+				for (size_t i = 0; i < links_.size(); ++i)
+				{
+					const auto& link = links_[i];
+					highlights.push_back(
+						{static_cast<uint32_t>(link.start), static_cast<uint32_t>(link.end - link.start), linkInk});
+					const ::core::recti drawn(r.left + xs[i * 2], r.top, r.left + xs[i * 2 + 1], r.bottom);
+					linkBounds_.emplace_back(i, drawn.offset(-offset));
+				}
+				dc.draw_text(_text, highlights, r, _font, render::text_style::single_line, ink, {});
+				return true;
+			}
+
+		public:
+			ElidedTitleElement(std::string text, const render::font_face font, const ::ui::element_options& options,
+			                   std::function<void(const std::string&)> open = {}) :
+				::ui::text_element_base(text, options), open_(std::move(open))
+			{
+				_font = font;
+				_text_style = render::text_style::single_line;
+				if (open_) links_ = ::core::url_ranges(_text);
+			}
+
+			[[nodiscard]] std::string link_url(const size_t index) const
+			{
+				return _text.substr(links_[index].start, links_[index].end - links_[index].start);
 			}
 
 			core::sizei measure(render::measure_context& mc, const int widthLimit) const override
 			{
-				const auto ext = mc.measure_text(text_, font_, render::text_style::single_line,
+				const auto ext = mc.measure_text(_text, _font, render::text_style::single_line,
 				                                 (std::max)(1, widthLimit));
-				return {(std::min)(ext.cx, (std::max)(0, widthLimit)), (std::max)(ext.cy, mc.text_line_height(font_))};
+				return {(std::min)(ext.cx, (std::max)(0, widthLimit)), (std::max)(ext.cy, mc.text_line_height(_font))};
 			}
 
 			void render(render::draw_context& dc, const ::core::pointi offset) const override
 			{
+				linkBounds_.clear();
 				const auto r = bounds.offset(offset);
-				if (r.is_empty() || text_.empty()) return;
-				const auto shown = ::ui::table_layout::fit_text(dc, text_, r.width(), font_);
-				dc.draw_text(shown, r, font_, render::text_style::single_line,
-				             ::core::color(dc.colors.foreground, dc.colors.alpha), {});
+				if (r.is_empty() || _text.empty()) return;
+				const auto shown = ::ui::table_layout::fit_text(dc, _text, r.width(), _font);
+				const auto ink = ::core::color(dc.colors.foreground, dc.colors.alpha);
+				// The addresses are links only where the whole title shows, so where each is can be found.
+				if (links_.empty() || shown != _text || !draw_with_links(dc, r, offset, ink))
+					dc.draw_text(shown, r, _font, render::text_style::single_line, ink, {});
+			}
+
+			// The address under loc, or -1.
+			[[nodiscard]] int link_at(const ::core::pointi loc, const ::core::pointi offset) const
+			{
+				for (const auto& [index, link] : linkBounds_)
+					if (link.offset(offset).contains(loc)) return static_cast<int>(index);
+				return -1;
+			}
+
+			[[nodiscard]] size_t link_count() const noexcept { return links_.size(); }
+
+			::ui::controller_ptr controller_from_location(::ui::element_host& host, const ::core::pointi loc,
+			                                              const ::core::pointi offset,
+			                                              ::ui::hit_test_context& ctx) override
+			{
+				for (const auto& [index, link] : linkBounds_)
+				{
+					const auto drawn = link.offset(offset);
+					if (is_visible() && drawn.contains(loc))
+						return std::make_unique<TitleLinkController>(host, *this, drawn, open_, link_url(index));
+					ctx.passed_over(drawn);
+				}
+				return nullptr;
 			}
 		};
+
+		// The description's link button, as Diffractor's: the one address the text holds opened, or a choice of several.
+		class LinkButtonElement final : public ::ui::element
+		{
+			std::vector<std::string> urls_;
+			std::function<void(const std::string&)> open_;
+			mutable ::core::recti drawn_;
+
+		public:
+			LinkButtonElement(std::vector<std::string> urls, std::function<void(const std::string&)> open) :
+				::ui::element(::ui::element_style::can_invoke), urls_(std::move(urls)), open_(std::move(open))
+			{
+				padding = {4, 3};
+				margin = {1, 1};
+				update_background_color();
+			}
+
+			::core::sizei measure(render::measure_context& mc, const int /*widthLimit*/) const override
+			{
+				return {mc.icon_cxy, (std::max)(mc.icon_cxy, mc.text_line_height(render::font_face::dialog))};
+			}
+
+			void render(render::draw_context& dc, const ::core::pointi offset) const override
+			{
+				drawn_ = bounds.offset(offset);
+				if (drawn_.is_empty()) return;
+				render_background(dc, offset);
+				::ui::draw_icon(dc, icon_index::link,
+				                {drawn_.left, drawn_.top, drawn_.left + dc.icon_cxy, drawn_.bottom},
+				                ::core::color(dc.colors.foreground, dc.colors.alpha), {});
+			}
+
+			void dispatch_event(const ::ui::element_event& event) override
+			{
+				if (event.type != ::ui::element_event_type::invoke || urls_.empty() || !open_) return;
+				if (urls_.size() == 1 || !event.host)
+				{
+					open_(urls_.front());
+					return;
+				}
+				std::vector<::ui::command_ptr> menu;
+				for (const auto& url : urls_)
+				{
+					auto c = std::make_shared<::ui::command>();
+					c->icon = icon_index::link;
+					c->text = ::ui::escape_mnemonic(url);
+					c->invoke = [open = open_, url]
+					{
+						open(url);
+					};
+					menu.push_back(std::move(c));
+				}
+				event.host->track_menu(drawn_, menu);
+			}
+
+			::ui::controller_ptr controller_from_location(::ui::element_host& host, const ::core::pointi loc,
+			                                              const ::core::pointi offset,
+			                                              ::ui::hit_test_context& ctx) override
+			{
+				drawn_ = bounds.offset(offset);
+				return ::ui::default_controller_from_location(*this, host, loc, offset, ctx);
+			}
+		};
+
+		::ui::command_ptr menu_command(std::string text, const icon_index icon, std::function<void()> invoke)
+		{
+			auto c = std::make_shared<::ui::command>();
+			c->text = std::move(text);
+			c->icon = icon;
+			c->invoke = std::move(invoke);
+			return c;
+		}
+
+		// What a link offers in a menu: to open it, and to copy its address.
+		std::vector<::ui::command_ptr> link_commands(const std::string& url, const Actions& actions)
+		{
+			std::vector<::ui::command_ptr> result;
+			if (actions.openUrl)
+				result.push_back(
+					menu_command("Open link", icon_index::link, [open = actions.openUrl, url] { open(url); }));
+			if (actions.copyText)
+				result.push_back(
+					menu_command("Copy link address", icon_index::copy, [copy = actions.copyText, url] { copy(url); }));
+			return result;
+		}
+
+		// The links of the selectable texts an element holds open through the window's own, as its link button does.
+		void open_links_with(::ui::element& e, const Actions& actions)
+		{
+			if (!actions.openUrl) return;
+			if (e.element_content() == ::ui::content_kind::selectable_text)
+			{
+				static_cast<::ui::selectable_text&>(e).open_links_with(
+					[open = actions.openUrl](const std::string_view url) { open(std::string(url)); });
+				return;
+			}
+			e.visit_children([&actions](::ui::element& child) { open_links_with(child, actions); });
+		}
 
 		// A rank-highlighted value badge (larger dimensions/size, later date in comparison), matching Diffractor.
 		class RankTextElement final : public ::ui::text_element_base
@@ -479,6 +674,9 @@ namespace iw::selection_stack
 			addField("Description", "description", md->description);
 			addField("Synopsis", "synopsis", md->synopsis);
 			addField("Comment", "comment", md->comment);
+			// Windows' own title, subject or comment, where Explorer shows another text than the photo's own, follows
+			// them, as Diffractor lists it.
+			for (const auto& d : files::windows_differences(*md)) fields.push_back({d.name, d.id, utf8(d.text)});
 			if (fields.empty()) return;
 
 			const std::string_view title = fields.size() == 1 ? fields.front().name : "Description";
@@ -500,10 +698,7 @@ namespace iw::selection_stack
 			std::vector<::ui::element_ptr> buttons;
 			if (auto urls = ::core::url_extract_all(allText); !urls.empty() && actions.openUrl)
 			{
-				auto firstUrl = urls.front();
-				buttons.push_back(std::make_unique<IconActionElement>(icon_index::link, "",
-				                                                      [open = actions.openUrl,
-				                                                       url = std::move(firstUrl)] { open(url); }));
+				buttons.push_back(std::make_unique<LinkButtonElement>(std::move(urls), actions.openUrl));
 			}
 			if (actions.copyText)
 			{
@@ -512,11 +707,12 @@ namespace iw::selection_stack
 				                                                       text = std::move(copyText)] { copy(text); }));
 			}
 
+			// Read rather than edited, the text is selected and copied as text is, and the addresses in it open.
 			::ui::element_ptr body;
 			if (fields.size() == 1)
 			{
-				body = std::make_unique<::ui::text_element>(fields.front().text, render::font_face::dialog,
-				                                            render::text_style::multiline, ::ui::flex_item::stretch);
+				body = std::make_unique<::ui::selectable_text>(fields.front().text, treeState->texts,
+				                                               std::format("description/{}", fields.front().id));
 			}
 			else
 			{
@@ -536,6 +732,7 @@ namespace iw::selection_stack
 				                                                     ::ui::flex_item::stretch);
 			}
 
+			open_links_with(*body, actions);
 			stack.add(make_section_panel(make_section_header(title, std::move(buttons)), std::move(body)));
 		}
 
@@ -600,6 +797,7 @@ namespace iw::selection_stack
 			const auto title = verbose::format_block_title(block);
 			auto tree = std::make_unique<::ui::property_tree_element>(verbose::make_tree_rows(block), treeState,
 			                                                          ::ui::flex_item::stretch);
+			open_links_with(*tree, actions);
 			auto* const rawTree = tree.get();
 			std::vector<::ui::element_ptr> buttons;
 			if (actions.copyText)
@@ -635,7 +833,8 @@ namespace iw::selection_stack
 			topRow->flex_container.wrap = ::ui::flex_wrap::no_wrap;
 			topRow->flex_container.align_items = ::ui::flex_align::center;
 			topRow->flex_container.gap = {6, 0};
-			topRow->add(std::make_unique<ElidedTitleElement>(title, render::font_face::title, flex_title_grow()));
+			topRow->add(std::make_unique<ElidedTitleElement>(title, render::font_face::title, flex_title_grow(),
+			                                                 actions.openUrl));
 			if (isPlayable && actions.showPlaybackMenu)
 				topRow->add(
 					std::make_unique<IconActionElement>(icon_index::media_options, "", actions.showPlaybackMenu));
@@ -993,6 +1192,7 @@ namespace iw::selection_stack
 	{
 		if (input.items.empty()) return {};
 		if (!treeState) treeState = std::make_shared<::ui::property_tree_state>();
+		if (!treeState->texts) treeState->texts = std::make_shared<::ui::selectable_texts>();
 
 		auto stack = std::make_unique<::ui::elements>(::ui::flex_item::stretch);
 		stack->padding(0);
@@ -1052,5 +1252,57 @@ namespace iw::selection_stack
 		}
 
 		return stack;
+	}
+
+	std::vector<::ui::command_ptr> context_commands(::ui::element& stack, const core::pointi loc,
+	                                                const core::pointi offset, const Actions& actions,
+	                                                const std::function<void()>& redraw)
+	{
+		if (!stack.is_visible() || !stack.bounds.offset(offset).contains(loc)) return {};
+
+		if (const auto* const title = dynamic_cast<const ElidedTitleElement*>(&stack))
+		{
+			std::vector<::ui::command_ptr> result;
+			if (const auto link = title->link_at(loc, offset); link >= 0)
+			{
+				result = link_commands(title->link_url(static_cast<size_t>(link)), actions);
+			}
+			else if (actions.openUrl)
+			{
+				// A title cut short draws no links, so each is opened from here.
+				for (size_t i = 0; i < title->link_count(); ++i)
+					result.push_back(
+						menu_command(std::format("Open link {}", ::ui::escape_mnemonic(title->link_url(i))),
+					                 icon_index::link,
+					                 [open = actions.openUrl, url = title->link_url(i)] { open(url); }));
+			}
+			if (actions.copyText)
+				result.push_back(menu_command("Copy title", icon_index::copy,
+				                              [copy = actions.copyText, text = title->text()] { copy(text); }));
+			return result;
+		}
+
+		if (stack.element_content() == ::ui::content_kind::selectable_text)
+		{
+			const auto& text = static_cast<const ::ui::selectable_text&>(stack);
+			std::vector<::ui::command_ptr> result;
+			if (const auto link = text.link_at(loc, offset); link >= 0)
+				result = link_commands(text.links()[static_cast<size_t>(link)].url, actions);
+			result.push_back(menu_command("Select all", icon_index::select_all,
+			                              [texts = text.texts(), name = text.name(), shown = text.text(), redraw]
+			{
+				texts->select(name, shown, 0, shown.size());
+				if (redraw) redraw();
+			}));
+			return result;
+		}
+
+		std::vector<::ui::command_ptr> found;
+		const auto children = offset + stack.children_offset();
+		stack.visit_children([&](::ui::element& child)
+		{
+			if (found.empty()) found = context_commands(child, loc, children, actions, redraw);
+		});
+		return found;
 	}
 }

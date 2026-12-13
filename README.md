@@ -8,6 +8,12 @@ releases as standalone 32-bit and 64-bit Windows applications: four preserved
 releases, first published between 1998 and 2006, and ImageWalker 3.0, which
 also builds for 64-bit Linux and macOS.
 
+ImageWalker 3.0 is the minimal sibling of [Diffractor](https://diffractor.com/):
+it views, plays and edits photos and videos as Diffractor does, but shows
+folders as they are, without an index. Diffractor is for what an index gives:
+search across a whole collection, faces, places, duplicates, import and sync.
+[imagewalker.com](https://imagewalker.com/#compare) compares the two.
+
 | Directory | Application | Year | New in this release |
 |---|---|---:|---|
 | `src10` | [ImageWalker 1.0](docs/features.md#imagewalker-10) | 1998 | Read-only thumbnail browser and viewer |
@@ -29,8 +35,9 @@ do.
 
 Every application is portable and free: settings sit beside the executable,
 each executable carries its own help, and there is no registration, reminder
-screen or feature limit. ImageWalker 3.0 and the Legacy Collection of 1.0 to 2.3
-each come as a setup and a portable ZIP of both architectures, from
+screen or feature limit. ImageWalker 3.0 comes as a setup and a portable ZIP for
+each architecture, and the Legacy Collection of 1.0 to 2.3 as one setup and a
+portable ZIP for each architecture, from
 [imagewalker.com](https://imagewalker.com/) or
 [GitHub Releases](https://github.com/ZacWalk/imagewalker/releases); see
 [deployment.md](docs/deployment.md) for releases, installs and Windows
@@ -44,9 +51,7 @@ Click an image to view it at full size.
 
 ### ImageWalker 3.0
 
-[![ImageWalker 3.0 browsing Apollo photographs with the Blue Marble preview and its properties](docs/screenshots/imagewalker-3.0.png)](docs/screenshots/imagewalker-3.0.png)
-
-Apollo photography: [NASA Image and Video Library](https://images.nasa.gov/).
+[![ImageWalker 3.0 browsing a sample collection, a photograph of Monument Valley previewed beside its properties](docs/screenshots/imagewalker-3.0.png)](docs/screenshots/imagewalker-3.0.png)
 
 ### Preserved releases
 
@@ -70,11 +75,12 @@ CMake, and ImageWalker's CMake recipes fetch and build the libraries it links.
 .\dd.ps1 test -L headless      # all five releases and shared checks, no visible UI
 ```
 
-The targets are `iw10`, `iw20`, `iw22`, `iw23` and `iw30`. Executables, and the
-help file each embeds, are written to `exe\`. The headless gate prints each
-harness's own case/check counts, even on success; the unfiltered gate also opens
-the applications for smoke checks. [build.md](docs/build.md) covers toolchain
-setup, tests, help and dependencies, and how to
+Each application has a CTest label, `iw10`, `iw20`, `iw22`, `iw23` or `iw30`,
+which `run` and `test-app` take, and a CMake target, `imagewalker10` to
+`imagewalker30`. Executables, and the help file the preserved releases embed,
+are written to `exe\`. The headless gate prints each harness's own case/check
+counts, even on success. [build.md](docs/build.md) covers toolchain setup,
+tests, help and dependencies, and how to
 [build 1.0 on its own](docs/build.md#sdk-only-imagewalker-10) with the Windows
 SDK and libfiles, without ATL or WTL.
 
@@ -115,20 +121,24 @@ cmake --preset linux-release && cmake --build --preset linux-release && ctest --
 ## Licence
 
 [MIT](LICENSE). All five executables include
-[libdesktop](https://github.com/ZacWalk/libdesktop) and
-[libfiles](https://github.com/ZacWalk/libfiles), licensed under the Mozilla
-Public License 2.0: anyone distributing an executable must tell its recipients
-where to get their source code, including any changes made to it.
+[libfiles](https://github.com/ZacWalk/libfiles), and all but 1.0
+[libdesktop](https://github.com/ZacWalk/libdesktop), both licensed under the
+Mozilla Public License 2.0: anyone distributing an executable must tell its
+recipients where to get their source code, including any changes made to it.
 `tools/iconlib.py` is vendored from libdesktop under the same licence.
 
-libfiles' IPTC reader, in every executable, and its EXIF listing, in 2.0, 2.2
-and 2.3, are ported from libiptcdata and libexif and keep their
-LGPL-2.1-or-later; [libfiles' licence](https://github.com/ZacWalk/libfiles#licence)
-lists the files. Anyone distributing an executable must also let its users
-relink it with modified versions of those files (LGPL-2.1 section 6): include
-the LGPL text, the files' corresponding source, and the application source and
-build instructions or relinkable object files, and permit modification for the
-recipient's own use and reverse engineering to debug those modifications.
+libfiles' IPTC reader, in every executable, and its EXIF listing, in all but
+1.0, are ported from libiptcdata and libexif and keep their LGPL-2.1-or-later;
+[libfiles' licence](https://github.com/ZacWalk/libfiles#licence) lists the
+files. Every executable also includes libheif and libde265, libfiles' HEIF
+decoder, under the LGPL-3.0-or-later, and ImageWalker 3.0 includes FFmpeg, under
+the LGPL-2.1-or-later and configured without GPL components. Anyone
+distributing an executable must also let its users relink it with modified
+versions of those files and libraries (LGPL-2.1 section 6, LGPL-3.0 section 4):
+include the LGPL texts with the GPL-3.0 the LGPL-3.0 incorporates, their
+corresponding source, and the application source and build instructions or
+relinkable object files, and permit modification for the recipient's own use and
+reverse engineering to debug those modifications.
 
 Code others wrote keeps the terms stated in its files: the WTL headers in
 `include/wtl`, under the Microsoft Public License
@@ -141,5 +151,3 @@ font (MIT, from [Microsoft](https://github.com/microsoft/fluentui-system-icons))
 in `src30/Res`, and includes [lib64](https://github.com/ZacWalk/lib64) (MIT),
 whose Commodore 64 ROM images belong to their copyright holders, and
 [libopenmpt](https://lib.openmpt.org/) (BSD-3-Clause).
-
-ImageWalker's successor is [Diffractor](https://diffractor.com/).

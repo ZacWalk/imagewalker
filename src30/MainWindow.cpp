@@ -4,6 +4,7 @@
 
 #include "MainWindow.h"
 
+#include "CrashReports.h"
 #include "DesktopServices.h"
 #include "DiagnosticLog.h"
 #include "Files.h"
@@ -34,6 +35,7 @@ namespace iw
 		constexpr uint32_t dialogPasteImageFormat = 1;
 		constexpr uint32_t dialogAppearance = 2;
 		constexpr uint32_t dialogCheckForUpdates = 3;
+		constexpr uint32_t dialogSendCrashReports = 4;
 		constexpr std::wstring_view appTitle = L"ImageWalker 3.0";
 
 		std::string utf8(const std::wstring_view text)
@@ -48,8 +50,8 @@ namespace iw
 		                       {::platform::message_box_buttons::ok, ::platform::message_box_icon::error});
 	}
 
-	MainWindow::MainWindow(undo::History* history, const bool networkAllowed) :
-		networkAllowed_(networkAllowed), undoHistory_(history),
+	MainWindow::MainWindow(undo::History* history, const bool networkAllowed, const bool reportsCrashes) :
+		networkAllowed_(networkAllowed), reportsCrashes_(reportsCrashes), undoHistory_(history),
 		modeBar_(std::make_unique<ModeBarPane>(ModeBar::pane_style())),
 		folderPane_(std::make_unique<folders::FolderPane>(folders::FolderTree::pane_style(), folder_events())),
 		canvas_(std::make_unique<ImageCanvasPane>(ImageCanvas::pane_style()))
@@ -228,6 +230,7 @@ namespace iw
 			::platform::run_ui([found, table = std::move(table)]() mutable { found(std::move(table)); });
 		});
 		start_daily_update_check();
+		send_crash_reports_left();
 		return true;
 	}
 
@@ -300,8 +303,18 @@ namespace iw
 			apply_collection_view();
 			probe_dimensions();
 		});
-		// The canvas names its menu when the window is asked for the one under the pointer.
-		canvas().set_context_menu_handler([this](app::pointi) { contextMenu_ = file_menu(); });
+		// The canvas names its menu when the window is asked for the one under the pointer: what a right-click on the
+		// panel's text or title offers, then the files'.
+		canvas().set_context_menu_handler([this](const app::pointi point)
+		{
+			contextMenu_ = file_menu();
+			if (auto own = canvas().text_commands(point); !own.empty())
+			{
+				own.push_back(nullptr);
+				const auto at = (std::min)(contextMenu_.size(), size_t{2});
+				contextMenu_.insert(contextMenu_.begin() + static_cast<std::ptrdiff_t>(at), own.begin(), own.end());
+			}
+		});
 		canvas().set_drop_handler([this](const std::vector<std::filesystem::path>& paths)
 		{ import_dropped_files(paths); });
 		canvas().set_progress_handler([this](const size_t complete, const size_t total)
@@ -436,6 +449,11 @@ namespace iw
 			const auto context = build_command_context();
 			return context.focus == FocusTarget::canvas && context.selectionCount == 1;
 		};
+		// Text selected in the panel while it has the keyboard, which Copy copies.
+		const auto canvasText = [this]
+		{
+			return build_command_context().focus == FocusTarget::canvas && canvas().text_selected();
+		};
 		const auto sortCommand = [this](std::string id, std::string text, const files::SortField field)
 		{
 			add_command({.id = std::move(id), .text = std::move(text), .invoke = [this, field] {
@@ -554,7 +572,8 @@ namespace iw
 		             .icon = icon_index::copy,
 		             .keys = {accelerator(key::c, true)},
 		             .invoke = [this] { copy_selected(false); },
-		             .enabled = [browsing, canvasSelection] { return browsing() && canvasSelection(); },
+		             .enabled = [browsing, canvasSelection, canvasText]
+		{ return (browsing() && canvasSelection()) || canvasText(); },
 		             .blocked = needs("Select the items to copy")});
 		add_command({.id = "cut",
 		             .text = "Cu&t",
@@ -588,6 +607,8 @@ namespace iw
 		             .invoke =
 		                 [this]
 		{
+			// Text in the panel with the keyboard is selected whole rather than the items.
+			if (build_command_context().focus == FocusTarget::canvas && canvas().select_all_text()) return;
 			canvas().select_all();
 			update_selection_status();
 		},
@@ -595,6 +616,7 @@ namespace iw
 		                 [this]
 		{
 			const auto context = build_command_context();
+			if (context.focus == FocusTarget::canvas && canvas().text_has_keyboard()) return true;
 			return !task_ && context.focus == FocusTarget::canvas && context.hasFolder && !context.fullscreen;
 		},
 		             .blocked = needs("There is nothing to select here")});
@@ -733,6 +755,18 @@ namespace iw
 		             .enabled = [this] { return !task_ && canvas().can_play_media(); },
 		             .checked = [this] { return canvas().muted(); },
 		             .blocked = needs("Select a video or a sound to hear")});
+		// , and . - the keys under < and > - jump back and on through what plays, as Diffractor's do.
+		const auto seekCommand = [this, &needs](std::string id, std::string text, const key shortcut, const int steps)
+		{
+			add_command({.id = std::move(id),
+			             .text = std::move(text),
+			             .keys = {accelerator(shortcut)},
+			             .invoke = [this, steps] { canvas().seek_steps(steps); },
+			             .enabled = [this] { return !task_ && canvas().can_seek_steps(); },
+			             .blocked = needs("Select a video or a sound to jump through")});
+		};
+		seekCommand("playback_seek_back", "Jump back", key::comma, -1);
+		seekCommand("playback_seek_forward", "Jump forward", key::period, 1);
 		// Diffractor's Playback menu: how loud - past full volume, or muted - whether what is selected plays by itself,
 		// whether the next item follows what ends, whether a file resumes, and what repeats.
 		const auto volumeCommand = [this](std::string id, std::string text, const icon_index icon, const int volume)
@@ -1758,7 +1792,12 @@ namespace iw
 	{
 		if (!has_focus) return;
 		if (&pane == &canvas_->frame()) lastFocus_ = FocusTarget::canvas;
-		else if (&pane == &folderPane_->frame()) lastFocus_ = FocusTarget::tree;
+		else if (&pane == &folderPane_->frame())
+		{
+			lastFocus_ = FocusTarget::tree;
+			// Copy in the folders acts on them, not on text selected in the panel.
+			canvas().release_texts();
+		}
 	}
 
 	void MainWindow::update_status_surface()
@@ -1777,7 +1816,8 @@ namespace iw
 	void MainWindow::update_progress(const size_t complete, const size_t total)
 	{
 		if (informationProgressActive_) return;
-		scanning_ = false;
+		// Only the scan's own end clears scanning_: a report the thumbnails made for what the window showed before
+		// can arrive while the folder is still being read.
 		progressPercent_ = total ? static_cast<int>((std::min)(complete, total) * 100 / total) : 100;
 		show_status();
 	}
@@ -1881,6 +1921,21 @@ namespace iw
 		});
 	}
 
+	void MainWindow::send_crash_reports_left() const
+	{
+		// Whether or not it can reach the network: a report the user has turned off is removed, not asked again. A run
+		// that reports nothing keeps the reports for one that does, since its settings need not be the user's.
+		::platform::crash_report_policy policy{.run_may_report = reportsCrashes_, .user_allows = sendCrashReports_};
+		work::queue(work::Queue::web, [policy]() mutable
+		{
+			if (work::exit_token().stop_requested()) return;
+			const auto reports = ::platform::read_pending_crash_reports();
+			if (reports.empty()) return;
+			policy.online = ::platform::is_online();
+			::platform::send_crash_reports(reports, policy, crash_reports::destination());
+		});
+	}
+
 	void MainWindow::show_update_dialog()
 	{
 		if (checkingForUpdates_ || fileOperationActive_) return;
@@ -1970,11 +2025,14 @@ namespace iw
 			// so Setup never starts while ImageWalker is prevented from exiting.
 			if (task_ && !close_task()) return;
 
+			// The Windows, not the build: a 32-bit ImageWalker on 64-bit Windows updates to the 64-bit one, as the setup
+			// that carried both builds installed.
+			const auto setup = std::string(updates::setup_file_name(::platform::environment().machine));
 			auto downloaded = std::make_shared<::core::file_path>();
 			if (!updates::run_busy_dialog(frame(), icon_index::download, "Updates",
-			                              "Please wait while the update is downloaded...", [downloaded]
+			                              "Please wait while the update is downloaded...", [downloaded, setup]
 			{
-				::platform::download_and_verify(updates::host, updates::setupFileName, updates::expectedSigner,
+				::platform::download_and_verify(updates::host, setup, updates::expectedSigner,
 				                                [downloaded](const ::core::file_path path) { *downloaded = path; });
 			}))
 			{
@@ -2136,7 +2194,8 @@ namespace iw
 		::platform::modal_definition definition;
 		definition.title = "Options";
 		definition.message = "Choose how ImageWalker looks, the file format a clipboard image is saved in when it "
-							 "is pasted into the current folder, and whether ImageWalker checks for updates.";
+							 "is pasted into the current folder, whether ImageWalker checks for updates, and whether "
+							 "it sends a report of a crash so it can be fixed.";
 		definition.fields.push_back(
 			{.id = dialogAppearance, .label = "Appearance:", .spec = std::move(appearanceSpec)});
 		definition.fields.push_back(
@@ -2144,6 +2203,9 @@ namespace iw
 		definition.fields.push_back({.id = dialogCheckForUpdates,
 		                             .label = "Check for updates by connecting to the internet",
 		                             .spec = ::platform::modal_check_field{.value = checkForUpdates_}});
+		definition.fields.push_back({.id = dialogSendCrashReports,
+		                             .label = "Send crash reports to help fix them",
+		                             .spec = ::platform::modal_check_field{.value = sendCrashReports_}});
 		definition.validate =
 			[](const std::map<uint32_t, ::platform::modal_value>& values) -> std::optional<std::string>
 		{
@@ -2163,6 +2225,8 @@ namespace iw
 				set_appearance(static_cast<theme::Appearance>(std::clamp<std::int64_t>(*selected, 0, 2)));
 		if (const auto found = values->find(dialogCheckForUpdates); found != values->end())
 			if (const auto checked = std::get_if<bool>(&found->second)) checkForUpdates_ = *checked;
+		if (const auto found = values->find(dialogSendCrashReports); found != values->end())
+			if (const auto checked = std::get_if<bool>(&found->second)) sendCrashReports_ = *checked;
 		refresh_commands();
 		save_settings();
 	}
@@ -2302,6 +2366,7 @@ namespace iw
 			recentTransferFolders_.emplace_back(lastTransferFolder_);
 		lastFolder_ = desktop::wide(read("LastFolder", std::string{}));
 		checkForUpdates_ = read("CheckForUpdates", true);
+		sendCrashReports_ = read("SendCrashReports", true);
 		availableVersion_ = read("AvailableVersion", std::string(IW30_VERSION));
 		minShowUpdateDay_ = read("MinShowUpdateDay", 0);
 		const int lastRunDay = read("LastRunDay", 0);
@@ -2346,6 +2411,7 @@ namespace iw
 			             desktop::utf8(recentTransferFolders_[index].wstring()));
 		write("LastFolder", desktop::utf8(lastFolder_.wstring()));
 		write("CheckForUpdates", checkForUpdates_);
+		write("SendCrashReports", sendCrashReports_);
 		write("AvailableVersion", availableVersion_);
 		write("MinShowUpdateDay", minShowUpdateDay_);
 		write("LastRunDay", static_cast<int>(::core::utc_now().to_days()));

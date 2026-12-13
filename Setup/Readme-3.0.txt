@@ -1,12 +1,13 @@
 ImageWalker 3.0
 ===============
 
-Setup installs ImageWalker 3.0 for the current user and chooses x86 or x64
-for this PC. Open Start > ImageWalker 3.0.
+Setup installs ImageWalker 3.0 for the current user: imagewalker-3.0-setup.exe
+on 64-bit Windows, imagewalker-3.0-setup-x86.exe on 32-bit Windows. Open
+Start > ImageWalker 3.0.
 
-For the portable ZIP, extract the whole archive into a writable folder. Open
-x64 on a 64-bit Intel or AMD PC, or x86 on a 32-bit PC, and run
-imagewalker30.exe.
+For a portable ZIP, extract the whole archive into a writable folder and run
+imagewalker30.exe. imagewalker-3.0-portable.zip holds the 64-bit build, and
+imagewalker-3.0-portable-x86.zip the 32-bit one.
 
 ImageWalker 3.0 (2026) browses and edits photos, plays and trims video and
 audio, and converts, resizes and renames files. Use it on Windows 10 or 11, and

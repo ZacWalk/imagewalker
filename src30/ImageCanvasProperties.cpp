@@ -18,6 +18,23 @@
 
 namespace iw
 {
+	namespace
+	{
+		// Whether what root holds, shown, has the text the selection is in.
+		bool holds_selected_text(const ::ui::element& root)
+		{
+			if (!root.is_visible()) return false;
+			if (root.element_content() == ::ui::content_kind::selectable_text)
+				return static_cast<const ::ui::selectable_text&>(root).holds_selection();
+			auto found = false;
+			root.visit_children([&found](::ui::element& child)
+			{
+				if (!found) found = holds_selected_text(child);
+			});
+			return found;
+		}
+	}
+
 	void ImageCanvas::set_verbose_metadata(const bool visible)
 	{
 		if (verboseMetadata_ == visible) return;
@@ -254,7 +271,21 @@ namespace iw
 			if (indices.size() == 1) input.verbose = cached_verbose(items_[indices[0]].path);
 		}
 
-		if (input.items.empty()) return;
+		// With nothing shown, no text has the keyboard, and the next item starts without a selection.
+		if (input.items.empty())
+		{
+			treeState_->texts = std::make_shared<::ui::selectable_texts>();
+			textsPath_.clear();
+			return;
+		}
+
+		// The texts keep their selection while the panel is rebuilt for the same item, and start without one for another.
+		const auto shownPath = input.items.size() == 1 ? input.items.front().path : std::filesystem::path{};
+		if (!treeState_->texts || !paths::equal(shownPath, textsPath_))
+		{
+			treeState_->texts = std::make_shared<::ui::selectable_texts>();
+			textsPath_ = shownPath;
+		}
 
 		// If a playing SID tune or tracker module is already loaded in memory before the async metadata pass
 		// finishes, overlay its live details so the selection panel shows its title, chip/type, and bank at once.
@@ -340,7 +371,72 @@ namespace iw
 			::platform::open(url);
 		};
 
+		builtActions_ = actions;
 		selectionStack_ = selection_stack::build(input, actions, treeState_);
+		// Made again without the text the selection is in - full screen's panel shows no description - it gives the
+		// keyboard back to the items.
+		if (!selectionStack_ || !holds_selected_text(*selectionStack_)) release_texts();
+	}
+
+	// Only a text the panel shows has the keyboard: the panel hidden - zoomed in, or full screen without its details -
+	// leaves Copy, Select all and Escape to the items.
+	bool ImageCanvas::text_has_keyboard() const
+	{
+		return treeState_ && treeState_->texts && treeState_->texts->focused && selectionStack_ && !immersive_zoom() &&
+		       !(fullscreen_ && !propertiesExpanded_) && holds_selected_text(*selectionStack_);
+	}
+
+	bool ImageCanvas::text_at(const core::pointi loc) const
+	{
+		if (!selectionStack_ || immersive_zoom() || (fullscreen_ && !propertiesExpanded_)) return false;
+		const auto clip = fullscreen_ ? static_cast<core::recti>(selectionStackBounds_)
+		                              : static_cast<core::recti>(media_viewport());
+		const core::pointi offset{0, fullscreen_ ? 0 : -media_scroll_offset()};
+		return clip.contains(loc) && static_cast<bool>(::ui::selectable_text_at(*selectionStack_, loc, offset));
+	}
+
+	bool ImageCanvas::text_selected() const
+	{
+		return text_has_keyboard() && treeState_->texts->has_selection();
+	}
+
+	bool ImageCanvas::copy_text_selection() const
+	{
+		if (!text_selected()) return false;
+		::platform::set_clipboard(treeState_->texts->selected_text());
+		return true;
+	}
+
+	bool ImageCanvas::select_all_text()
+	{
+		if (!text_has_keyboard()) return false;
+		treeState_->texts->select_all();
+		invalidate();
+		return true;
+	}
+
+	bool ImageCanvas::clear_text_selection()
+	{
+		if (!text_has_keyboard() || !treeState_->texts->clear()) return false;
+		invalidate();
+		return true;
+	}
+
+	void ImageCanvas::release_texts()
+	{
+		if (treeState_ && treeState_->texts && treeState_->texts->release()) invalidate();
+	}
+
+	std::vector<::ui::command_ptr> ImageCanvas::text_commands(const app::pointi screenPoint)
+	{
+		if (!selectionStack_ || immersive_zoom() || (fullscreen_ && !propertiesExpanded_)) return {};
+		const core::pointi loc = pane_.frame().screen_to_client(screenPoint);
+		const core::pointi offset{0, fullscreen_ ? 0 : -media_scroll_offset()};
+		const auto clip = fullscreen_ ? static_cast<core::recti>(selectionStackBounds_)
+		                              : static_cast<core::recti>(media_viewport());
+		if (!clip.contains(loc)) return {};
+		return selection_stack::context_commands(*selectionStack_, loc, offset, builtActions_,
+		                                         scope_.guard([this] { invalidate(); }));
 	}
 
 	void ImageCanvas::pump_metadata(MetadataJob job)

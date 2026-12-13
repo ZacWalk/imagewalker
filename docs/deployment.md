@@ -1,7 +1,7 @@
 # Deployment
 
-ImageWalker ships as two products, each a signed setup and a portable ZIP of
-both architectures, published as
+ImageWalker ships as two products, each with signed setups and a portable ZIP of
+each architecture, published as
 [GitHub releases](https://github.com/ZacWalk/imagewalker/releases) that
 [imagewalker.com](https://imagewalker.com/) links to. This document takes a
 release from its version number to the live site, and describes how installs
@@ -9,10 +9,13 @@ update.
 
 | Product | Editions | Version | Tag | Files |
 |---|---|---|---|---|
-| ImageWalker 3.0 | 3.0 | `IW30_VERSION` in `src30/CMakeLists.txt`, which its version resource and About box show | `v3.0.0.8` | `imagewalker-3.0-setup.exe`, `imagewalker-3.0-portable.zip` |
-| ImageWalker Legacy Collection | 1.0, 2.0, 2.2 and 2.3 | A year and month, such as `2026.12`, given when packaging; the editions keep their own versions | `legacy-2026.12` | `imagewalker-legacy-setup.exe`, `imagewalker-legacy-portable.zip` |
+| ImageWalker 3.0 | 3.0 | `IW30_VERSION` in `src30/CMakeLists.txt`, which its version resource and About box show | `v3.0.0.8` | 64-bit: `imagewalker-3.0-setup.exe`, `imagewalker-3.0-portable.zip`; 32-bit: `imagewalker-3.0-setup-x86.exe`, `imagewalker-3.0-portable-x86.zip` |
+| ImageWalker Legacy Collection | 1.0, 2.0, 2.2 and 2.3 | A year and month, such as `2026.12`, given when packaging; the editions keep their own versions | `legacy-2026.12` | `imagewalker-legacy-setup.exe`, with both builds; 64-bit: `imagewalker-legacy-portable.zip`; 32-bit: `imagewalker-legacy-portable-x86.zip` |
 
-ImageWalker 3.0 also ships a Debian package for Linux amd64. The Legacy Collection is Windows-only.
+The 64-bit files keep the names of the setups and ZIPs that carried both builds,
+which ImageWalker 3.0.0.9 and earlier update from, and the 32-bit files end in
+`-x86`. ImageWalker 3.0 also ships a Debian package for Linux amd64. The Legacy
+Collection is Windows-only.
 
 Release 3.0 whenever it changes, and the Legacy Collection only when 1.0 to 2.3,
 or the libraries they link, change - a codec fix, say. Give every release a new
@@ -47,7 +50,7 @@ version: never replace a published file or move a tag.
 
 For a 3.0 release, raise `IW30_VERSION` in `src30/CMakeLists.txt` in a commit of
 its own. Validate as [AGENTS.md](../AGENTS.md#validation) says:
-`.\dd.ps1 test --label headless`, `.\dd.ps1 check-help --yes` and, for a change
+`.\dd.ps1 test -L headless`, `.\dd.ps1 check-help` and, for a change
 to 3.0, the Linux presets ([build.md](build.md#linux)). Under WSL, run the Linux
 tests from a checkout in the Linux file system: on `/mnt/c` the 3.0 Undo
 self-tests fail, because Windows drives mounted there do not keep Linux's
@@ -62,7 +65,7 @@ because each release's tag names its exact source.
 Connect the signing service, then:
 
 ```powershell
-.\dd.ps1 package --legacy-version 2026.12 --certificate <publisher-thumbprint> --yes
+.\dd.ps1 package -LegacyVersion 2026.12 -CertificateThumbprint <publisher-thumbprint>
 ```
 
 `package` runs `tools\package-release.ps1`. It builds both architectures in
@@ -70,23 +73,29 @@ Connect the signing service, then:
 pins, never a sibling checkout, and runs their headless tests. It checks each
 executable's architecture and version resource, copies each product's binaries,
 notices and Readme into its payload - the dictionaries for the Legacy
-Collection, the tools file for 3.0 - and signs the executables. It builds each
-setup from `Setup\ImageWalker.nsi`, signing its uninstaller as it is built,
-signs the setup, and writes the ZIP, `SHA256SUMS.txt` and
-`imagewalker-release.json`, which records the version, tag, commit, dependency
-pins and each file's size and SHA-256.
+Collection, the tools file for 3.0 - and signs the executables. It builds the
+setups from `Setup\ImageWalker.nsi` - one for each build of 3.0, given its
+`ARCH`, and the Legacy Collection's one, carrying both - signing each
+uninstaller as it is built, signs the setups, and writes a ZIP of each build,
+`SHA256SUMS.txt` and `imagewalker-release.json`, which records the version,
+tag, commit, dependency pins and each file's size and SHA-256. The setups show
+the four squares `tools\generate_icon.py` draws: the application's icon, rows of
+photographs over the squares on the welcome and finish pages, and the squares in
+the other pages' header (`Setup\installer-*.bmp`).
 
 ```text
 out\release-<time>\
-  3.0\      imagewalker-3.0-setup.exe, imagewalker-3.0-portable.zip, SHA256SUMS.txt, imagewalker-release.json
-  legacy\   imagewalker-legacy-setup.exe, imagewalker-legacy-portable.zip, SHA256SUMS.txt, imagewalker-release.json
+  3.0\      imagewalker-3.0-setup.exe, imagewalker-3.0-setup-x86.exe, imagewalker-3.0-portable.zip,
+            imagewalker-3.0-portable-x86.zip, SHA256SUMS.txt, imagewalker-release.json
+  legacy\   imagewalker-legacy-setup.exe, imagewalker-legacy-portable.zip, imagewalker-legacy-portable-x86.zip,
+            SHA256SUMS.txt, imagewalker-release.json
   payload\  what the setups and ZIPs are made from
 ```
 
-`--dry-run` reports the commit, versions and tags without building.
-`--unsigned true` packages any tree without signing, to test a setup change;
-`release` refuses the result. The script takes the same options directly:
-`-LegacyVersion`, `-CertificateThumbprint`, `-Unsigned` and `-DryRun`.
+`-DryRun` reports the commit, versions, tags and files without building.
+`-Unsigned` packages any tree without signing, to test a setup change;
+`publish` refuses the result. `-OutputDirectory` and `-Jobs` choose where the
+package goes and how many builds run at once.
 
 On Linux, build the published pins and run the headless gate before producing the Debian package:
 
@@ -103,12 +112,14 @@ leaving the system-installed application files read-only.
 
 ### Test the packages
 
-- Check that every executable, both setups and each installed `Uninstall.exe`
+- Check that every executable, every setup and each installed `Uninstall.exe`
   carry a valid, timestamped publisher signature.
 - Clean-install, and update over the previous release, on Windows 10 and 11.
   Update a 3.0.0.7 Collection install with the two setups run in each order, and
   run the Collection's own uninstaller after only the 3.0 setup. Use a native
-  32-bit Windows 10 machine or VM for the x86 setup branch.
+  32-bit Windows 10 machine or VM for the 32-bit 3.0 setup and the Legacy
+  Collection setup's x86 branch, and check that each 3.0 setup, run on the other
+  Windows, names the other setup, offers imagewalker.com and changes nothing.
 - Launch every Start shortcut and verify its About version, F1 topics and
   settings persistence. Exercise browse, zoom and fullscreen in 1.0,
   descriptions and print preview in 2.x, tagging and metadata in 2.3, and video
@@ -117,24 +128,25 @@ leaving the system-installed application files read-only.
   nothing.
 - Uninstall, and confirm that the shortcuts and the uninstall entry go and the
   settings stay.
-- Extract each ZIP to a writable path with spaces, and run from `x64` and `x86`.
+- Extract each ZIP to a writable path with spaces and run it: each holds one
+  build, with its files at the top level.
 - Check Windows N separately if advertising its media support.
 
 ### Publish the GitHub releases
 
 ```powershell
-.\dd.ps1 release --package out\release-<time>\legacy --notes <legacy-changes.md> --yes
-.\dd.ps1 release --package out\release-<time>\3.0 --notes <changes.md> --yes
+.\dd.ps1 publish -PackageDirectory out\release-<time>\legacy -NotesFile <legacy-changes.md>
+.\dd.ps1 publish -PackageDirectory out\release-<time>\3.0 -NotesFile <changes.md>
 ```
 
-`release` runs `tools\publish-release.ps1`. It refuses an unsigned package, a
+`publish` runs `tools\publish-release.ps1`. It refuses an unsigned package, a
 file that does not match its manifest, a commit that is not on GitHub and a tag
 that already exists. It tags the package's commit and publishes the release
-with the setup, the ZIP, `SHA256SUMS.txt` and `imagewalker-release.json`. The
-notes start with the `--notes` file - what changed, and what to know before
+with the setups, the ZIPs, `SHA256SUMS.txt` and `imagewalker-release.json`. The
+notes start with the `-NotesFile` file - what changed, and what to know before
 upgrading - and go on to the downloads and the source: the commit, each
 dependency pin and the build instructions. ImageWalker 3.0 becomes the latest
-release; the Legacy Collection never does. `--dry-run` prints the `gh` command
+release; the Legacy Collection never does. `-DryRun` prints the `gh` command
 and the notes.
 
 The tags run the validation workflow again. Download each file from its release
@@ -156,8 +168,10 @@ git push
 published release, or from `-Tag30` and `-LegacyTag`, after checking that each
 release holds the files its manifest names, at their sizes. The site never hosts
 a setup or ZIP: the page links each file as `/download/<name>`, which redirects
-to the current release's copy, and links to the Collection's old downloads,
-`/static/collection/...`, redirect to the Downloads section.
+to the current release's copy, as do `/imagewalker-3.0-setup.exe` and
+`/imagewalker-3.0-setup-x86.exe`, which ImageWalker 3.0's update check fetches,
+and links to the Collection's old downloads, `/static/collection/...`, redirect
+to the ImageWalker 3.0 download at the top of the page.
 
 `.\dd.ps1 deploy` deploys `web` to the `imagewalker-site` App Engine project,
 whichever project gcloud has selected, and moves all traffic to it. Check that
@@ -172,12 +186,17 @@ gcloud app services set-traffic default --splits <version>=1 --project imagewalk
 ## How installs update
 
 Each setup installs for the current user, without elevation, into
-`%LOCALAPPDATA%\Programs\<product>`, picks the build for the PC's architecture,
-and adds Start shortcuts: ImageWalker 3.0 at the top of Start, and the Legacy
-Collection's four editions in a folder of their own. The uninstall entries are
-`ImageWalker30` and `ImageWalkerCollection` under
+`%LOCALAPPDATA%\Programs\<product>`, and adds Start shortcuts: ImageWalker 3.0
+at the top of Start, and the Legacy Collection's four editions in a folder of
+their own. A 3.0 setup installs its one build on its own Windows alone, and on
+the other names the setup that Windows takes, offering imagewalker.com; the
+Legacy Collection's setup picks the build for the PC's architecture. The
+uninstall entries are `ImageWalker30` and `ImageWalkerCollection` under
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`.
 
+- ImageWalker 3.0's update check downloads the setup for the Windows it runs
+  on. 3.0.0.9 and earlier know only `imagewalker-3.0-setup.exe`, the 64-bit
+  setup, which on 32-bit Windows names the other.
 - A newer setup updates an install in place. Setup and uninstall first check
   every path they manage, and stop without changing anything at a running
   edition, a read-only file or a link; they do not roll back a later I/O

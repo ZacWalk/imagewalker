@@ -1,6 +1,6 @@
 #requires -Version 7.4
 # Publishes one product folder that tools\package-release.ps1 wrote as a GitHub release: it tags the commit the
-# package was built from and uploads the setup, the portable ZIP, SHA256SUMS.txt and imagewalker-release.json.
+# package was built from and uploads the setups, the portable ZIPs, SHA256SUMS.txt and imagewalker-release.json.
 # ImageWalker 3.0 becomes the repository's latest release; the Legacy Collection never does (docs/deployment.md).
 [CmdletBinding()]
 param(
@@ -42,8 +42,18 @@ git -C $root fetch --quiet origin
 if (-not (git -C $root branch -r --contains $manifest.commit)) { throw "Push $($manifest.commit) first." }
 if (git -C $root ls-remote --tags origin "refs/tags/$($manifest.tag)") { throw "Tag $($manifest.tag) already exists." }
 
-$setup = $manifest.files.Keys | Where-Object { $_ -like '*.exe' }
-$zip = $manifest.files.Keys | Where-Object { $_ -like '*.zip' }
+$setups = @($manifest.files.Keys | Where-Object { $_ -like '*.exe' })
+$zips = @($manifest.files.Keys | Where-Object { $_ -like '*.zip' })
+# The 32-bit build's files end in -x86, and the 64-bit build's keep the product's names.
+$bits = { param([string]$Name) if ($Name -like '*-x86.*') { '32-bit' } else { '64-bit' } }
+$setupLine = if ($setups.Count -eq 1) {
+    "- ``$($setups[0])`` installs for the current user, without administrator rights, and picks the 32-bit or 64-bit build for the PC."
+} else {
+    '- Setup installs for the current user, without administrator rights: ' +
+        (($setups | ForEach-Object { "``$_`` on $(& $bits $_) Windows" }) -join ', ') + '.'
+}
+$zipLine = '- Each portable ZIP holds one build, to extract to a writable folder: ' +
+    (($zips | ForEach-Object { "``$_`` the $(& $bits $_) build" }) -join ', ') + '.'
 $title = if ($manifest.product -eq '3.0') { "ImageWalker $($manifest.version)" } else { "$($manifest.name) $($manifest.version)" }
 $sources = foreach ($name in $manifest.dependencies.Keys) {
     $value = $manifest.dependencies[$name]
@@ -59,10 +69,10 @@ if ($NotesFile) { $notes += (Get-Content -LiteralPath $NotesFile -Raw).TrimEnd()
 $notes += @(
     '### Downloads'
     ''
-    "- ``$setup`` installs for the current user, without administrator rights, and picks the 32-bit or 64-bit build for the PC."
-    "- ``$zip`` holds both builds, in ``x86`` and ``x64``: extract it to a writable folder."
+    $setupLine
+    $zipLine
     ''
-    'Both run on Windows 10 and 11. `SHA256SUMS.txt` lists their SHA-256 hashes.'
+    'All run on Windows 10 and 11. `SHA256SUMS.txt` lists their SHA-256 hashes.'
     ''
     '### Source'
     ''

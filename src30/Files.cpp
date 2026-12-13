@@ -15,6 +15,7 @@
 #include <iw/imaging/detail/FileStream.h>
 #include <libfiles/decode.h>
 #include <libfiles/encode.h>
+#include <libfiles/exif.h>
 #include <libfiles/icc.h>
 #include <libfiles/media.h>
 #include <libfiles/raw.h>
@@ -813,6 +814,39 @@ namespace iw::files
 			result.copyrightUrl = wide(properties.copyright_url);
 		}
 
+		// Explorer reads Windows' own tags first, then the EXIF ones they stand in for, from the block the properties
+		// are read from.
+		void add_windows_text(Metadata& result, const libfiles::scan_result& scanned)
+		{
+			auto exif = scanned.tiff_metadata;
+			if (!exif && !scanned.metadata.exif.empty()) exif = libfiles::read_exif(scanned.metadata.exif);
+			if (!exif) return;
+
+			result.windowsTitle = wide(exif->title);
+			result.windowsComment = wide(exif->windows_comment.empty() ? exif->comment : exif->windows_comment);
+			result.windowsSubject = wide(exif->windows_subject.empty() ? exif->description : exif->windows_subject);
+		}
+
+		// Windows breaks a line with a carriage return as well, and neither that nor the space around a text makes it
+		// another.
+		bool same_windows_text(std::wstring_view a, std::wstring_view b)
+		{
+			a = ::core::trim(a);
+			b = ::core::trim(b);
+			auto i = a.begin();
+			auto j = b.begin();
+
+			while (true)
+			{
+				while (i != a.end() && *i == L'\r') ++i;
+				while (j != b.end() && *j == L'\r') ++j;
+				if (i == a.end() || j == b.end()) return i == a.end() && j == b.end();
+				if (*i != *j) return false;
+				++i;
+				++j;
+			}
+		}
+
 		std::wstring month_name(const int month, const bool shortForm)
 		{
 			static constexpr std::array full{L"January",   L"February", L"March",    L"April",
@@ -1026,6 +1060,25 @@ namespace iw::files
 		}
 	}
 
+	std::vector<WindowsDifference> windows_differences(const Metadata& metadata)
+	{
+		const std::tuple<std::string_view, std::string_view, const std::wstring&, const std::wstring&> candidates[] = {
+			{"Windows title", "windows_title", metadata.windowsTitle, metadata.title},
+			{"Windows subject", "windows_subject", metadata.windowsSubject, metadata.description},
+			{"Windows comment", "windows_comment", metadata.windowsComment, metadata.comment},
+		};
+
+		std::vector<WindowsDifference> result;
+
+		for (const auto& [name, id, windows, own] : candidates)
+		{
+			if (!::core::trim(std::wstring_view(windows)).empty() && !same_windows_text(windows, own))
+				result.push_back({name, id, windows});
+		}
+
+		return result;
+	}
+
 	Metadata read_metadata(const std::filesystem::path& path)
 	{
 		Metadata result;
@@ -1058,6 +1111,7 @@ namespace iw::files
 				{
 					apply_scanned_image_metadata(scanned, result);
 					add_scan_properties(libfiles::read_properties(scanned));
+					add_windows_text(result, scanned);
 					return;
 				}
 				if (is_raw_extension(paths::lowercase_extension(path)))

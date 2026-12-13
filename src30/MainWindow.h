@@ -53,7 +53,7 @@ namespace iw
 	{
 	public:
 		// An injected history must outlive the window; an absent service disables file Undo.
-		explicit MainWindow(undo::History* history = nullptr, bool networkAllowed = true);
+		explicit MainWindow(undo::History* history = nullptr, bool networkAllowed = true, bool reportsCrashes = true);
 		~MainWindow() override;
 		MainWindow(const MainWindow&) = delete;
 		MainWindow& operator=(const MainWindow&) = delete;
@@ -277,6 +277,8 @@ namespace iw
 		void show_tool_configuration();
 		void show_update_dialog();
 		void start_daily_update_check();
+		// Sends, drops or keeps what earlier runs that crashed left, as this run's settings say.
+		void send_crash_reports_left() const;
 		bool new_version_available() const;
 		static ::platform::modal_definition about_dialog();
 		void load_settings();
@@ -325,7 +327,10 @@ namespace iw
 		bool closeApplicationAfterTask_{};
 		bool fileOperationActive_{};
 		bool networkAllowed_{true};
+		// Whether this run sends crash reports, and so may decide the ones earlier runs left (Main.cpp says which).
+		bool reportsCrashes_{true};
 		bool checkForUpdates_{true};
+		bool sendCrashReports_{true};
 		bool firstRunToday_{true};
 		bool firstRunEver_{true};
 		bool checkingForUpdates_{};

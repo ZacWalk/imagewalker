@@ -18,9 +18,12 @@
 namespace iw::updates
 {
 	inline constexpr std::string_view host = "imagewalker.com";
-	inline constexpr std::string_view setupFileName = "imagewalker-3.0-setup.exe";
 	inline constexpr std::string_view downloadsUrl = "https://imagewalker.com/#downloads";
 	inline constexpr std::string_view expectedSigner = "Zachariah Walker";
+
+	// The setup an update fetches from imagewalker.com: the 32-bit build's on 32-bit Windows, the 64-bit build's on any
+	// other. Each installs on its own Windows alone (Setup/ImageWalker.nsi), and tools/package-release.ps1 makes both.
+	std::string_view setup_file_name(::platform::machine_arch machine);
 
 	struct Version
 	{

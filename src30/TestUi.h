@@ -11,8 +11,10 @@
 #include <libdesktop/ui/elements.h>
 #include <libdesktop/ui/input_manager.h>
 #include <libdesktop/ui/pane.h>
+#include <libdesktop/ui/selectable_text.h>
 #include <libdesktop/ui/test_support.h>
 
+#include <functional>
 #include <string>
 
 namespace iw::tests
@@ -235,6 +237,53 @@ namespace iw::tests
 		static const ::ui::scroller& media_scroller(const ImageCanvas& canvas) { return canvas.mediaScroller_; }
 		static app::recti splitter_bounds(const ImageCanvas& canvas) { return canvas.splitterBounds_; }
 		static app::recti selection_stack_bounds(const ImageCanvas& canvas) { return canvas.selectionStackBounds_; }
+		// The details of a file as its metadata reader hands them back, and the panel made again with them; or made
+		// again as it is when what is selected or shown changes.
+		static void show_metadata(ImageCanvas& canvas, const std::filesystem::path& path, files::Metadata md)
+		{
+			canvas.metadataCache_[path] = std::move(md);
+			canvas.metadataOrder_.push_back(path);
+			canvas.compose_properties();
+		}
+		static void compose_panel(ImageCanvas& canvas) { canvas.compose_properties(); }
+		// The first text to read the selection panel holds, and where its content coordinates sit; none without one.
+		static ::ui::selectable_text_hit panel_text(const ImageCanvas& canvas)
+		{
+			::ui::selectable_text_hit found;
+			const std::function<void(::ui::element&, core::pointi)> find =
+				[&found, &find](::ui::element& e, const core::pointi at)
+			{
+				if (found) return;
+				if (e.element_content() == ::ui::content_kind::selectable_text)
+				{
+					found = {static_cast<::ui::selectable_text*>(&e), at};
+					return;
+				}
+				e.visit_children([&](::ui::element& child) { find(child, at + e.children_offset()); });
+			};
+			if (canvas.selectionStack_) find(*canvas.selectionStack_, {0, -canvas.media_scroll_offset()});
+			return found;
+		}
+		// Two videos compared: where the scrubber under them stands, a scrub of it to a place, and the blue at the
+		// middle of each frame shown, first and second.
+		static double compare_video_position(const ImageCanvas& canvas) { return canvas.compareVideoPos_; }
+		static void scrub_compared_videos(ImageCanvas& canvas, const double position)
+		{
+			canvas.compareVideoPos_ = position;
+			canvas.request_compare_video_frames(position);
+		}
+		static std::array<std::uint32_t, 2> compared_blues(const ImageCanvas& canvas)
+		{
+			const auto blue = [](const files::DecodedImage& image)
+			{
+				const auto middle = static_cast<size_t>(image.height / 2) * static_cast<size_t>(image.width) +
+				                    static_cast<size_t>(image.width / 2);
+				return image.width > 0 && image.height > 0 && middle < image.pixels.size()
+				           ? image.pixels[middle] & 0xffu
+				           : 0xffffu;
+			};
+			return {blue(canvas.initialImage_), blue(canvas.comparisonImage_)};
+		}
 		// A thumbnail for the item at index, as the thumbnail worker hands one back: width by height of one colour,
 		// of a picture ten times its size.
 		static void deliver_thumbnail(ImageCanvas& canvas, const size_t index, const int width, const int height,
@@ -346,6 +395,8 @@ namespace iw::tests
 		void exit() { window->request_exit(); }
 		void resize(const core::recti value) { window->frame().window_bounds(value, true); }
 		void information_progress() { window->update_information_progress(1, 2); }
+		// The canvas reporting its thumbnails' progress, as its progress handler does.
+		void thumbnail_progress(const size_t complete, const size_t total) { window->update_progress(complete, total); }
 		bool fullscreen_state() const { return window->fullscreen_; }
 		bool can_undo() const { return window->can_undo_last_action(); }
 		void undo() { window->undo_last_action(); }
@@ -378,6 +429,8 @@ namespace iw::tests
 		const std::string& available_version() const { return window->availableVersion_; }
 		int min_show_update_day() const { return window->minShowUpdateDay_; }
 		bool first_run_ever() const { return window->firstRunEver_; }
+		bool send_crash_reports() const { return window->sendCrashReports_; }
+		void set_send_crash_reports(const bool send) { window->sendCrashReports_ = send; }
 		bool new_version_available() const { return window->new_version_available(); }
 		const std::vector<paths::Place>& places() const { return window->places_; }
 		const std::vector<std::filesystem::path>& shortcuts() const { return window->shortcuts_; }

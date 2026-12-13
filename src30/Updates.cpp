@@ -104,6 +104,11 @@ namespace iw::updates
 		return ::platform::environment().family == ::platform::os_family::windows;
 	}
 
+	std::string_view setup_file_name(const ::platform::machine_arch machine)
+	{
+		return machine == ::platform::machine_arch::x86 ? "imagewalker-3.0-setup-x86.exe" : "imagewalker-3.0-setup.exe";
+	}
+
 	std::string update_tooltip(const std::string_view availableVersion, const std::string_view currentVersion)
 	{
 		return std::format("Update available\nVersion {} of ImageWalker is available.\n"

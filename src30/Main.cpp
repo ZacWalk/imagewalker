@@ -3,6 +3,7 @@
 // or an agent session over MCP.
 
 #include "Agent.h"
+#include "CrashReports.h"
 #include "DesktopServices.h"
 #include "DiagnosticLog.h"
 #include "Icons.h"
@@ -109,6 +110,12 @@ namespace iw
 			::platform::use_settings_folder(profile_.empty() ? settings::folder() : desktop::folder_path(profile_));
 			// An agent's session, or one of its tools called from the command line, which the console answers.
 			host_ = ::ui::agent_host::from_command_line(agent_, commandLine);
+			// What a crash report says of this run, in case it is the one a crash ends. A self-test, a profile of its
+			// own or a screenshot reports nothing - its crashes are the developer's to see, and a profile's settings
+			// are not the user's to decide the user's reports by - nor does a session that may not reach the network.
+			reportsCrashes_ = !runTests_ && profile_.empty() && !screenshotMode_ &&
+			                  (!host_ || host_->options().allow.network);
+			::platform::set_crash_report_text(crash_reports::text(reportsCrashes_));
 			if (host_)
 			{
 				// stdout is the protocol's, or the tool's answer's, alone.
@@ -154,9 +161,9 @@ namespace iw
 			if (!host_ || host_->options().allow.write)
 			{
 				undo::initialize_live_history(profile_);
-				mainWindow_ = std::make_unique<MainWindow>(&undo::history(), allowNetwork);
+				mainWindow_ = std::make_unique<MainWindow>(&undo::history(), allowNetwork, reportsCrashes_);
 			}
-			else mainWindow_ = std::make_unique<MainWindow>(nullptr, allowNetwork);
+			else mainWindow_ = std::make_unique<MainWindow>(nullptr, allowNetwork, reportsCrashes_);
 
 			// A session's window is out of sight unless the session asks to see it.
 			const bool hidden = host_ && host_->options().presence != ::ui::agent_presence::visible;
@@ -239,6 +246,7 @@ namespace iw
 		bool runTests_{};
 		bool skipClipboardTests_{};
 		bool commandLineRefused_{};
+		bool reportsCrashes_{};
 	};
 }
 

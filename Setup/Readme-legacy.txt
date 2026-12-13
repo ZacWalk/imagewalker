@@ -5,8 +5,9 @@ Setup installs four editions side by side for the current user and chooses x86
 or x64 for this PC. Open Start > ImageWalker Legacy Collection and select the
 edition you want.
 
-For the portable ZIP, extract the whole archive into a writable folder. Open
-x64 on a 64-bit Intel or AMD PC, or x86 on a 32-bit PC. Run any of these:
+For a portable ZIP, extract the whole archive into a writable folder.
+imagewalker-legacy-portable.zip holds the 64-bit builds, and
+imagewalker-legacy-portable-x86.zip the 32-bit ones. Run any of these:
 
   imagewalker10.exe  ImageWalker 1.0 (1998): read-only thumbnail browser
   imagewalker20.exe  ImageWalker 2.0 (2001): descriptions and print preview

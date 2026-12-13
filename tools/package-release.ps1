@@ -1,7 +1,7 @@
 #requires -Version 7.4
 # Builds, tests, signs and packages ImageWalker's two products from this checkout: ImageWalker 3.0, and the Legacy
-# Collection of 1.0, 2.0, 2.2 and 2.3. Each gets a setup, a portable ZIP, SHA256SUMS.txt and imagewalker-release.json
-# in a folder of its own, which tools\publish-release.ps1 publishes (docs/deployment.md).
+# Collection of 1.0, 2.0, 2.2 and 2.3. Each gets its setups, a portable ZIP of each build, SHA256SUMS.txt and
+# imagewalker-release.json in a folder of its own, which tools\publish-release.ps1 publishes (docs/deployment.md).
 [CmdletBinding()]
 param(
     [ValidatePattern('^[0-9A-Fa-f]{40}$')]
@@ -33,16 +33,31 @@ function Get-Pattern([string]$Path, [string]$Pattern) {
 # 3.0's version is the one its executable carries; the Legacy Collection's is the setup's own, dated.
 $iw30Version = Get-Pattern 'src30\CMakeLists.txt' '(?m)^set\(IW30_VERSION (\d+\.\d+\.\d+\.\d+)\)'
 $legacyNumeric = (@($LegacyVersion.Split('.')) + @('0', '0'))[0..3] -join '.'
+# A portable ZIP of each build, and for ImageWalker 3.0 a setup of each, which installs on its own Windows alone; the
+# Legacy Collection's one setup carries both builds and installs the one for the PC. The 64-bit build's files keep the
+# names earlier releases gave the ones carrying both - the setup ImageWalker 3.0.0.9 and earlier update from - and the
+# 32-bit build's end in -x86.
 $products = @(
     [pscustomobject]@{
         Key = '3.0'; Id = '30'; Name = 'ImageWalker 3.0'; Editions = @(30); Version = $iw30Version
         Numeric = $iw30Version; Tag = "v$iw30Version"; Readme = 'Setup\Readme-3.0.txt'
-        Setup = 'imagewalker-3.0-setup.exe'; Zip = 'imagewalker-3.0-portable.zip'
+        Setups = @(
+            [pscustomobject]@{ Arch = 'x64'; Name = 'imagewalker-3.0-setup.exe' }
+            [pscustomobject]@{ Arch = 'x86'; Name = 'imagewalker-3.0-setup-x86.exe' }
+        )
+        Zips = @(
+            [pscustomobject]@{ Arch = 'x64'; Name = 'imagewalker-3.0-portable.zip' }
+            [pscustomobject]@{ Arch = 'x86'; Name = 'imagewalker-3.0-portable-x86.zip' }
+        )
     }
     [pscustomobject]@{
         Key = 'legacy'; Id = 'legacy'; Name = 'ImageWalker Legacy Collection'; Editions = @(10, 20, 22, 23)
         Version = $LegacyVersion; Numeric = $legacyNumeric; Tag = "legacy-$LegacyVersion"; Readme = 'Setup\Readme-legacy.txt'
-        Setup = 'imagewalker-legacy-setup.exe'; Zip = 'imagewalker-legacy-portable.zip'
+        Setups = @([pscustomobject]@{ Arch = $null; Name = 'imagewalker-legacy-setup.exe' })
+        Zips = @(
+            [pscustomobject]@{ Arch = 'x64'; Name = 'imagewalker-legacy-portable.zip' }
+            [pscustomobject]@{ Arch = 'x86'; Name = 'imagewalker-legacy-portable-x86.zip' }
+        )
     }
 )
 
@@ -57,7 +72,9 @@ $release = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPa
 if ($DryRun) {
     [ordered]@{
         commit = $commit; clean = $changes.Count -eq 0; published = $published; signed = -not $Unsigned; output = $release
-        products = @($products | ForEach-Object { [ordered]@{ product = $_.Key; version = $_.Version; tag = $_.Tag } })
+        products = @($products | ForEach-Object {
+            [ordered]@{ product = $_.Key; version = $_.Version; tag = $_.Tag; files = @($_.Setups.Name) + @($_.Zips.Name) }
+        })
     } | ConvertTo-Json -Depth 4
     return
 }
@@ -248,37 +265,38 @@ try {
         $shared = Join-Path $productPayload 'shared'
         $productRelease = Join-Path $release $product.Key
         $null = New-Item -ItemType Directory -Path $productRelease
-        $nsisArguments = @('/WX', '/INPUTCHARSET', 'UTF8', "/DPRODUCT_ID=$($product.Id)",
-            "/DPRODUCT_VERSION=$($product.Numeric)", "/DDISPLAY_VERSION=$($product.Version)",
-            "/DPAYLOAD_DIR=$productPayload", "/DRELEASE_DIR=$productRelease")
-        if (-not $Unsigned) {
-            $nsisArguments += "/DSIGN_TOOL=$signTool", "/DCERTIFICATE=$CertificateThumbprint", "/DTIMESTAMP_URL=$timestamp"
+        foreach ($setup in $product.Setups) {
+            $nsisArguments = @('/WX', '/INPUTCHARSET', 'UTF8', "/DPRODUCT_ID=$($product.Id)",
+                "/DPRODUCT_VERSION=$($product.Numeric)", "/DDISPLAY_VERSION=$($product.Version)",
+                "/DPAYLOAD_DIR=$productPayload", "/DRELEASE_DIR=$productRelease")
+            if ($setup.Arch) { $nsisArguments += "/DARCH=$($setup.Arch)" }
+            if (-not $Unsigned) {
+                $nsisArguments += "/DSIGN_TOOL=$signTool", "/DCERTIFICATE=$CertificateThumbprint", "/DTIMESTAMP_URL=$timestamp"
+            }
+            & $nsis @nsisArguments 'Setup\ImageWalker.nsi'
+            if (-not $Unsigned) { Sign-Files @(Join-Path $productRelease $setup.Name) "$($product.Name) Setup" }
         }
-        & $nsis @nsisArguments 'Setup\ImageWalker.nsi'
-        if (-not $Unsigned) { Sign-Files @(Join-Path $productRelease $product.Setup) "$($product.Name) Setup" }
 
-        $archive = [IO.Compression.ZipFile]::Open((Join-Path $productRelease $product.Zip), 'Create')
-        try {
-            foreach ($arch in $architectures) {
+        # Each ZIP holds one build: its editions beside the files they share, the readme with them.
+        foreach ($zip in $product.Zips) {
+            $archive = [IO.Compression.ZipFile]::Open((Join-Path $productRelease $zip.Name), 'Create')
+            try {
                 foreach ($edition in $product.Editions) {
                     $name = "imagewalker$edition.exe"
                     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-                        $archive, (Join-Path $productPayload "$arch\$name"), "$arch/$name",
+                        $archive, (Join-Path $productPayload "$($zip.Arch)\$name"), $name,
                         [IO.Compression.CompressionLevel]::SmallestSize)
                 }
                 foreach ($file in Get-ChildItem -LiteralPath $shared -Recurse -File) {
                     $name = [IO.Path]::GetRelativePath($shared, $file.FullName).Replace('\', '/')
-                    if ($name -eq 'Readme.txt') { continue }
                     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-                        $archive, $file.FullName, "$arch/$name", [IO.Compression.CompressionLevel]::SmallestSize)
+                        $archive, $file.FullName, $name, [IO.Compression.CompressionLevel]::SmallestSize)
                 }
-            }
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-                $archive, (Join-Path $shared 'Readme.txt'), 'Readme.txt', [IO.Compression.CompressionLevel]::SmallestSize)
-        } finally { $archive.Dispose() }
+            } finally { $archive.Dispose() }
+        }
 
         $files = [ordered]@{}
-        $sums = foreach ($name in $product.Setup, $product.Zip) {
+        $sums = foreach ($name in @($product.Setups.Name) + @($product.Zips.Name)) {
             $file = Get-Item -LiteralPath (Join-Path $productRelease $name)
             $sha256 = (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()
             $files[$name] = [ordered]@{ bytes = $file.Length; sha256 = $sha256 }

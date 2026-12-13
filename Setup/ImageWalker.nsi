@@ -5,7 +5,8 @@ Unicode True
 !include "x64.nsh"
 
 ; tools\package-release.ps1 defines PRODUCT_ID - 30 for ImageWalker 3.0, legacy for the Legacy Collection - with
-; PRODUCT_VERSION (four numbers), DISPLAY_VERSION, PAYLOAD_DIR and RELEASE_DIR, and SIGN_TOOL, CERTIFICATE and
+; PRODUCT_VERSION (four numbers), DISPLAY_VERSION, PAYLOAD_DIR and RELEASE_DIR; ARCH for ImageWalker 3.0, whose setup
+; carries one build - x64 or x86 - while the Legacy Collection's carries both; and SIGN_TOOL, CERTIFICATE and
 ; TIMESTAMP_URL when it signs.
 !define PUBLISHER "Zac Walker"
 !define UNINSTALL_ROOT "Software\Microsoft\Windows\CurrentVersion\Uninstall"
@@ -17,15 +18,32 @@ Unicode True
 !if "${PRODUCT_ID}" == "30"
     !define PRODUCT "ImageWalker 3.0"
     !define UNINSTALL_KEY "${UNINSTALL_ROOT}\ImageWalker30"
-    !define SETUP_FILE "imagewalker-3.0-setup.exe"
+    ; A setup for each build, each installing on its own Windows alone. The 64-bit build's keeps the name of the setup
+    ; that carried both, which ImageWalker 3.0.0.9 and earlier update from.
+    !if "${ARCH}" == "x64"
+        !define SETUP_FILE "imagewalker-3.0-setup.exe"
+        !define WINDOWS_BITS "64-bit"
+        !define OTHER_BITS "32-bit"
+        !define OTHER_SETUP "imagewalker-3.0-setup-x86.exe"
+    !else if "${ARCH}" == "x86"
+        !define SETUP_FILE "imagewalker-3.0-setup-x86.exe"
+        !define WINDOWS_BITS "32-bit"
+        !define OTHER_BITS "64-bit"
+        !define OTHER_SETUP "imagewalker-3.0-setup.exe"
+    !else
+        !error "Define ARCH as x64 or x86."
+    !endif
     ; Its one shortcut sits at the top of Start.
     !define SHORTCUT_DIR "$SMPROGRAMS"
     !define ICON_EDITION 30
-    !define WELCOME_TEXT "Install ImageWalker 3.0.$\r$\n$\r$\nSetup picks the right 32-bit or 64-bit build for this PC and adds ImageWalker 3.0 to Start. ImageWalker 1.0 to 2.3 are a separate download, the ImageWalker Legacy Collection."
+    !define WELCOME_TEXT "Install ImageWalker 3.0 for ${WINDOWS_BITS} Windows.$\r$\n$\r$\nSetup adds ImageWalker 3.0 to Start. ImageWalker 1.0 to 2.3 are a separate download, the ImageWalker Legacy Collection."
     !macro ImageWalkerVersions Action
         !insertmacro ${Action} 30 "3.0"
     !macroend
 !else if "${PRODUCT_ID}" == "legacy"
+    !ifdef ARCH
+        !error "The Legacy Collection's one setup carries both builds: define no ARCH."
+    !endif
     !define PRODUCT "ImageWalker Legacy Collection"
     ; The Legacy Collection keeps the Collection's uninstall entry, so it updates a Collection install in its folder.
     !define UNINSTALL_KEY "${COLLECTION_KEY}"
@@ -64,8 +82,16 @@ VIAddVersionKey "FileVersion" "${PRODUCT_VERSION}"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "LegalCopyright" "Copyright (c) Zac Walker"
 
-!define MUI_ICON "setup.ico"
-!define MUI_UNICON "setup.ico"
+; The four squares tools\generate_icon.py draws: Setup's and the uninstaller's icon, rows of photographs over the
+; squares on the welcome and finish pages, and the squares at the right of the other pages' header.
+!define MUI_ICON "..\src30\Res\ImageWalker.ico"
+!define MUI_UNICON "..\src30\Res\ImageWalker.ico"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "installer-header.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "installer-header.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "installer-welcome.bmp"
+BrandingText "${PRODUCT} ${DISPLAY_VERSION}"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TEXT "${WELCOME_TEXT}"
 !insertmacro MUI_PAGE_WELCOME
@@ -291,6 +317,16 @@ FunctionEnd
 !insertmacro DefinePathCheck "" 0x40000000 1
 !insertmacro DefinePathCheck "un." 0x40010000 0
 
+!ifdef ARCH
+    ; The other Windows has a setup of its own, which imagewalker.com offers.
+    !macro RefuseOtherWindows
+        MessageBox MB_YESNO|MB_ICONINFORMATION "This setup is for ${WINDOWS_BITS} Windows. ImageWalker 3.0 for ${OTHER_BITS} Windows is ${OTHER_SETUP}.$\r$\n$\r$\nOpen imagewalker.com to download it?" /SD IDNO IDNO +2
+        ExecShell "open" "https://imagewalker.com/#downloads"
+        SetErrorLevel 1
+        Abort
+    !macroend
+!endif
+
 Function .onInit
     ${IfNot} ${AtLeastWin10}
         MessageBox MB_OK|MB_ICONSTOP "${PRODUCT} requires Windows 10 or later." /SD IDOK
@@ -303,6 +339,17 @@ Function .onInit
         SetErrorLevel 1
         Abort
     ${EndIf}
+    !ifdef ARCH
+        !if "${ARCH}" == "x64"
+            ${If} ${IsNativeIA32}
+                !insertmacro RefuseOtherWindows
+            ${EndIf}
+        !else
+            ${If} ${IsNativeAMD64}
+                !insertmacro RefuseOtherWindows
+            ${EndIf}
+        !endif
+    !endif
 FunctionEnd
 
 Section
@@ -329,11 +376,18 @@ Section
         IfErrors install_failed
     !endif
     !insertmacro TakeOverCollection
-    ${If} ${IsNativeAMD64}
+    !ifndef ARCH
+        ; The setup carrying both builds installs the one for this PC.
+        ${If} ${IsNativeAMD64}
+            !insertmacro ImageWalkerVersions FileX64
+        ${Else}
+            !insertmacro ImageWalkerVersions FileX86
+        ${EndIf}
+    !else if "${ARCH}" == "x64"
         !insertmacro ImageWalkerVersions FileX64
-    ${Else}
+    !else
         !insertmacro ImageWalkerVersions FileX86
-    ${EndIf}
+    !endif
 
     !if "${PRODUCT_ID}" == "30"
         SetOverwrite off

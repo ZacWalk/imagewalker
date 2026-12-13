@@ -458,14 +458,16 @@ namespace iw
 			toggle_play();
 			return true;
 		}
-		if (input.key == ::platform::key::left || input.key == ::platform::key::right)
+		// Left and Right, and , and . as Diffractor's Video Edit has them, jump five seconds back or on.
+		const bool back = input.key == ::platform::key::left || input.key == ::platform::key::comma;
+		if (back || input.key == ::platform::key::right || input.key == ::platform::key::period)
 		{
 			const auto step = 5 * media::ticksPerSecond;
 			const auto position = editing_ ? position_ : playback_.position;
 			const auto duration = editing_ ? editInfo_.duration : playback_.duration;
-			const auto target = input.key == ::platform::key::left ? (std::max)(std::int64_t{0}, position - step)
-			                    : position < duration - step       ? position + step
-			                                                       : duration;
+			const auto target = back                         ? (std::max)(std::int64_t{0}, position - step)
+			                    : position < duration - step ? position + step
+			                                                 : duration;
 			seek(target);
 			return true;
 		}

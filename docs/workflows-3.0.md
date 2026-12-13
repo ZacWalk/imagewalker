@@ -289,7 +289,8 @@ Press `E` on the focused audio or video file; SID tunes and tracker modules,
 which are rendered as they play, are not edited. The panel opens with Edit's
 card, then Trim, Rotate and Save options, as Diffractor's. Drag the trim handles
 under the preview, or press `I` and `O` or Start here and End here to mark the
-playhead; Space plays or pauses. Keep all restores the whole recording. Remove
+playhead; Space plays or pauses, and Left and Right, or `,` and `.` as in
+Diffractor, jump five seconds back or on. Keep all restores the whole recording. Remove
 the sound omits audio tracks from a video; Rotate left and Rotate right set a
 quarter turn on supported MP4 and QuickTime outputs. **Write MP4s with their
 index at the front** enables progressive playback, and **Attempt to fix damaged

@@ -33,6 +33,7 @@
 #include "Theme.h"
 #include "DiagnosticLog.h"
 #include "Updates.h"
+#include "CrashReports.h"
 #include "Work.h"
 #include "TestPhotoGeometry.h"
 #include "UndoTests.h"
@@ -40,6 +41,7 @@
 #include "RetroTests.h"
 #include "FolderTreeTests.h"
 #include "PhotoOrientationTests.h"
+#include "SelectionStack.h"
 
 #include <array>
 #include <filesystem>
@@ -55,6 +57,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#include <zlib.h>
 
 namespace iw::tests
 {
@@ -603,6 +607,8 @@ namespace iw::tests
 			reporter.check(host.create(), L"the folder scan host is created");
 			const std::filesystem::path folder = L"C:\\reviewed-folder";
 			host.begin_folder_scan(folder, 1);
+			host.thumbnail_progress(0, 0);
+			reporter.check(host.scanning(), L"a thumbnail progress report cannot end a folder scan still reading");
 			host.finish_folder_scan(1, folder, {{folder / L"retained", files::ItemKind::folder}});
 			reporter.check(host.collection_load_state() == LoadState::ready && host.collection_size() == 1,
 			               L"a successful scan publishes the reviewed folder contents");
@@ -2002,6 +2008,127 @@ namespace iw::tests
 				}
 			}
 			std::filesystem::remove_all(root, error);
+
+			// What Windows' Explorer shows of a photo is listed beside its own only where it is another text, as
+			// Diffractor lists it.
+			files::Metadata windows;
+			windows.title = L"Interstellar";
+			windows.description = L"A poster\nof the film";
+			windows.windowsTitle = L"Interstellar";
+			windows.windowsSubject = L" A poster\r\nof the film ";
+			reporter.check(files::windows_differences(windows).empty(),
+			               L"Windows' same texts, with its line breaks and space, are no difference");
+			windows.windowsSubject = L"BLU-RAY";
+			windows.windowsComment = L"Seen in 2022";
+			const auto differences = files::windows_differences(windows);
+			reporter.check(differences.size() == 2 && differences[0].id == "windows_subject" &&
+			                   differences[0].text == L"BLU-RAY" && differences[1].id == "windows_comment",
+			               L"Windows' other subject and comment are listed, after the photo's own fields");
+		}
+
+		// No window: the panel's texts and title are pressed through the controllers it would give a pointer.
+		class StackTestHost final : public ::ui::element_host
+		{
+		public:
+			::ui::frame& frame() const override { return ::ui::no_frame(); }
+			::ui::frame& owner() override { return ::ui::no_frame(); }
+			void on_window_layout(render::measure_context&, core::sizei, bool) override {}
+			void on_window_paint(render::draw_context&) override {}
+			void track_menu(core::recti, const std::vector<::ui::command_ptr>&) override {}
+			void controller_changed() override {}
+			void invalidate_element(const ::ui::element&) override {}
+			void invalidate(::ui::host_invalid) override {}
+			::ui::controller_ptr controller_from_location(core::pointi, ::ui::hit_test_context&) override
+			{
+				return nullptr;
+			}
+		};
+
+		// The description is text to read, as Diffractor's: a drag selects it, a click on an address in it opens it,
+		// and a right-click offers the address opened or copied and the text selected. An address in the title is a
+		// link of its own, and the title's menu copies it.
+		void test_selection_stack_text(Reporter& reporter)
+		{
+			reporter.section(L"selection_stack text to read");
+			files::Metadata md;
+			md.title = L"Heat https://example.com/heat";
+			md.description = L"Trailer https://example.com/trailer now";
+			std::vector<std::string> opened;
+			selection_stack::Actions actions;
+			actions.openUrl = [&opened](const std::string& url)
+			{
+				opened.push_back(url);
+			};
+			actions.copyText = [](const std::string&) {};
+
+			selection_stack::Input input;
+			input.items.push_back({L"c:\\photos\\heat.jpg", files::ItemKind::image});
+			input.metadata.push_back(&md);
+			input.totalSelected = 1;
+			const auto treeState = std::make_shared<::ui::property_tree_state>();
+			const auto stack = selection_stack::build(input, actions, treeState);
+			::ui::test::fake_draw_context dc({0, 0, 800, 2000});
+			stack->layout(dc, {0, 0, 600, stack->measure(dc, 600).cy});
+			stack->render(dc, {});
+
+			::ui::selectable_text* text = nullptr;
+			core::pointi textOffset;
+			const std::function<void(::ui::element&, core::pointi)> find = [&](::ui::element& e, const core::pointi at)
+			{
+				if (text) return;
+				if (e.element_content() == ::ui::content_kind::selectable_text)
+				{
+					text = static_cast<::ui::selectable_text*>(&e);
+					textOffset = at;
+					return;
+				}
+				e.visit_children([&](::ui::element& child) { find(child, at + e.children_offset()); });
+			};
+			find(*stack, {});
+			reporter.check(text && text->links().size() == 1 && text->texts() == treeState->texts,
+			               L"the description is text to select sharing the panel's selection, its address a link");
+			if (!text || text->links().empty()) return;
+
+			StackTestHost host;
+			const auto press = [&](const core::pointi from, const core::pointi to)
+			{
+				::ui::hit_test_context ctx(from, {0, 0, 1000, 2000});
+				const auto c = stack->controller_from_location(host, from, {}, ctx);
+				if (!c) return;
+				c->send_event(::ui::pointer_down_event{{.loc = from}});
+				if (to != from) c->send_event(::ui::pointer_move_event{{.loc = to, .captured = true}});
+				c->send_event(::ui::pointer_up_event{{.loc = to}});
+			};
+			const auto address = text->link_bounds().front().offset(textOffset).center();
+			press(address, address);
+			reporter.check(opened == std::vector<std::string>{"https://example.com/trailer"},
+			               L"a click on the address opens it");
+			const auto start = text->bounds.top_left() + textOffset + core::pointi{1, 4};
+			press(start, start + core::pointi{55, 0});
+			reporter.check(treeState->texts->focused && treeState->texts->selected_text() == "Trailer",
+			               L"a drag selects what it passes over, and gives the text the keyboard");
+
+			const auto names = [&](const core::pointi at)
+			{
+				std::vector<std::string> result;
+				for (const auto& c : selection_stack::context_commands(*stack, at, {}, actions, {}))
+					result.push_back(c ? c->text : std::string{});
+				return result;
+			};
+			reporter.check(names(address) == std::vector<std::string>{"Open link", "Copy link address", "Select all"},
+			               L"a right-click on the address offers to open it or copy it, and to select the text");
+
+			const auto title = std::ranges::find_if(dc.texts, [](const auto& t)
+			{ return t.text == "Heat https://example.com/heat"; });
+			reporter.check(title != dc.texts.end(), L"the title is drawn whole");
+			if (title == dc.texts.end()) return;
+			const core::pointi onTitleAddress{title->clip.left + 10 * 8, title->clip.center().y};
+			reporter.check(names(onTitleAddress) ==
+			                   std::vector<std::string>{"Open link", "Copy link address", "Copy title"},
+			               L"a right-click on the title's address offers it, and to copy the title");
+			press(onTitleAddress, onTitleAddress);
+			reporter.check(opened.size() == 2 && opened.back() == "https://example.com/heat",
+			               L"a click on the title's address opens it");
 		}
 
 		void test_image_downsample(Reporter& reporter)
@@ -4842,6 +4969,15 @@ namespace iw::tests
 			                   !updates::is_newer_version("bad", "3.0.0.8"),
 			               L"version comparison orders components numerically and never downgrades");
 
+			const auto setupFor = [](const ::platform::machine_arch machine)
+			{
+				return std::string(updates::setup_file_name(machine));
+			};
+			reporter.check(setupFor(::platform::machine_arch::x64) == "imagewalker-3.0-setup.exe" &&
+			                   setupFor(::platform::machine_arch::arm64) == "imagewalker-3.0-setup.exe" &&
+			                   setupFor(::platform::machine_arch::x86) == "imagewalker-3.0-setup-x86.exe",
+			               L"an update fetches the setup for the Windows it runs on: the 32-bit one on 32-bit Windows");
+
 			const auto daily = updates::build_version_request("3.0.0.8", "Windows 11", true, 0x104811ULL);
 			const auto findParam = [](const ::platform::web_request& req,
 			                          const std::string_view key) -> std::optional<std::string>
@@ -4970,6 +5106,49 @@ namespace iw::tests
 			reporter.check(!cancelled, L"cancelling the modal busy dialog returns false cleanly");
 		}
 
+		void test_crash_reports(Reporter& reporter)
+		{
+			reporter.section(L"Crash reports");
+			const auto run = ::platform::read_crashed_run(crash_reports::text(true));
+			reporter.check(run.release == IW30_VERSION && run.build.empty() && run.reports,
+			               L"a report names the release that crashed, and that the run sends reports");
+			reporter.check(!::platform::read_crashed_run(crash_reports::text(false)).reports &&
+			                   crash_reports::text(true).size() < ::platform::max_crash_report_text,
+			               L"or that it sends none, in the room a report has for it");
+
+			const auto to = crash_reports::destination();
+			reporter.check(to.host == "diffractor.com" && to.product == "ImageWalker" && to.deflate,
+			               L"reports go to diffractor.com as ImageWalker's, compressed");
+
+			// A minidump is mostly zeros and repeats, and zlib reads back what the zip holds as it was.
+			const std::string text = "a minidump " + std::string(4096, '\0') + " and repeats";
+			const auto deflated = crash_reports::deflate_raw(
+				std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size()));
+			std::string inflated(text.size(), '\0');
+			auto ok = deflated && deflated->size() < text.size();
+			if (ok)
+			{
+				auto input = *deflated;
+				z_stream stream{};
+				ok = inflateInit2(&stream, -MAX_WBITS) == Z_OK;
+				stream.next_in = input.data();
+				stream.avail_in = static_cast<uInt>(input.size());
+				stream.next_out = reinterpret_cast<Bytef*>(inflated.data());
+				stream.avail_out = static_cast<uInt>(inflated.size());
+				ok = ok && inflate(&stream, Z_FINISH) == Z_STREAM_END && stream.total_out == text.size();
+				inflateEnd(&stream);
+			}
+			reporter.check(ok && inflated == text, L"a report's files are deflated as zlib inflates them");
+
+			MainWindowAccess host;
+			reporter.check(host.send_crash_reports(), L"crash reports are sent unless the user turns them off");
+			host.set_send_crash_reports(false);
+			host.save_settings();
+			MainWindowAccess reloaded;
+			reloaded.load_settings();
+			reporter.check(!reloaded.send_crash_reports(), L"and that choice persists across restarts");
+		}
+
 		void test_breadcrumbs(Reporter& reporter)
 		{
 			reporter.section(L"Breadcrumbs");
@@ -5067,6 +5246,68 @@ namespace iw::tests
 			canvas.set_fullscreen(false);
 			reporter.check(paint()->find_text(L"Date modified") != nullptr,
 			               L"leaving full screen brings the details' headings back");
+		}
+
+		// The panel's text has the keyboard only while it is shown and pressed last: a right-click off it, full screen's
+		// panel without a description and another folder opened each give Copy, Select all and Escape back to the items.
+		void test_panel_text_keyboard(Reporter& reporter)
+		{
+			reporter.section(L"The panel's text has the keyboard only while it is shown");
+			MainWindowAccess host;
+			reporter.check(host.create(), L"the canvas host is created");
+			host.resize({0, 0, 1800, 900});
+			auto& canvas = host.image_canvas();
+			files::FolderItem photo;
+			photo.path = L"unopened-text-a.jpg";
+			photo.kind = files::ItemKind::image;
+			photo.width = 3000;
+			photo.height = 2000;
+			auto other = photo;
+			other.path = L"unopened-text-b.jpg";
+			canvas.set_items({photo, other}, 2);
+			canvas.select_index(0, false, false);
+			files::Metadata md;
+			md.description = L"Trailer https://example.com/heat now";
+			ImageCanvasAccess::show_metadata(canvas, photo.path, md);
+			const auto paint = [&canvas]
+			{
+				auto draw = std::make_unique<RecordingDraw>();
+				canvas.on_window_paint(*draw);
+				return draw;
+			};
+			paint();
+
+			const auto text = ImageCanvasAccess::panel_text(canvas);
+			reporter.check(static_cast<bool>(text), L"the photo's description is text to select");
+			if (!text) return;
+			text.text->select(0, 7);
+			reporter.check(canvas.text_selected(), L"text selected in the panel has the keyboard");
+
+			const auto onText = text.text->bounds.offset(text.offset).top_left() + core::pointi{2, 4};
+			canvas.on_pointer_down({.loc = onText, .button = ::platform::pointer_button::right});
+			canvas.on_pointer_up({.loc = onText, .button = ::platform::pointer_button::right});
+			reporter.check(canvas.text_selected(), L"a right-click on the text keeps it the keyboard, for its menu");
+			const auto tile = ImageCanvasAccess::item_rect(canvas, 0);
+			const core::pointi onTile{tile.x + tile.width / 2, tile.y + tile.height / 2};
+			canvas.on_pointer_down({.loc = onTile, .button = ::platform::pointer_button::right});
+			canvas.on_pointer_up({.loc = onTile, .button = ::platform::pointer_button::right});
+			reporter.check(!canvas.text_has_keyboard(), L"a right-click off the text gives the keyboard to the items");
+
+			text.text->select(0, 7);
+			canvas.set_fullscreen(true);
+			ImageCanvasAccess::compose_panel(canvas);
+			reporter.check(!canvas.text_has_keyboard(),
+			               L"full screen, whose panel shows no description, gives the keyboard to the items");
+			canvas.set_fullscreen(false);
+
+			ImageCanvasAccess::compose_panel(canvas);
+			if (const auto shown = ImageCanvasAccess::panel_text(canvas)) shown.text->select(0, 7);
+			canvas.clear_selection();
+			canvas.clear_preview();
+			canvas.set_items({other}, 1);
+			ImageCanvasAccess::compose_panel(canvas);
+			reporter.check(!canvas.text_has_keyboard() && !canvas.select_all_text(),
+			               L"another folder opened leaves Select all to its items, not to the text no longer shown");
 		}
 
 		void test_items_groups(Reporter& reporter)
@@ -5387,10 +5628,19 @@ namespace iw::tests
 				           media::ticksPerSecond / 20;
 			}, std::chrono::seconds(2)),
 			               L"letting go seeks exactly where the scrub ended");
+			press(::platform::key::comma);
+			reporter
+				.check(player()->status().position == 0 && player()->status().state != media::PlaybackState::playing,
+			           L", jumps back five seconds, here to the start, leaving the clip paused, as Diffractor's does");
+			press(::platform::key::period);
+			reporter.check(player()->status().position >= media::ticksPerSecond / 2, L"and . jumps on through it");
 			canvas.key_down(::platform::key::right, {});
 			reporter.check(!player() && paths::equal(canvas.path(), other) && canvas.focused_index() == 1 &&
 			                   !transport->is_visible(),
 			               L"moving to another item stops and releases playback without closing Browse");
+			const auto jump = host.window->find_command("playback_seek_forward");
+			if (jump) jump->refresh();
+			reporter.check(jump && !jump->enabled(), L"with nothing to play, . has nothing to jump through");
 			RecordingDraw folderDrawn;
 			canvas.on_window_paint(folderDrawn);
 			reporter.check(!presented.empty() && !presented.back(),
@@ -5608,6 +5858,47 @@ namespace iw::tests
 			}, 4s),
 			               L"Repeat one plays the same clip again");
 			run("playback_repeat_none");
+			canvas.stop_media();
+
+			// Two clips compared start together at 0:00, as Diffractor's do, wherever they were scrubbed to before.
+			files::FolderItem one{first, files::ItemKind::video};
+			one.duration = media::ticksPerSecond;
+			one.hasDuration = true;
+			auto two = one;
+			two.path = second;
+			canvas.set_items({one, two}, 2);
+			// The numbered clips' frames are blue by their number, sixteen a frame.
+			const auto showing = [&](const std::uint32_t frame)
+			{
+				return ticked([&]
+				{
+					const auto blues = ImageCanvasAccess::compared_blues(canvas);
+					return (blues[0] + 8) / 16 == frame && (blues[1] + 8) / 16 == frame;
+				}, 3s);
+			};
+			const auto compare = [&canvas]
+			{
+				canvas.select_index(0, false, false);
+				canvas.select_index(1, false, true);
+			};
+			compare();
+			reporter.check(canvas.display_form() == display::Form::comparison &&
+			                   ImageCanvasAccess::compare_video_position(canvas) == 0 && showing(0),
+			               L"two clips compared show their first frames, the scrubber under them at its start");
+			ImageCanvasAccess::scrub_compared_videos(canvas, 0.6);
+			const bool scrubbed = showing(6);
+			compare();
+			reporter.check(scrubbed && ImageCanvasAccess::compare_video_position(canvas) == 0 && showing(0),
+			               L"compared again after a scrub, both start again from their first frames");
+			ImageCanvasAccess::scrub_compared_videos(canvas, 0.6);
+			const bool scrubbedAgain = showing(6);
+			canvas.toggle_pin(second);
+			canvas.select_index(0, false, false);
+			reporter.check(scrubbedAgain && canvas.display_form() == display::Form::comparison &&
+			                   ImageCanvasAccess::compare_video_position(canvas) == 0 && showing(0),
+			               L"and so do two others compared, here the clip pinned and the one selected");
+			canvas.clear_pin();
+			canvas.select_index(0, false, false);
 			canvas.stop_media();
 
 			host.window->save_settings();
@@ -6376,6 +6667,7 @@ namespace iw::tests
 			test_display_model(reporter);
 			test_window_bars(reporter);
 			test_updates(reporter);
+			test_crash_reports(reporter);
 			test_breadcrumbs(reporter);
 			test_item_count(reporter);
 			test_supported_images(reporter);
@@ -6396,6 +6688,8 @@ namespace iw::tests
 			test_folder_scan(reporter);
 			test_folder_items(reporter);
 			test_photo_metadata(reporter);
+			test_selection_stack_text(reporter);
+			test_panel_text_keyboard(reporter);
 			test_image_downsample(reporter);
 			test_image_save_options(reporter);
 			test_embedded_help(reporter);

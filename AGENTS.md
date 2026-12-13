@@ -48,19 +48,21 @@ commands and indexes every document.
 
 ## Diffractor parity (ImageWalker 3.0 only)
 
-ImageWalker 3.0 (`src30/`) is a reduced Diffractor (no indexing or complex
-search) with Light and Dark themes. Never modify ImageWalker 1.x/2.x (`src10`,
+ImageWalker 3.0 (`src30/`) is a minimal Diffractor (no indexing or complex
+search) with Light and Dark themes: the app to use when you don't want what
+Diffractor's index gives. Call it minimal in docs and copy, never superseded or
+obsolete. Never modify ImageWalker 1.x/2.x (`src10`,
 `src20`, `src22`, `src23`) or change shared `include/iw/imaging/` behavior for
 them. Keep general-purpose UI widgets in `libdesktop::ui` (`slider_row`,
 `property_tree_element`, `numeric_table_element`, `audio_spectrum`, theme-aware
-`panel_element`) so both apps share one implementation; when updating any
+`panel_element`, `selectable_text`) so both apps share one implementation; when updating any
 parity surface below in `src30/` or in `..\diffractor\src\`, keep both repos in
 sync (respecting ImageWalker 3.0's deliberate light/dark theme support and
 absence of indexing/search) and verify with MCP harnesses.
 
 | Feature / surface | ImageWalker 3.0 (`src30/`) | Diffractor (`..\diffractor\src\`) | Shared `libdesktop::ui` / libraries |
 |---|---|---|---|
-| Selection stack, Compare 2 items (Pin, A/B, split curtain, equality, video sync), description, verbose toggle | [SelectionStack.h](src30/SelectionStack.h), [SelectionStack.cpp](src30/SelectionStack.cpp), [ImageCanvasProperties.cpp](src30/ImageCanvasProperties.cpp), [ImageCanvasLayout.cpp](src30/ImageCanvasLayout.cpp), [ImageCanvasInput.cpp](src30/ImageCanvasInput.cpp) | `view_items.cpp`, `view_items.h`, `view_media.h` | `panel_element`, `table_element`, `property_tree_element`, `link_element` |
+| Selection stack, Compare 2 items (Pin, A/B, split curtain, equality, video sync), description, verbose toggle | [SelectionStack.h](src30/SelectionStack.h), [SelectionStack.cpp](src30/SelectionStack.cpp), [ImageCanvasProperties.cpp](src30/ImageCanvasProperties.cpp), [ImageCanvasLayout.cpp](src30/ImageCanvasLayout.cpp), [ImageCanvasInput.cpp](src30/ImageCanvasInput.cpp) | `view_items.cpp`, `view_items.h`, `view_media.h` | `panel_element`, `table_element`, `property_tree_element`, `selectable_text`, `link_element` |
 | Verbose metadata blocks (EXIF/IPTC/XMP/ICC/Structure/Raw/Media) & FFmpeg streams | [VerboseMetadata.h](src30/VerboseMetadata.h), [VerboseMetadata.cpp](src30/VerboseMetadata.cpp), [Files.h](src30/Files.h), [Files.cpp](src30/Files.cpp) | `files.cpp`, `metadata.cpp`, `view_items.cpp` | `libfiles` (`scan`, `read_exif`, `read_xmp`, `read_iptc`, `read_icc`, `scan_raw`), `property_tree_element` |
 | SID, Tracker (MOD/XM/S3M/IT + bank table), MP3 spectrum & C64 monitors | [RetroView.h](src30/RetroView.h), [RetroView.cpp](src30/RetroView.cpp), [Tracker.h](src30/Tracker.h), [Tracker.cpp](src30/Tracker.cpp), [AudioScope.h](src30/AudioScope.h), [AudioScope.cpp](src30/AudioScope.cpp), [ImageCanvasMedia.cpp](src30/ImageCanvasMedia.cpp) | `ui_sid.cpp`, `ui_tracker.cpp`, `ui_c64.cpp`, `av_visualizer.h`, `av_tracker.cpp` | `audio_spectrum`, `lib64::host`, `libopenmpt`, `table_element` |
 | Photo Edit & Media Edit (JPEG, PNG, WebP, JPEG XL, AVIF; HDR notices; packet-copy trim/turn/repair) | [TaskEdit.h](src30/TaskEdit.h), [TaskEdit.cpp](src30/TaskEdit.cpp), [TaskMedia.h](src30/TaskMedia.h), [TaskMedia.cpp](src30/TaskMedia.cpp), [MediaEdit.h](src30/MediaEdit.h), [MediaEdit.cpp](src30/MediaEdit.cpp) | `view_edit.cpp`, `media_edit.cpp` | `slider_row`, `libfiles` encode/decode, FFmpeg |

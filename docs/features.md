@@ -38,7 +38,7 @@ printing or search.
 ## ImageWalker 3.0
 
 Media browsing, photo and media editing, and reviewed file operations, in
-Diffractor's window:
+Diffractor's window but without its index:
 
 - Diffractor's title bar: ImageWalker's four-colour mark and name; Back,
   Forward, Up and Refresh; breadcrumbs for the folder shown in place of an
@@ -99,6 +99,13 @@ Diffractor's window:
   dark look the breadcrumbs, the address and every text field are dark with
   white text.
 - About and Options open as dialogs over the window, drawn in its colours.
+- A crash leaves a report - with a minidump on Windows - that the next start
+  sends to diffractor.com as `ImageWalker CRASH report`, with the crashed run's
+  log, unless Options' **Send crash reports to help fix them** is cleared. The
+  self-test, a `-profile:` run, a screenshot and an agent session without
+  `network` report nothing. No photo, video or other file is ever uploaded;
+  [imagewalker.com/legal](https://imagewalker.com/legal) says what a report
+  holds, and must change with it.
 - An agent session (`-mcp`) that drives the window over the Model Context
   Protocol, as Diffractor's does; see
   [build.md](build.md#imagewalker-30-agent-sessions).
@@ -107,7 +114,13 @@ Diffractor's window:
   videos show side by side, each with its name and facts; more show as a
   collage over a summary - how many of each kind, their size and the dates they
   span. One item states its name and grade, size, dates, pixels, camera and
-  exposure, place and tags.
+  exposure, place and tags, and its description - and, as Diffractor's does, a
+  photo's title, subject or comment that Windows' Explorer shows otherwise. The
+  description is text to read: a drag selects it, a double click a word, and
+  Copy and Select all act on it while it has the keyboard, until a press lands
+  elsewhere; its web and mail addresses, and those in the title, are links a
+  click opens, and a right-click offers them opened or copied, the text selected
+  and the title copied.
 - Playback after Diffractor's, decoded by FFmpeg on its own threads and kept to
   the sound's clock, on Windows and Linux alike: a play and pause button; a
   scrubber with the time played and the length, showing the time and the
