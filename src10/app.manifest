@@ -36,14 +36,8 @@
 
   <asmv3:application>
     <asmv3:windowsSettings>
-      <!-- These are fixed-pixel GDI layouts from 1998-2003. Declaring real DPI
-           awareness would leave every hard-coded size too small on a high-DPI
-           display; gdiScaling instead lets Windows scale the window while
-           rendering GDI text and primitives at native resolution. It only
-           applies to a process that is not DPI aware, hence the explicit
-           dpiAware=false below. -->
-      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">false</dpiAware>
-      <gdiScaling xmlns="http://schemas.microsoft.com/SMI/2017/WindowsSettings">true</gdiScaling>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2,PerMonitor</dpiAwareness>
       <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
       <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
     </asmv3:windowsSettings>

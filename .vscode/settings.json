@@ -22,9 +22,7 @@
     },
     "C_Cpp.default.browse.path": [
         "${workspaceFolder}/src10",
-        "${workspaceFolder}/src20",
-        "${workspaceFolder}/src22",
-        "${workspaceFolder}/src23",
+        "${workspaceFolder}/src2x",
         "${workspaceFolder}/src30",
         "${workspaceFolder}/include"
     ],

@@ -17,21 +17,20 @@ search across a whole collection, faces, places, duplicates, import and sync.
 | Directory | Application | Year | New in this release |
 |---|---|---:|---|
 | `src10` | [ImageWalker 1.0](docs/features.md#imagewalker-10) | 1998 | Read-only thumbnail browser and viewer |
-| `src20` | [ImageWalker 2.0](docs/features.md#imagewalker-20) | 2001 | Descriptions, print preview and slide shows |
-| `src22` | [ImageWalker 2.2](docs/features.md#imagewalker-22) | 2003 | Compare and Print modes, Filters and Actions views, six batch tools |
-| `src23` | [ImageWalker 2.3](docs/features.md#imagewalker-23) | 2006 | Image tagging, EXIF auto-rotation and the Resize Images wizard |
+| `src2x` | [ImageWalker 2.0](docs/features.md#imagewalker-20) | 2001 | Descriptions, print preview and slide shows |
+| `src2x` | [ImageWalker 2.2](docs/features.md#imagewalker-22) | 2003 | Compare and Print modes, Filters and Actions views, six batch tools |
+| `src2x` | [ImageWalker 2.3](docs/features.md#imagewalker-23) | 2006 | Image tagging, EXIF auto-rotation and the Resize Images wizard |
 | `src30` | [ImageWalker 3.0](docs/features.md#imagewalker-30) | 2026 | Video and audio playback, reviewed file workflows and an agent session |
 
 The table describes each release as first published;
 [known-issues.md](docs/known-issues.md) lists what the rebuilt editions lack.
 
-Each release keeps its own interface, settings and workflows, over header-only
-code shared under `include/iw`. File readers, documents, metadata and codecs
-come from [libfiles](https://github.com/ZacWalk/libfiles); platform services and
-runtime-dispatched pixel operations from
-[libdesktop](https://github.com/ZacWalk/libdesktop); and ImageWalker 3.0's
-Commodore 64 from [lib64](https://github.com/ZacWalk/lib64), as Diffractor's
-do.
+Each release keeps its own interface, settings and workflows. ImageWalker 1.0
+(`src10`) and 2.0, 2.2 and 2.3 (`src2x`, one C17 tree built per release) run on
+the Windows SDK and [libfiles](../libfiles/README.md); ImageWalker
+3.0 (`src30`) runs on [libdesktop](../libdesktop/README.md),
+[libfiles](../libfiles/README.md) and
+[lib64](../lib64/README.md), as Diffractor does.
 
 Every application is portable and free: settings sit beside the executable,
 each executable carries its own help, and there is no registration, reminder
@@ -65,7 +64,7 @@ Click an image to view it at full size.
 
 ## Build
 
-Git, Visual Studio 2026 with C++ and ATL, CMake 3.28+, Ninja
+Git, Visual Studio 2026 with C++, CMake 3.28+, Ninja
 and Python 3.9+. `dd.ps1` (Windows PowerShell 5.1 and PowerShell 7+) runs
 CMake, and ImageWalker's CMake recipes fetch and build the libraries it links.
 
@@ -77,12 +76,13 @@ CMake, and ImageWalker's CMake recipes fetch and build the libraries it links.
 
 Each application has a CTest label, `iw10`, `iw20`, `iw22`, `iw23` or `iw30`,
 which `run` and `test-app` take, and a CMake target, `imagewalker10` to
-`imagewalker30`. Executables, and the help file the preserved releases embed,
-are written to `exe\`. The headless gate prints each harness's own case/check
-counts, even on success. [build.md](docs/build.md) covers toolchain setup,
-tests, help and dependencies, and how to
+`imagewalker30`. Release executables and the help file the preserved releases
+embed are written to `exe\`; `x64-debug` writes to `build\x64-debug\exe\` and
+`x86-release` to `exe\x86\`. The headless gate prints each harness's own
+case/check counts, even on success. [build.md](docs/build.md) covers toolchain
+setup, tests, help and dependencies, and how to
 [build 1.0 on its own](docs/build.md#sdk-only-imagewalker-10) with the Windows
-SDK and libfiles, without ATL or WTL.
+SDK and libfiles.
 
 On Linux (GCC 13+) and macOS (Xcode Command Line Tools), build ImageWalker 3.0
 with `./dd` or CMake's presets (`linux-release`, `macos-release`;
@@ -110,26 +110,20 @@ cmake --preset linux-release && cmake --build --preset linux-release && ctest --
 |---|---|
 | [build.md](docs/build.md) | Toolchain, build, tests, help and dependencies |
 | [deployment.md](docs/deployment.md) | Packaging, signing, publishing, imagewalker.com and how installs update |
-| [layout.md](docs/layout.md) | Where things live and who owns them |
-| [imaging.md](docs/imaging.md) | Shared imaging architecture, adapters and validation |
-| [app-rules.md](docs/app-rules.md) | Rules for all five applications |
-| [architecture-2x.md](docs/architecture-2x.md) | ImageWalker 2.x development guidelines |
-| [porting.md](docs/porting.md) | Compiler, resource and Win32 constraints of the WTL releases, and code formatting |
-| [reliability.md](docs/reliability.md) | File, image and threading safety requirements |
-| [warnings.md](docs/warnings.md) | Compiler warning and clang-tidy policy |
+| [design.md](docs/design.md) | How the five applications work: their parts, data, threads and file safety |
 
 ## Licence
 
 [MIT](LICENSE). All five executables include
-[libfiles](https://github.com/ZacWalk/libfiles), and all but 1.0
-[libdesktop](https://github.com/ZacWalk/libdesktop), both licensed under the
+[libfiles](../libfiles/README.md), and ImageWalker 3.0
+[libdesktop](../libdesktop/README.md), both licensed under the
 Mozilla Public License 2.0: anyone distributing an executable must tell its
 recipients where to get their source code, including any changes made to it.
 `tools/iconlib.py` is vendored from libdesktop under the same licence.
 
 libfiles' IPTC reader, in every executable, and its EXIF listing, in all but
 1.0, are ported from libiptcdata and libexif and keep their LGPL-2.1-or-later;
-[libfiles' licence](https://github.com/ZacWalk/libfiles#licence) lists the
+[libfiles' licence](../libfiles/README.md#licence) lists the
 files. Every executable also includes libheif and libde265, libfiles' HEIF
 decoder, under the LGPL-3.0-or-later, and ImageWalker 3.0 includes FFmpeg, under
 the LGPL-2.1-or-later and configured without GPL components. Anyone
@@ -140,14 +134,10 @@ corresponding source, and the application source and build instructions or
 relinkable object files, and permit modification for the recipient's own use and
 reverse engineering to debug those modifications.
 
-Code others wrote keeps the terms stated in its files: the WTL headers in
-`include/wtl`, under the Microsoft Public License
-([MS-PL.txt](include/wtl/MS-PL.txt)); the RSA Data Security, Inc. MD5
-Message-Digest Algorithm in the `UtilMd5` files of `src20`, `src22` and `src23`;
-the Independent JPEG Group's lossless transforms in
-`include/iw/legacy/FileJpegTran.h`; and the colour button in
-`include/iw/ColorButton.h`. ImageWalker 3.0 embeds the Fluent UI System Icons
-font (MIT, from [Microsoft](https://github.com/microsoft/fluentui-system-icons))
-in `src30/Res`, and includes [lib64](https://github.com/ZacWalk/lib64) (MIT),
-whose Commodore 64 ROM images belong to their copyright holders, and
-[libopenmpt](https://lib.openmpt.org/) (BSD-3-Clause).
+Code others wrote keeps the terms stated in its files: ImageWalker 3.0 embeds
+the Fluent UI System Icons font (MIT, from
+[Microsoft](https://github.com/microsoft/fluentui-system-icons)) in `src30/Res`,
+and includes [lib64](../lib64/README.md) (MIT), whose Commodore
+64 ROM images belong to their copyright holders, and
+[libopenmpt](https://lib.openmpt.org/) (BSD-3-Clause). The JPEG code uses
+software of the Independent JPEG Group.

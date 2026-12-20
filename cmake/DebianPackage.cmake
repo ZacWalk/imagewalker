@@ -5,7 +5,10 @@ install(FILES packaging/imagewalker30.desktop DESTINATION share/applications)
 install(FILES src30/Res/app-icon.png DESTINATION share/icons/hicolor/128x128/apps RENAME imagewalker30.png)
 install(FILES LICENSE DESTINATION share/doc/imagewalker RENAME copyright)
 install(FILES cmake/dd-dependencies.json
-    src30/Res/FluentSystemIcons-LICENSE.txt third-party/configure-ffmpeg.sh DESTINATION share/doc/imagewalker)
+    src30/Res/FluentSystemIcons-LICENSE.txt DESTINATION share/doc/imagewalker)
+install(FILES "${libfiles_SOURCE_DIR}/cmake/dd-dependencies.json"
+    DESTINATION share/doc/imagewalker RENAME libfiles-dependencies.json)
+install(FILES "${libfiles_SOURCE_DIR}/cmake/media/FFmpeg.cmake" DESTINATION share/doc/imagewalker)
 
 function(iw_install_notice dependency filename)
     FetchContent_GetProperties(${dependency} SOURCE_DIR source)
@@ -13,11 +16,11 @@ function(iw_install_notice dependency filename)
         RENAME "${dependency}-${filename}")
 endfunction()
 
-foreach(dependency libdesktop libfiles lib64 sdl3 iw_openmpt_source giflib libjpeg_turbo libpng libtiff libwebp
-        rapidjson zlib_ng aom brotli dav1d dngsdk highway libde265 libheif libjxl libraw skcms iw_ffmpeg_source)
-    if(dependency MATCHES "^(libdesktop|libfiles|lib64|iw_openmpt_source|libpng|aom|brotli|highway|libjxl|skcms)$")
+foreach(dependency libdesktop libfiles lib64 sdl3 openmpt bzip2 giflib libjpeg_turbo libpng libtiff libwebp
+        rapidjson zlib_ng aom brotli dav1d dngsdk highway libde265 libheif libjxl libraw skcms ffmpeg)
+    if(dependency MATCHES "^(libdesktop|libfiles|lib64|openmpt|bzip2|libpng|aom|brotli|highway|libjxl|skcms)$")
         iw_install_notice(${dependency} LICENSE)
-    elseif(dependency MATCHES "^(libjpeg_turbo|libtiff|zlib_ng|iw_ffmpeg_source)$")
+    elseif(dependency MATCHES "^(libjpeg_turbo|libtiff|zlib_ng|ffmpeg)$")
         iw_install_notice(${dependency} LICENSE.md)
     elseif(dependency MATCHES "^(sdl3|dngsdk)$")
         iw_install_notice(${dependency} LICENSE.txt)
@@ -32,7 +35,8 @@ iw_install_notice(aom PATENTS)
 iw_install_notice(libjxl PATENTS)
 iw_install_notice(libraw LICENSE.CDDL)
 iw_install_notice(libraw LICENSE.LGPL)
-iw_install_notice(iw_ffmpeg_source COPYING.LGPLv2.1)
+iw_install_notice(ffmpeg COPYING.LGPLv2.1)
+iw_install_notice(lzma COPYING.0BSD)
 install(FILES "${libfiles_SOURCE_DIR}/licences/LGPL-2.1.txt" DESTINATION share/doc/imagewalker/licenses)
 
 set(CPACK_GENERATOR DEB)

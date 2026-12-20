@@ -1,193 +1,266 @@
 # Features
 
-What each release offers. The 1.0 and 2.x entries describe each release as first
-published, and each 2.x entry lists what it added to its predecessor;
-[known-issues.md](known-issues.md) lists what their rebuilt editions lack.
+What each release offers. [versions.md](versions.md) tells the releases apart, [workflows-3.0.md](workflows-3.0.md)
+describes how ImageWalker 3.0 changes files, and [known-issues.md](known-issues.md) lists what each release lacks.
 
 ## ImageWalker 1.0
 
-- Thumbnail and detail browsing beside an image preview.
-- Fit-to-window and fixed zoom, panning and multi-image collages.
-- Read-only fullscreen photo viewing with native keyboard navigation.
-- Clipboard copy, and address, tool and status bars shown or hidden
-  individually.
-- BMP, GIF, JPEG, PCX, PNG and TIFF viewing.
+A browser and viewer of pictures, which it never changes:
 
-ImageWalker 1.0 is read-only, and has no folder tree, editing, batch tools,
-printing or search.
+- A folder's pictures as thumbnails or details, arranged by name, type, size or date, beside a preview of the picture
+  selected. A selection of several pictures is previewed as a collage of up to 24.
+- Back (Alt+Left), Forward (Alt+Right), Browse Parent (Alt+Up) and Refresh (F5); the toolbar, the address bar and the
+  status bar, each shown or hidden.
+- A picture fitted to the window, at its actual size, reduced or enlarged to fit, or at 25%, 50%, 75%, 100%, 150% or
+  200%. **Navigate** drags a thumbnail of the whole picture to scroll it. F11 shows the picture full screen, and Space
+  shows the next.
+- Copy (Ctrl+C), Select All (Ctrl+A), Invert Selection (Ctrl+D) and Help Topics (F1).
+- The formats libfiles decodes, and others through the Windows image codec.
+
+It has no editing, printing, search, folder tree or batch tools.
+
+## ImageWalker 2.x
+
+ImageWalker 2.0, 2.2 and 2.3 share their menus, commands and dialogs, and their windows differ as the next sections
+say. Each offers:
+
+- A folder as Thumbnail, Detail or Matrix, arranged by name, size, type, date modified or date taken, or by
+  **More...**, with the folder tree or the search pane beside it.
+- The Normal, Folders, Search, Metadata, Edit, Print and Full Screen modes.
+- Open, Open With, Open containing folder and Open in Windows Explorer; Save, Save and Move Next, and Save As; Copy
+  To and Move To, which offer the favourite folders on the toolbar, as its Goto Folder does; New Folder, Rename and
+  Properties; Cut, Copy, Copy File Paths, Paste and Delete.
+- Search of the current folder or of My Pictures, and of images in sub folders.
+- **Metadata** (`Ctrl+Shift+D`) fits the focused picture within the top 60% of the image pane and draws a centered,
+  read-only key/value table below it. Scroll the picture and table together to read file details, captions, tags,
+  EXIF, IPTC and XMP. Metadata mode hides the zoom controls and horizontal scrollbar; full screen hides the table
+  and restores regular zoom.
+  **Select tagged images** still selects images in the folder matching the tags typed.
+- Editing: crop, rotate left and right, compare before and after, discard the changes or undo an image edit, and copy
+  the image. A picture is scaled to fit or fill the window, up or down, to 100%, to half or to double.
+- Print, Page Setup and contact sheets, with image thumbnails on each page of the print preview.
+- **Convert Images**, **Loss-Less Jpeg** and **Resize Images** on the Tools menu, beside Options.
+- A JPEG turned upright by its EXIF orientation as it opens, while Options' **Auto rotate using EXIF orientation** is
+  on.
+- **Navigate** (the **+** button in 2.3) switches to 100% and shows a preview for panning. In full screen, drag the
+  splitter above the film strip to resize it; thumbnails scale to fit.
 
 ## ImageWalker 2.0
 
-- Image descriptions.
-- Print preview.
-- Slide shows.
+A tab strip above the panes chooses the mode, and the window has the system's colours and caption. Full screen
+has a film strip.
 
 ## ImageWalker 2.2
 
-- Compare mode.
-- A dedicated Print mode.
-- Filters and Actions views.
-- Six batch-processing tools.
+A column of buttons at the left chooses the mode, with a button under it for each favourite folder. The colours and
+film strip are 2.0's.
 
 ## ImageWalker 2.3
 
-- Image tagging.
-- Automatic rotation using EXIF orientation.
-- The Resize Images wizard.
+Folders, Search, Edit and Print are toggle buttons in every toolbar. The window has a black skinned caption and
+borders, a dark scheme and an orange selection. Image > **Metadata** shows the report below the picture.
+The separate compact image-info overlay has **More Image Details** and **Close** controls.
 
 ## ImageWalker 3.0
 
-Media browsing, photo and media editing, and reviewed file operations, in
-Diffractor's window but without its index:
+A minimal photo, video and audio browser on Diffractor's window and views, without Diffractor's index, for Windows,
+Linux and macOS; [known-issues.md](known-issues.md#imagewalker-30-on-linux) lists what it lacks on Linux.
 
-- Diffractor's title bar: ImageWalker's four-colour mark and name; Back,
-  Forward, Up and Refresh; breadcrumbs for the folder shown in place of an
-  address box - each part opening its folder, each chevron its subfolders - and
-  then the Favorite star button (to add or remove the folder on the side bar),
-  Open folder and "..." (Settings and more, Alt+F). The status bar holds
-  the status, its progress and the view's buttons, and a task's commands while
-  it is open.
-- The main menu laid out as Chrome's and Diffractor's: Open folder and Open
-  file; Cut, Copy and Paste in one row, and Zoom out, the zoom, Zoom in and Full
-  screen in another, with Play, Slideshow and Mute; the tools, and Organize for
-  what is done to the files; Settings, with the theme and the layout; Help;
-  Exit. Each item shows its icon and keys; a dimmed one says why in a bubble.
-- An icon-only side bar of navigation and modes down the left edge, each symbol
-  named in a tooltip bubble with its shortcut: Folders to toggle the folder
-  tree; Edit, Convert, Batch rename and Full screen; and places (Pictures,
-  Videos, Music, Documents, Desktop and Downloads) before starred favourite
-  folders, with an overflow menu when the window is short.
-- Diffractor's items list: a folder's items in groups by type - folders,
-  photos, videos, audio, documents and other - each headed by its name and how
-  many it holds, SID tunes and tracker modules with the audio and Commodore 64
-  files with the other. A group is listed as thumbnails, in rows justified to
-  the list's width that keep every picture's shape, or as details under column
-  headings chosen for the type. A group's own button turns that group to details
-  or back; K turns every group and Shift+K the focused item's, and the status
-  bar's Details and Thumbnails buttons choose for all. Each type keeps its
-  choice.
-- The list's scroll bar is a minimap of it, a guide as an editor's is: the list
-  drawn small at one scale, so a short list's map ends short of the bar's foot;
-  each item a grey block where it lies, a pixel clear of the next; a line across
-  where each group starts, with the group's symbol centred on a faint band below
-  it; a framed window over the part of the list on screen; and a blue line for
-  each item selected, even offscreen. Pointing at it names the item level with
-  the pointer, with its picture, and pressing it scrolls there. The fullscreen
-  filmstrip marks its photos on its track and the selected one with a blue line.
-- Show on another screen: with a second monitor, the status bar's first button,
-  its arrow pointing to the side that screen is on, shows the selection full
-  screen there - the photo, or the video as it plays with its subtitles - while
-  the window keeps the list and the properties. A photo zooms there apart from
-  the window, as the window zooms one: the wheel steps it about the pointer, a
-  press held looks at it at 100% until let go, a drag moves it and a
-  double-click goes between Fit and 100%. Changing the picture ends any held
-  inspect or pan gesture before carrying its durable zoom to the new picture.
-  Each frames on its picture what the
-  other shows of it, and the window's frame, dragged, moves what that screen
-  shows. Close fades in at its top right while the pointer moves over it. Full
-  screen hides it, as full screen shows the picture already. With nothing to
-  present, ImageWalker's icon is centred on black.
-- The display stays awake while a video or sound plays, a Commodore 64 runs, a
-  slideshow runs or the window is full screen.
-- Pictures are shown in sRGB: a photo's embedded colour profile is mapped to
-  sRGB for the preview, full screen and the thumbnails, while Edit and Convert
-  work on the photo's own pixels. Video that does not say how its colour is
-  encoded is read as BT.709 at HD sizes and BT.601 below, as Diffractor reads
-  it.
-- Light and dark appearance, following the system's unless Options or the main
-  menu's Settings chooses one, with support for Windows contrast themes. In the
-  dark look the breadcrumbs, the address and every text field are dark with
-  white text.
-- About and Options open as dialogs over the window, drawn in its colours.
-- A crash leaves a report - with a minidump on Windows - that the next start
-  sends to diffractor.com as `ImageWalker CRASH report`, with the crashed run's
-  log, unless Options' **Send crash reports to help fix them** is cleared. The
-  self-test, a `-profile:` run, a screenshot and an agent session without
-  `network` report nothing. No photo, video or other file is ever uploaded;
-  [imagewalker.com/legal](https://imagewalker.com/legal) says what a report
-  holds, and must change with it.
-- An agent session (`-mcp`) that drives the window over the Model Context
-  Protocol, as Diffractor's does; see
-  [build.md](build.md#imagewalker-30-agent-sessions).
-- Diffractor's display of the selection: one photo is the photo; one video or
-  sound opens in the player, paused unless Autoplay plays it; two photos or two
-  videos show side by side, each with its name and facts; more show as a
-  collage over a summary - how many of each kind, their size and the dates they
-  span. One item states its name and grade, size, dates, pixels, camera and
-  exposure, place and tags, and its description - and, as Diffractor's does, a
-  photo's title, subject or comment that Windows' Explorer shows otherwise. The
-  description is text to read: a drag selects it, a double click a word, and
-  Copy and Select all act on it while it has the keyboard, until a press lands
-  elsewhere; its web and mail addresses, and those in the title, are links a
-  click opens, and a right-click offers them opened or copied, the text selected
-  and the title copied.
-- Playback after Diffractor's, decoded by FFmpeg on its own threads and kept to
-  the sound's clock, on Windows and Linux alike: a play and pause button; a
-  scrubber with the time played and the length, showing the time and the
-  video's picture under the pointer and the frames it passes as it is dragged;
-  keyboard seeking; volume and mute; a menu of the file's video, audio and
-  subtitle streams; subtitles over the picture; and a long file resumed where it
-  was left. A sound shows Diffractor's visualizer while it plays: bars for its
-  frequencies that rise with the music and fall back as it quietens. Full screen
-  and the slideshow show videos and sounds as well as photos.
-- Diffractor's Playback Options, on the status bar after Options: the volume -
-  Mute, or 25% to 200%, which plays a quiet recording louder than its own level
-  - Autoplay selected media, Continue with the next item, Resume playing media
-  from last position, Repeat - all, one or none - and the audio output the sound
-  plays through, all kept with the window's settings. A selected video or sound
-  opens paused unless Autoplay is on, and Play is remembered as Autoplay:
-  playing turns it on and pausing turns it off. When a video or sound ends, the
-  next photo, video or sound follows where Continue with the next item is on or
-  a slideshow runs, Repeat all goes on from the first after the last, Repeat one
-  plays the same item again, and otherwise it rests at its start, paused.
-- Subtitle files beside a video, paired with it as Diffractor pairs them -
-  named as the video is, or with a language or "forced" after its name, as
-  `Movie.srt` and `Movie.en.forced.srt` are - are offered in the streams menu
-  beside the video's own subtitle streams: SubRip, WebVTT, SubStation, SAMI,
-  MPL2 and MicroDVD text. As in Diffractor, English subtitles show by themselves
-  where the speech is in another language, and a forced English track always.
-- Diffractor's read-only previews of what is neither a photo nor a recording:
-  - A Commodore 64 disk, tape, cartridge or program is listed as the C64 lists
-    it, in its blue. Clicking an entry that runs, or Start under a file that
-    holds just one, runs it live on lib64's emulator: its picture as large as
-    the pane allows, at a whole multiple of its pixels where that gives up less
-    than a fifth; its sound through the chosen audio output; the arrows and
-    Space its joystick, in the port the Joystick port button names; and the rest
-    of the keyboard its keys, the window's shortcuts among them, with Page Up
-    RESTORE and Pause or F9 RUN/STOP. It runs until Escape or Back switches it
-    off, as selecting anything else or opening a task does.
-  - A SID tune plays as a sound does, and its panel shows Diffractor's tune
-    information - title, author, release, chip and clock - a chip for each of
-    the file's tunes to choose between, each voice's waveform, note and envelope
-    with Mute and Solo, the output, the filter and the registers the tune
-    writes; the tune shown plays for as long as running it finds it lasts.
-  - A tracker module - MOD, XM, S3M, IT and the other formats libopenmpt reads -
-    plays as a sound, with Diffractor's pattern display, each channel's level,
-    and Mute and Solo.
-  - Any other file shows its first megabyte as text - Markdown laid out, CSV in
-    columns, code coloured - or, where it is not text, as a hex dump.
-- Diffractor's keys: Enter opens a folder, shows photos, videos and sounds full
-  screen - moving on to the next item there - and opens anything else in its own
-  application; Space plays and pauses; Shift+Space runs a slideshow; F11 and
-  Ctrl+Shift+Space toggle full screen; Escape unwinds; Shift+Enter shows the
-  item in the file browser and Ctrl+Enter opens it with another application.
-- Video poster thumbnails, media properties and sorting by duration.
-- Static WebP reading and writing, including lossless output and transparency.
-- RAW viewing when the camera's Windows codec is installed.
-- Convert and Batch Rename workflows with a review before writing, collision
-  choices and per-file results.
-- External tools that accept multiple selected files.
-- Copy and Move with sidecar companions and collision previews.
-- Photo Edit with perspective correction, interactive crop handles, automatic
-  document detection, a live colour histogram, before/after comparison and
-  draft Undo/Redo.
-- Media Edit with packet-copy trimming, sound removal, and rotation for
-  supported video containers.
-- Upright photo viewing and editing using the camera's orientation, with saves
-  that keep the photo's metadata in every format but BMP and WebP.
-- Session Undo for file tasks, with conflict checks and recovery copies.
+### The window
 
-[workflows-3.0.md](workflows-3.0.md) describes the file workflows: output
-formats, cancellation, metadata handling and recovery. ImageWalker 3.0 also runs
-on Linux; [known-issues.md](known-issues.md#imagewalker-30-on-linux) lists what
-it lacks there.
+- **The title bar**: ImageWalker's icon and name, the name hidden in a window narrower than 540 pixels; Back,
+  Forward, Parent folder and Refresh; the folder's path as breadcrumbs, each part opening its folder and each chevron
+  listing its subfolders, with a path typed in their place; the Favorite star, which adds the folder to the side bar
+  or removes it; Open folder; and "..." (**Settings and more**, Alt+F). While a task is open, the title names it
+  beside a **Close** button.
+- **The side bar** down the left edge, each icon named in a tooltip: Folders, which shows or hides the folder tree;
+  Edit, Convert, Rename and Full screen; then the places - Pictures, Videos, Music, Documents, Desktop and Downloads
+  among them - and the starred folders, which overflow into a menu when the window is short.
+- **The folder tree** lists the drives, or on Linux the home folder, the volumes and the file system. Selecting a
+  folder shows it; Left, Right, + and - close and open folders; its context menu holds Open folder, Refresh, Copy to
+  folder and Move to folder; F5 in the tree lists the drives again.
+- **The status bar**: Show on another screen, when there is a second screen, then Options, Playback options, Tools
+  and Open with; the status, with Undo after a drop, and the progress; Zoom out, Fit and Zoom in; filters that show
+  only photos, videos or audio; Sort; Details and Thumbnails; and the item size, from 64 to 256 pixels. While a task
+  is   open, it holds the task's commands and Cancel. Zoom out returns to Fit and restores the surrounding panes when the
+  picture reaches its fitted size.
+- **Settings and more**, the main menu: Open folder, Open file, Forward, Parent folder and Refresh; Cut, Copy and
+  Paste in one row, and Zoom out, the zoom, Zoom in and Full screen in another; Play, Slideshow and Mute; Edit image,
+  Convert or resize and Batch rename; the Tools and Organize menus; Settings, Open with, Playback options and Help;
+  and Exit. Settings holds the theme, the layout - the folder tree, the side bar, verbose metadata, full screen file
+  properties, the full screen filmstrip and Show on another screen - and Options. Help holds the user guide,
+  **Tool configuration...**, **Check for updates...** and About. A dimmed item says why.
+- **Options**: the appearance - Follow the system, Light or Dark; the format a pasted image is saved as - PNG, JPEG,
+  WebP, JPEG XL or AVIF; checking for updates; and sending crash reports.
+- **The theme** is Light or Dark, following the system's unless Options or Settings chooses one; a Windows contrast
+  theme wins over either.
+- The computer and its screen stay awake while a video or sound plays, a Commodore 64 runs, a slideshow runs or the
+  window is full screen.
+
+### Items
+
+- A folder's items in groups - folders, photos, videos, audio, documents and other - with SID tunes and tracker
+  modules among the audio and Commodore 64 files among the other. A group shows as thumbnails, in rows justified to
+  the list's width, or as detail rows, and pressing its heading switches it. K and the status bar's Details turn
+  every group to details, or all back; Shift+K switches the focused item's group; Thumbnails turns every group to
+  thumbnails. Detail rows show the item's type icon until a thumbnail is available.
+- Sort by name, date modified, type, size, dimensions or duration. In Details, click a column heading to sort
+  all groups or reverse the current sort. Narrow lists keep the most useful columns for each group.
+- When the items overflow the list, its scroll bar is an overview of them. Hover over a group in the overview to see
+  the first item's modified date (or the group name if there is no date) and its thumbnail when available.
+- A video's thumbnail shows the video's frames as the pointer crosses it.
+- [Selecting and dragging](versions.md#item-selection-and-dragging) work alike in thumbnails and details.
+
+### The selection
+
+[versions.md](versions.md#what-the-selection-displays) says what each selection shows as.
+
+- **One item** shows its title - the metadata's, or else the file name - and its rating; its name, type and size;
+  when it was taken and modified; its pixels and colour profile, or a video's pixels, duration, frame rate and codec;
+  the camera, lens and exposure; the music's artist, album, genre and year; the sound's codec, rate, channels and
+  sample type; and its copyright, people, place, tags and any error in reading it. A folder shows its parent and when
+  it was modified.
+- **The description** - the file's description, synopsis and comment, and Windows' title, subject and comment where
+  they differ - is text that can be selected. Its Copy button copies it all, its first web address is a link, and its
+  Edit button opens the file in Edit.
+- **Show detailed metadata** opens a Metadata panel of the file's blocks, XMP as properties and each row as text, hex
+  or a picture; **Copy to clipboard** copies every row, those in collapsed groups too.
+- **Two photos, two videos or two sounds** are compared as A and B - size, dates, dimensions, duration, rating,
+  camera, lens, exposure, codec, location, tags, the sound, album, artist, copyright, people, description, comment and
+  synopsis - with = where B's value equals A's. Each side can be pinned, unselected or deleted, and Flip swaps them.
+  Hover over the gap between two fitted photos to reveal the divider. Hold and drag it to compare both photos fitted
+  across the view; release or press Escape to return to side by side without changing the selection.
+  **Split compare** (C) separately toggles the split layout, and two videos play frame against frame.
+- **Pin item for comparison** (P) holds the focused item, so that selecting another compares the two; clicking its pin
+  badge lets it go.
+- **Three or more files**, with no folder among them, show as a collage of up to 24.
+
+### Full screen and another screen
+
+- F11 or Ctrl+Shift+Space shows the selection full screen; so does double-clicking a photo, video or sound, which also
+  ends a slideshow. One fitted photo or video uses the whole client area. Its description, if present, sits in a
+  padded panel on the left. The center uses the same selection heading and inline property styling as Items, with
+  **Zoom presets** for photos, **Slideshow**, and **Exit full screen** in place of editing and file tools. Videos keep
+  their playback controls. A single row of thumbnails in the bottom-right third keeps the current item centered.
+  Drag the top rail up for fewer, larger thumbnails, or click a thumbnail to select that item. The controls fade after
+  five seconds without pointer motion and return on movement without resizing the picture.
+- The sound visualizer and SID and tracker monitors grow when there is room and shrink as the window narrows or gets
+  shorter. Zoom and comparisons use their own layouts.
+- **Show on another screen** shows the selection full screen on a second screen: a photo, a video with its subtitles,
+  a comparison or a collage, a running Commodore 64, a SID tune's or a tracker module's monitor, or a sound's
+  visualizer. A photo zooms there apart from the window, and each screen frames on the picture what the other shows of
+  it. A single photo, video or ordinary sound shows its date and title when available. The caption hides after five
+  seconds of inactivity unless that sound or video has a playable session that isn't playing. **Close** fades in
+  while the pointer moves and hides three seconds after it stops.
+- A photo's colour profile is mapped to sRGB for display. Video that does not say how its colour is encoded is read as
+  BT.709 at 1280 pixels wide or 720 high and above, and as BT.601 below.
+
+### Playback
+
+- Videos and sounds play in the selection panel, full screen and the slideshow, with play and pause, the time, a
+  scrubber that shows a video's picture under the pointer, the volume, and a menu of the video tracks, audio tracks and
+  subtitles. In the selection panel, the timeline fills the space between elapsed and total time, and Playback
+  options is an icon button. Sounds show their visualizer or music monitor in the same preview area as photos.
+- **Playback options**: the volume - Mute, 25%, 50%, 75%, 100% or 200%; **Autoplay selected media**; **Continue with
+  the next item**; **Resume playing media from last position**; repeating all, one or none; and the audio output.
+- When a video or sound ends, the next photo, video or sound follows if Continue is on or a slideshow runs, and
+  repeating all goes on from the first after the last. Repeating one plays the item again; otherwise it rests at its
+  start.
+- Subtitle files beside a video, named as it is or with a language, "forced" or "sdh" after its name, are offered
+  with its own streams: SubRip, WebVTT, SubStation, SAMI, MPL2, MicroDVD, PGS and VobSub (`.idx` with its `.sub`).
+  A video's own text, PGS, DVD and DVB subtitles show too. English subtitles show by themselves where the speech is in
+  another language, and a forced English track always.
+
+### Commodore 64, SID tunes, tracker modules and documents
+
+- **A Commodore 64 disk, tape, cartridge or program** (`.d64`, `.d71`, `.d81`, `.t64`, `.crt`, `.prg`, `.p00`) is
+  listed as the C64 lists it, in its blue; a cartridge is drawn as one, with its title on its label. Pressing an entry
+  that runs, or **Start**, runs it on lib64's emulator, its picture scaled to a whole multiple where that keeps at
+  least 0.8 of the fit. The arrows and Space are the joystick, in the port its button names; Page Up is RESTORE and
+  Pause or F9 RUN/STOP; Escape stops it.
+- **A SID tune** plays as a sound does, with a chip for each of its tunes ("Tune N of M"), each voice's waveform,
+  note, envelope and ADSR with Mute and Solo, and the output, the filter, the volume and the register writes.
+- **A tracker module**, in any format libopenmpt reads, plays as a sound does, with its pattern grid, each channel's
+  level with Mute and Solo, Follow, and its samples and instruments.
+- **Any other file** shows its first 256 KB: Markdown laid out, CSV in columns, code coloured, or a hex dump.
+
+### Keys
+
+| Keys | Command |
+| --- | --- |
+| Alt+Left, Alt+Right, Alt+Up | Back, Forward, Parent folder |
+| Backspace | Back |
+| F5, Ctrl+O | Refresh, Open file |
+| Enter | Open a folder; show photos, videos or sounds full screen, or advance one item when already full screen; Open with for other files; with nothing selected, select the next item without opening a folder or skipping an item |
+| Ctrl+Enter, Shift+Enter | Open with, Show in file browser |
+| Space, Shift+Space | Play or pause, or stop a slideshow; Slideshow |
+| F11, Ctrl+Shift+Space | Full screen |
+| Escape | Dismiss the active control, return focus from the bars or folder tree to the main view, or back out one step |
+| Ctrl+F4 | Back out; if there is no step left, close the active task or exit from Items |
+| E, Ctrl+F8, Ctrl+Shift+R | Edit image, Convert or resize, Batch rename |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, Cut, Paste |
+| Ctrl+Shift+C, Ctrl+Shift+X | Copy to folder, Move to folder |
+| F2, Delete | Rename, Delete |
+| Ctrl+Z, Ctrl+Y | Undo; Redo, in Photo Edit |
+| Ctrl+A, Ctrl+D, Ctrl+U | Select all, Invert selection, Select nothing |
+| P, C | Pin item for comparison, Split compare |
+| K, Shift+K | Details for every group, or for the focused item's |
+| Ctrl+plus, Ctrl+minus | Zoom in, Zoom out |
+| Ctrl+0, Z, Ctrl+1 | Fit on or off; actual size |
+| Shift+F4, F6, F7 | Folder tree, Options, Mute |
+| F1, Alt+F | User guide, Settings and more |
+
+In full screen, Left, Right, Home and End move through the items. Zoomed in, the arrows pan, Home and End go to the
+edges, and Page Up and Page Down select the previous or next photo, video or sound, without wrapping. In Edit, Ctrl+S
+and Ctrl+Shift+S save and save as, Alt+Enter saves, and Alt+Left and Alt+Right save and step to the previous or next
+item; Photo Edit redoes on Ctrl+Y and Ctrl+Shift+Z, and Media Edit plays on Space, trims the start and the end on I and
+O, and steps 5 seconds on Left, Right, `,` and `.`. [versions.md](versions.md#keys) sets every release's keys side by
+side.
+
+### Files
+
+- Photos are read through libfiles, camera raw files among them, and the platform's codecs. WebP is read and written,
+  lossless or lossy and with its transparency, and an animated WebP shows its first frame. A photo is shown and
+  edited upright, by its orientation.
+- **Edit** (E) opens the selected photo, video or sound. Photo Edit straightens, corrects perspective, crops and
+  adjusts colour, by hand or automatically, with a histogram, a before and after comparison and draft Undo and Redo;
+  a Save in place keeps the original at an `-original` name. Media Edit trims a video or sound without re-encoding,
+  removes a video's sound, and rotates MP4 and QuickTime video. SID tunes and tracker modules are not edited.
+- **Convert or resize** and **Batch rename** review every file before they run, and show each collision and each
+  file's result.
+- **Copy to folder** and **Move to folder**, and items dropped on a folder, carry their sidecars, ask what to do with
+  a collision, and can be undone.
+- **Open with** offers the configured tools and ImageWalker's own commands; a tool that takes every selected file
+  receives them all.
+- **Undo** reverses the latest file task of the session, refusing what has changed since.
+- **Delete** moves items to the Recycle Bin, or on Linux the Trash.
+- Rotate left and right turn a JPEG, PNG, WebP, JPEG XL or AVIF photo in place, a JPEG losslessly, keeping a backup;
+  they are not in Undo.
+
+### Reports and agents
+
+- After a crash, the next start sends a report - the crashed run's log, and on Windows a minidump - to diffractor.com,
+  unless Options' **Send crash reports to help fix them** is cleared. The self-test, a `-profile:` run, a screenshot and
+  an agent session without the `network` permission send none. No photo, video or other file is uploaded;
+  [imagewalker.com/legal](https://imagewalker.com/legal) says what a report holds.
+- An agent session (`-mcp`) drives the window over the Model Context Protocol, as Diffractor's does; [mcp.md](mcp.md)
+  lists its tools.
+
+## Where this lives
+
+- `src10/ImageWalker.rc`: 1.0's menus and keys. `src10/iw_load.c`: its decoding. `src10/iw_image.c`: the picture
+  pane and its collage.
+- `src2x/release/release_20.c`, `release_22.c`, `release_23.c`: what differs between the 2.x releases, described in
+  `src2x/iw_release.h`. `src2x/res/`: each release's menus, dialogs and strings. `src2x/iw_commands.c`: which
+  release has which command. `src2x/iw_toolbar.c`: each release's toolbars.
+- `src30/app_commands.c`: 3.0's commands, keys and menus. `src30/app_toolbar.c`: the title and status bars.
+  `src30/app_tasks.c`, `view_mode_bar.c`: the side bar. `src30/app_breadcrumbs.c`: the breadcrumbs.
+- `src30/app.c`: Options, Enter, Escape and the keys of the window. `src30/app_theme.c`: the theme.
+  `src30/view_folder_tree.c`: the folder tree.
+- `src30/model.c`: what a selection shows as. `src30/view_items.c`, `view_items_media.c`: the items, the selection
+  panel, comparison, playback and documents. `src30/view_media.c`: the other screen.
+- `src30/av_player.c`, `av_format.c`, `av_subtitle.c`, `av_visualizer.c`: playback. `src30/av_sid.c`, `ui_sid.c`,
+  `av_tracker.c`, `ui_tracker.c`, `ui_c64.c`: SID tunes, tracker modules and the Commodore 64.
+- `src30/files.c`, `files_update.c`: reading, saving and rotating. `src30/view_edit.c`, `media_edit.c`,
+  `view_batch.c`, `view_rename.c`, `app_files.c`, `app_undo.c`: the file tasks ([workflows-3.0.md](workflows-3.0.md)).
+- `src30/app_crash_report.c`: crash reports. `src30/app_mcp.c`: agent sessions.

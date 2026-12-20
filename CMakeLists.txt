@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.28)
 
 project(imagewalker-all
-        DESCRIPTION "Standalone ImageWalker applications with shared imaging sources"
+        DESCRIPTION "Standalone ImageWalker applications: 1.0, 2.0, 2.2, 2.3 and 3.0"
         LANGUAGES C CXX)
 
 if(WIN32)
@@ -16,13 +16,48 @@ elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT APPLE)
 endif()
 
 option(IW_BUILD_10_ONLY "Build just the Windows SDK edition, ImageWalker 1.0" OFF)
-if(IW_BUILD_10_ONLY AND NOT WIN32)
-    message(FATAL_ERROR "ImageWalker 1.0 is a Windows application; IW_BUILD_10_ONLY needs Windows.")
+option(IW_BUILD_LEGACY_ONLY "Build ImageWalker 1.0 and 2.x without ImageWalker 3.0" OFF)
+option(IW_BUILD_30_ONLY "Build only ImageWalker 3.0 and its tests" OFF)
+option(IW_SANITIZE "Instrument C and C++ with AddressSanitizer (and fatal UBSan on GCC)" OFF)
+if((IW_BUILD_10_ONLY AND IW_BUILD_LEGACY_ONLY) OR
+   ((IW_BUILD_10_ONLY OR IW_BUILD_LEGACY_ONLY) AND IW_BUILD_30_ONLY))
+    message(FATAL_ERROR "Select only one ImageWalker edition or the legacy collection")
 endif()
-if(WIN32 AND NOT IW_BUILD_10_ONLY)
-    find_path(IW_ATL_INCLUDE_DIR atlbase.h HINTS ENV INCLUDE)
-    if(NOT IW_ATL_INCLUDE_DIR)
-        message(FATAL_ERROR "The 2.x apps require ATL. Add Microsoft.VisualStudio.Component.VC.ATL or use IW_BUILD_10_ONLY for 1.0.")
+if(IW_SANITIZE AND NOT IW_BUILD_30_ONLY)
+    message(FATAL_ERROR "IW_SANITIZE requires IW_BUILD_30_ONLY to leave preserved editions untouched")
+endif()
+if((IW_BUILD_10_ONLY OR IW_BUILD_LEGACY_ONLY) AND NOT WIN32)
+    message(FATAL_ERROR "The legacy ImageWalker releases require Windows.")
+endif()
+
+if(IW_BUILD_10_ONLY)
+    set(IW_VERSIONS 10)
+elseif(IW_BUILD_LEGACY_ONLY)
+    set(IW_VERSIONS 10 20 22 23)
+elseif(IW_BUILD_30_ONLY OR NOT WIN32)
+    set(IW_VERSIONS 30)
+else()
+    set(IW_VERSIONS 10 20 22 23 30)
+endif()
+
+if(IW_SANITIZE)
+    if(MSVC)
+        foreach(lang C CXX)
+            string(REGEX REPLACE "/RTC[1csu]+" "" CMAKE_${lang}_FLAGS_DEBUG "${CMAKE_${lang}_FLAGS_DEBUG}")
+        endforeach()
+        add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/fsanitize=address>)
+        add_link_options(/INCREMENTAL:NO)
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=address,undefined>
+            $<$<COMPILE_LANGUAGE:C,CXX>:-fno-sanitize-recover=undefined>
+            $<$<COMPILE_LANGUAGE:C,CXX>:-fno-omit-frame-pointer>)
+        add_link_options(-fsanitize=address,undefined)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:-fsanitize=address>
+            $<$<COMPILE_LANGUAGE:C,CXX>:-fno-omit-frame-pointer>)
+        add_link_options(-fsanitize=address)
+    else()
+        message(FATAL_ERROR "IW_SANITIZE requires MSVC, GCC or Clang")
     endif()
 endif()
 
@@ -32,9 +67,8 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 # the crash reporter needs, so it is the release configuration - but CMake's RelWithDebInfo
 # downgrades /O2's implied /Ob2 to /Ob1, which limits inlining to functions the source marked
 # inline. Replaced rather than appended, since appending /Ob2 leaves both on the command line and
-# every compile then reports D9025, and here, before anything is added, so every app, the shared
-# imaging sources and every library fetched or vendored below inline fully. GCC's Release keeps
-# CMake's -O3.
+# every compile then reports D9025, and here, before anything is added, so every app and every
+# library fetched or vendored below inline fully. GCC's Release keeps CMake's -O3.
 if(MSVC)
     foreach(lang C CXX)
         string(REPLACE "/Ob1" "/Ob2" CMAKE_${lang}_FLAGS_RELWITHDEBINFO "${CMAKE_${lang}_FLAGS_RELWITHDEBINFO}")
@@ -54,43 +88,33 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 enable_testing()
 
 if(WIN32)
-# The Store build of PowerShell lives under a version-stamped MSIX directory,
-# so a cached path stops existing as soon as pwsh updates. Drop a stale entry
-# and prefer the stable per-machine install over that alias.
-
 # Static CRT: these exes are meant to be dropped in a folder and run.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-add_executable(imagewalker_test_windows tests/native-test-windows.cpp)
-target_include_directories(imagewalker_test_windows PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_compile_options(imagewalker_test_windows PRIVATE /EHsc /W4)
-target_link_libraries(imagewalker_test_windows PRIVATE comctl32)
-add_test(NAME imagewalker-test-windows COMMAND imagewalker_test_windows)
-set_tests_properties(imagewalker-test-windows PROPERTIES TIMEOUT 30
-    LABELS "iw10;iw20;iw22;iw23;headless")
-
-# Safe to share between the debug and release build trees: the debug exes carry
-# a 'd' suffix, so the two configurations never write the same file.
 set(IW_OUTPUT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/exe" CACHE PATH
     "Directory the imagewalker<ver>[d].exe files are written to")
+if(30 IN_LIST IW_VERSIONS)
+    # 3.0's Open with table is loaded beside the executable, not embedded.
+    configure_file("${CMAKE_CURRENT_SOURCE_DIR}/exe/imagewalker30-tools.json"
+        "${IW_OUTPUT_DIR}/imagewalker30-tools.json" COPYONLY)
+endif()
 else()
 # The executable keeps its settings, logs and test fixtures beside itself, so on Linux it stays in
 # its own build tree, apart from the Windows executables and their files in exe/.
-set(IW_OUTPUT_DIR "${CMAKE_BINARY_DIR}/exe" CACHE PATH
+set(IW_OUTPUT_DIR "${PROJECT_BINARY_DIR}/exe" CACHE PATH
     "Directory the imagewalker30[d] executable is written to")
 endif()
 
 # Keep dependency outputs in each preset's own build tree.
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib" CACHE PATH "" FORCE)
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib" CACHE PATH "" FORCE)
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin" CACHE PATH "" FORCE)
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/lib")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 
-# libdesktop's pf and platform layers are consumed by the shared imaging headers. Declare
-# the dependency before any consumer targets so their public usage
-# requirements, including include paths, remain target-owned. libdesktop's and libfiles' pins
-# are in cmake/dd-dependencies.json. A sibling ../libdesktop or ../libfiles checkout is built in
-# its place when there is one, so a local edit there reaches this build at once; CI and the
-# shipping build use the pins.
+# The dependencies' pins are in cmake/dd-dependencies.json: libfiles (third-party/CMakeLists.txt) for
+# every application, and libdesktop and lib64 for 3.0 alone, declared before any target that
+# consumes them so their usage requirements, include paths among them, stay with their targets. A
+# sibling ../libdesktop, ../libfiles or ../lib64 checkout is built in its place when there is one, so
+# a local edit there reaches this build at once; CI and the shipping build use the pins.
 include(FetchContent)
 option(DD_SIBLINGS "Build a dependency from the sibling checkout its declaration names, where one exists" ON)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/dependencies.cmake")
@@ -107,7 +131,7 @@ if(NOT WIN32)
         "Static libjpeg target supplied to libdesktop-platform" FORCE)
 endif()
 
-if(NOT IW_BUILD_10_ONLY)
+if(30 IN_LIST IW_VERSIONS)
 dd_dependency_arguments("${IW_DEPENDENCIES}" libdesktop IW_LIBDESKTOP_ACQUISITION)
 FetchContent_Declare(libdesktop ${IW_LIBDESKTOP_ACQUISITION} EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(libdesktop)
@@ -118,52 +142,6 @@ FetchContent_MakeAvailable(libdesktop)
 dd_dependency_arguments("${IW_DEPENDENCIES}" lib64 IW_LIB64_ACQUISITION)
 FetchContent_Declare(lib64 ${IW_LIB64_ACQUISITION} EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(lib64)
-
-if(WIN32)
-# Settings shared by the 2.x WTL app targets.
-add_library(iw_flags INTERFACE)
-add_library(iw::flags ALIAS iw_flags)
-target_compile_features(iw_flags INTERFACE cxx_std_20)
-# /std:c++20 turns /permissive- on. These sources are 2005-era ATL/WTL and rely
-# throughout on the old dependent-name lookup, so turn it back off rather than
-# rewrite ~1100 inherited-member references.
-# Dependency recipes can replace cached CMAKE_CXX_FLAGS; keep destructor
-# unwinding explicit rather than relying on the compiler's default flags.
-# Codec callbacks that unwind through C frames are compiled in the shared
-# application-owned imaging objects, which select /EHs independently of the
-# historical application targets.
-target_compile_options(iw_flags INTERFACE
-    /EHsc
-    /bigobj
-    /permissive /Zc:__cplusplus /utf-8 /W4 /MP
-    /wd4996  # the 1998-era CRT calls are being ported, not rewritten
-    # /W4 additions that are inherent to this codebase rather than defects:
-    /wd4100  # unreferenced formal parameter - every WTL message handler takes
-             # (UINT, WPARAM, LPARAM, BOOL&) whether or not it uses them. 3897 sites.
-    /wd4239  # non-const reference bound to a temporary - the ATL idiom that
-             # /permissive exists to allow here. Turning it off would mean
-             # /permissive-, which costs ~1100 errors.
-    /wd4131  # old-style declarator - only the vendored BSD regex C sources.
-)
-# Optimised builds keep their PDBs: the crash reporter is useless without them.
-# Not $<CONFIG:Release> -- no preset produces a config by that name, so those
-# generator expressions never fired and /OPT:REF was never applied.
-target_compile_options(iw_flags INTERFACE $<$<NOT:$<CONFIG:Debug>>:/Zi>)
-target_link_options(iw_flags INTERFACE $<$<NOT:$<CONFIG:Debug>>:/DEBUG /OPT:REF /OPT:ICF /INCREMENTAL:NO>)
-target_compile_definitions(iw_flags INTERFACE
-    STRICT
-    _CRT_SECURE_NO_WARNINGS
-    _WINSOCK_DEPRECATED_NO_WARNINGS
-    WINVER=0x0601 _WIN32_WINNT=0x0601 _WIN32_IE=0x0A00
-)
-target_link_options(iw_flags INTERFACE /SUBSYSTEM:WINDOWS,6.01)
-target_include_directories(iw_flags INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
-target_include_directories(iw_flags INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include/core")
-target_include_directories(iw_flags INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include/wtl")
-target_link_libraries(iw_flags INTERFACE
-    comctl32 shlwapi gdi32 user32 ole32 oleaut32 uuid advapi32 shell32 comdlg32 winspool htmlhelp
-    dbghelp version)  # iw/crashreport.h
-endif()
 endif()
 
 if(WIN32)
@@ -173,18 +151,9 @@ if(WIN32)
     unset(CMAKE_FOLDER)
 endif()
 
-if(IW_BUILD_10_ONLY)
-    set(IW_VERSIONS 10)
-else()
-    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/imagewalker-imaging.cmake")
-    if(WIN32)
-        set(IW_VERSIONS 10 20 22 23 30)
-    else()
-        # The preserved releases are Win32 SDK and ATL/WTL applications; Linux builds ImageWalker 3.0.
-        set(IW_VERSIONS 30)
-    endif()
+if(20 IN_LIST IW_VERSIONS)
+    add_subdirectory(src2x)
 endif()
-
 foreach(ver IN LISTS IW_VERSIONS)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src${ver}/CMakeLists.txt")
         add_subdirectory(src${ver})
@@ -197,18 +166,6 @@ endforeach()
 # in the same directory keep separate settings and separate logs.
 foreach(ver IN LISTS IW_VERSIONS)
     if(TARGET imagewalker${ver})
-        # The WTL editions use /permissive for legacy lookup, which MSVC cannot
-        # use to scan C++ modules. These targets use headers only.
-        if(ver MATCHES "^2[023]$")
-            set_property(TARGET imagewalker${ver} PROPERTY CXX_SCAN_FOR_MODULES OFF)
-        endif()
-        # Application-scoped test runs include the shared imaging checks; make
-        # their executable a build dependency so a focused run is never
-        # reported as "not run" merely because it was not selected as a build
-        # target.
-        if(TARGET imagewalker_imaging_tests AND NOT ver EQUAL 10)
-            add_dependencies(imagewalker${ver} imagewalker_imaging_tests)
-        endif()
         set_target_properties(imagewalker${ver} PROPERTIES
             OUTPUT_NAME "imagewalker${ver}"
             DEBUG_POSTFIX d
@@ -218,7 +175,12 @@ foreach(ver IN LISTS IW_VERSIONS)
         else()
             set(iw_test_switch --test)
         endif()
-        add_test(NAME imagewalker${ver} COMMAND $<TARGET_FILE:imagewalker${ver}> ${iw_test_switch})
+        if(TARGET imagewalker${ver}_tests)
+            # 3.0's self-tests are a program of their own (tests/iw30), which is never packaged.
+            add_test(NAME imagewalker${ver} COMMAND $<TARGET_FILE:imagewalker${ver}_tests>)
+        else()
+            add_test(NAME imagewalker${ver} COMMAND $<TARGET_FILE:imagewalker${ver}> ${iw_test_switch})
+        endif()
         set_tests_properties(imagewalker${ver} PROPERTIES
             WORKING_DIRECTORY "${IW_OUTPUT_DIR}"
             TIMEOUT 120
@@ -229,10 +191,10 @@ endforeach()
 
 # Visual Studio generator: open build/vs/imagewalker-all.slnx and just hit F5.
 if(CMAKE_GENERATOR MATCHES "Visual Studio")
-    if(IW_BUILD_10_ONLY)
-        set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT imagewalker10)
-    else()
+    if(30 IN_LIST IW_VERSIONS)
         set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT imagewalker30)
+    else()
+        set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT imagewalker10)
     endif()
 
     foreach(ver IN LISTS IW_VERSIONS)
@@ -253,15 +215,13 @@ if(CMAKE_GENERATOR MATCHES "Visual Studio")
 endif()
 
 # --- help file --------------------------------------------------------------
-# The historical editions embed ImageWalker.chm, which is also written to exe/.
-# 3.0 embeds its own topics, which open in the browser on every system
-# (src30/CMakeLists.txt); the CHM carries them too, independent of the
-# historical topic set.
-# hhc.exe from HTML Help Workshop was the historical compiler. Microsoft
-# withdrew it, it only ever existed as a 32-bit binary, and the surviving copies
-# come from mirrors of unclear provenance, so tools/chmbuild.py writes the CHM
-# container directly. Windows' own hh.exe reads the result -- see the notes at
-# the top of that script.
+# 1.0 and 2.x embed ImageWalker.chm, which is also written to exe/. 3.0 embeds
+# its own topics, which open in the browser on every system
+# (src30/CMakeLists.txt); the CHM carries them too, beside 1.0's and 2.x's.
+# tools/chmbuild.py writes the CHM container directly: Microsoft has withdrawn
+# HTML Help Workshop's compiler, which was only ever a 32-bit binary, and
+# Windows' own hh.exe reads the result -- see the notes at the top of that
+# script.
 find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter)
 
 if(TARGET imagewalker30)
@@ -271,7 +231,8 @@ if(TARGET imagewalker30)
     # The agent session driven over its pipes, its window drawn out of sight: on Linux without a display, with
     # SDL's offscreen video driver, as the self-test runs (docs/build.md).
     add_test(NAME imagewalker30-mcp COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_iw30_mcp.py" $<TARGET_FILE:imagewalker30>)
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_iw30_mcp.py" $<TARGET_FILE:imagewalker30>
+        "${LIBDESKTOP_CMAKE_DIR}/../tools")
     set_tests_properties(imagewalker30-mcp PROPERTIES LABELS "iw;iw30;headless" TIMEOUT 300 RUN_SERIAL TRUE)
     # libdesktop's check of the session any of its applications serves, over the screenshots folder in a profile of
     # its own.
@@ -304,7 +265,7 @@ elseif(Python3_Interpreter_FOUND AND EXISTS "${IW_HELP_PROJECT}")
         "${IW_HELP_DIR}/*.html" "${IW_HELP_DIR}/*.hhc" "${IW_HELP_DIR}/*.hhk"
         "${IW_HELP_DIR}/*.css"  "${IW_HELP_DIR}/images/*")
 
-    # Both build trees write this one path. That is normally a trap - each tree
+    # Several build trees can write this one path. That is normally a trap - each tree
     # believes its own output is current while the other overwrote it - but the
     # help file has no per-configuration content, so the worst case is a
     # redundant recompile of a file that comes out identical either way.
@@ -323,15 +284,15 @@ elseif(Python3_Interpreter_FOUND AND EXISTS "${IW_HELP_PROJECT}")
         COMMENT "Compiling ImageWalker.chm"
         VERBATIM)
 
-    add_custom_target(iw_help ALL DEPENDS "${IW_HELP_OUTPUT}")
+    add_custom_target(iw_help DEPENDS "${IW_HELP_OUTPUT}")
     set_target_properties(iw_help PROPERTIES FOLDER "help")
     # Each executable embeds the help file and writes it out before showing it
-    # (include/core/help_file.h): a .chm extracted from a downloaded zip, or on a
-    # network share, opens with blank pages. The resource compiler finds the file
-    # on this include path, and the script recompiles whenever the file changes.
-    # IW_EMBED_HELP is a property of each script rather than an RC-only target
-    # definition, because Visual Studio generators give the resource compiler the
-    # C++ definitions instead.
+    # (src10/iw_help.c, src2x/iw_sys_help.c): a .chm extracted from a downloaded
+    # zip, or on a network share, opens with blank pages. The resource compiler
+    # finds the file on this include path, and the script recompiles whenever
+    # the file changes. IW_EMBED_HELP is a property of each script rather than an
+    # RC-only target definition, because Visual Studio generators give the
+    # resource compiler the C definitions instead.
     foreach(ver IN LISTS IW_VERSIONS)
         if(TARGET imagewalker${ver} AND NOT ver EQUAL 30)
             add_dependencies(imagewalker${ver} iw_help)
@@ -349,6 +310,9 @@ elseif(Python3_Interpreter_FOUND AND EXISTS "${IW_HELP_PROJECT}")
                     if(EXISTS "${iw_source_dir}/Res/ImageWalker.ico")
                         set_property(SOURCE "${iw_source}" TARGET_DIRECTORY imagewalker${ver}
                             APPEND PROPERTY OBJECT_DEPENDS "${iw_source_dir}/Res/ImageWalker.ico")
+                    elseif(EXISTS "${iw_source_dir}/res/${ver}/Res/ImageWalker.ico")
+                        set_property(SOURCE "${iw_source}" TARGET_DIRECTORY imagewalker${ver}
+                            APPEND PROPERTY OBJECT_DEPENDS "${iw_source_dir}/res/${ver}/Res/ImageWalker.ico")
                     endif()
                 endif()
             endforeach()

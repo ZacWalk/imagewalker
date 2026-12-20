@@ -1,0 +1,120 @@
+# WP5 codec goldens, written by build_codec.cmd from the legacy codec, metadata and lossless JPEG code at git HEAD.
+# decode.FILE: WxH:fnv1a64 of the legacy render (RenderLine) of the first page, the width and height first and
+#   then each word as four little-endian bytes. The file is in fixtures\.
+# encode.NAME: bytes:fnv1a64 of the legacy writer's output for the picture at JPEG quality 75.
+# turn.NAME: bytes:fnv1a64 of the legacy lossless turn of fixtures\jpeg.jpg.
+# meta.NAME: the ImageMetaData value of fixtures\meta.jpg, UTF-8: the General and Details values (no IIM: see iptc.jpeg).
+# details.NAME: the Details values of meta.jpg's XMP with fixtures\iim.bin as the IPTC block, UTF-8.
+# camera.NAME: the CameraSettings of fixtures\meta.jpg: %.17g of each value the legacy shows (empty when it shows
+#   none), the white balance and the 35 mm equivalent as numbers, and the date taken as the camera's local clock.
+# size.FILE and bpp.FILE: the legacy's OriginalImageSize (WxH) and OriginalBpp text of the decode of FILE.
+# density.NAME: bytes:fnv1a64 of the legacy's JPEG-to-JPEG save of fixtures\jpeg.jpg with the density NAME (x, y in
+#   pixels per metre); encode.oriented.jpg: the same save of fixtures\oriented.jpg, decoded upright first.
+# fix.pixels: the first page after the legacy's pixel FixOrientation of a picture with the EXIF block of
+#   fixtures\fix_exif.bin (orientation 6), with the same layout as decode.NAME; fix.exif: that block after it.
+bpp.aldus.wmf=888
+bpp.bmp.bmp=888
+bpp.compound.ppt=8888
+bpp.emf.emf=888
+bpp.gif.gif=8
+bpp.ico.ico=8888
+bpp.jpeg.jpg=888
+bpp.meta.jpg=888
+bpp.oriented.jpg=888
+bpp.pcx.pcx=888
+bpp.png.png=8888
+bpp.psd.psd=888
+bpp.rle8.bmp=8
+bpp.tiff.tif=888
+bpp.webp.webp=8888
+bpp.wmf.wmf=888
+camera.aperture=2.8000450314784264
+camera.exposure=0.0040000001899898052
+camera.focal=35
+camera.focal35=52
+camera.iso=200
+camera.taken=2026-01-02 03:04:05.000
+camera.whitebalance=0
+decode.aldus.wmf=36x29:b2405667b01d6d7c
+decode.bmp.bmp=48x32:2705575e3e0f6115
+decode.compound.ppt=640x480:707e86d52f7d3994
+decode.emf.emf=399x299:ab9e402d4621ce34
+decode.gif.gif=48x32:c1c4c2ef77ee0656
+decode.ico.ico=8x8:38d482fcfd0b2cab
+decode.jpeg.jpg=48x32:8d30372e0cefc395
+decode.meta.jpg=48x32:8d30372e0cefc395
+decode.oriented.jpg=32x48:90ddd712055cff2f
+decode.pcx.pcx=8x6:e5fa4bf53f41198b
+decode.png.png=24x16:7ba4c57a111798ef
+decode.psd.psd=4x3:0cc6513b6d7336e2
+decode.rle8.bmp=8x4:8f51af7463f91861
+decode.tiff.tif=48x32:2705575e3e0f6115
+decode.webp.webp=24x16:26239bafd111e866
+decode.wmf.wmf=640x480:707e86d52f7d3994
+density.x2834y5000=1104:0ecadb4ec0d2e3fa
+density.x3150y118=1104:e6d89708e9762b2b
+details.byline=XMP creator
+details.bylinetitle=XMP by-line title
+details.captionwriter=IIM caption writer
+details.category=IIM category one; IIM category two
+details.city=XMP city
+details.copyright=XMP copyright
+details.country=IIM country
+details.credit=XMP credit
+details.datecreated=2026-01-03
+details.objectname=XMP object name
+details.provincestate=IIM province
+details.source=IIM source
+details.specialinstructions=IIM special instructions
+details.subcategory=sports; "xmp; item"
+details.transmission=IIM transmission reference
+encode.bmp=4662:2689830de7e59421
+encode.gif=2060:99e4e5f108a10c51
+encode.jpeg=1104:7108fa3b3db0a41d
+encode.oriented.jpg=1171:511f565aa3a84e1d
+encode.png=313:b4bce5b68dd66718
+encode.tiff=4919:5f5328ea87b57877
+encode.webp=240:8ed6a4f50311c03f
+fix.exif=56:f7d9971835701a0d
+fix.pixels=32x48:baf63f60127785f5
+meta.byline=XMP creator
+meta.bylinetitle=XMP by-line title
+meta.captionwriter=
+meta.category=
+meta.city=XMP city
+meta.copyright=XMP copyright
+meta.country=
+meta.credit=XMP credit
+meta.datecreated=2026-01-03
+meta.description=XMP description
+meta.objectname=XMP object name
+meta.provincestate=
+meta.source=
+meta.specialinstructions=
+meta.subcategory=sports; "xmp; item"
+meta.tags=xmp tag one; "xmp; tag two"
+meta.title=XMP headline
+meta.transmission=
+size.aldus.wmf=36x29
+size.bmp.bmp=48x32
+size.compound.ppt=640x480
+size.emf.emf=399x299
+size.gif.gif=48x32
+size.ico.ico=8x8
+size.jpeg.jpg=48x32
+size.meta.jpg=48x32
+size.oriented.jpg=32x48
+size.pcx.pcx=8x6
+size.png.png=24x16
+size.psd.psd=4x3
+size.rle8.bmp=8x4
+size.tiff.tif=48x32
+size.webp.webp=24x16
+size.wmf.wmf=0x0
+turn.half=1109:fc54966d1c742c21
+turn.left=1112:ebed8d00be746ad7
+turn.mirror_lr=1110:a0a53887ee6e19d1
+turn.mirror_tb=1111:833fb82dec75be74
+turn.right=1111:be436e4fe1aa8d48
+turn.transpose=1107:dfa40df274fd8a86
+turn.transverse=1110:6b515f05304a9bc4

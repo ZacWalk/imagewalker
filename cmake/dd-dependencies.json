@@ -3,31 +3,21 @@
   "dependencies": {
     "libdesktop": {
       "url": "https://github.com/ZacWalk/libdesktop.git",
-      "commit": "b5d080ac031148c1569ee87180f21468acc52cc9",
+      "commit": "4376191e0e6ad4555178d3d19140d3b0928fa43d",
       "method": "application",
       "sibling": "../libdesktop"
     },
     "libfiles": {
       "url": "https://github.com/ZacWalk/libfiles.git",
-      "commit": "aa69d8814864ed43c1dca714900cd9525a97d278",
+      "commit": "77c453cac5b320dec459ac5b0424ab475ba012e1",
       "method": "application",
       "sibling": "../libfiles"
     },
     "lib64": {
       "url": "https://github.com/ZacWalk/lib64.git",
-      "commit": "14f26b9d71f7b3b1e0bbec039fde13a9cf4c236b",
+      "commit": "e6efc4a1bd0a9cb4af9672e17c3214ae441339c6",
       "method": "application",
       "sibling": "../lib64"
-    },
-    "openmpt": {
-      "url": "https://lib.openmpt.org/files/libopenmpt/src/libopenmpt-0.8.10+release.autotools.tar.gz",
-      "sha256": "976d259288c40cd285771f77d09eff3d02514511d5677ecfcfb53be5013317e2",
-      "method": "application"
-    },
-    "ffmpeg": {
-      "url": "https://github.com/FFmpeg/FFmpeg/archive/48f73e9288ad2883b385ba10d1473cc4ab02d67e.tar.gz",
-      "sha256": "ae075fec82761724fb4a7c0128b6398de26dcdcb4827c137653410ce61e19a0f",
-      "method": "application"
     }
   }
 }

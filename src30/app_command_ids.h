@@ -1,0 +1,100 @@
+// This file is part of ImageWalker 3.0, a minimal photo and video browser
+// Copyright 2026  Zac Walker
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Purpose: the id of every ImageWalker 3.0 command, from the C++'s CommandSpec ids: the command "open_folder" became
+// IW3_CMD_OPEN_FOLDER. They are the ui_command ids of the command table (app_commands.c), below libdesktop's UI_CMD_FIRST;
+// each command's name for the agent is its C++ id. Add a command at the end.
+
+#ifndef IW3_APP_COMMAND_IDS_H
+#define IW3_APP_COMMAND_IDS_H
+
+typedef enum iw3_command
+{
+	IW3_CMD_NONE = 0,
+	IW3_CMD_ABOUT = 1,
+	IW3_CMD_BACK = 2,
+	IW3_CMD_BATCH_RENAME = 3,
+	IW3_CMD_CHECK_FOR_UPDATES = 4,
+	IW3_CMD_CONVERT = 5,
+	IW3_CMD_COPY = 6,
+	IW3_CMD_COPY_TO_FOLDER = 7,
+	IW3_CMD_CUT = 8,
+	IW3_CMD_DELETE = 9,
+	IW3_CMD_EDIT = 10,
+	IW3_CMD_EDIT_COMPARE = 11,
+	IW3_CMD_EDIT_PREVIEW = 12,
+	IW3_CMD_EDIT_REDO = 13,
+	IW3_CMD_EDIT_SAVE = 14,
+	IW3_CMD_EDIT_SAVE_AS = 15,
+	IW3_CMD_EDIT_SAVE_NEXT = 16,
+	IW3_CMD_EDIT_SAVE_PREVIOUS = 17,
+	IW3_CMD_EDIT_UNDO = 18,
+	IW3_CMD_EXIT = 19,
+	IW3_CMD_FAVORITE = 20,
+	IW3_CMD_FILTER_AUDIO = 21,
+	IW3_CMD_FILTER_VIDEOS = 22,
+	IW3_CMD_FIT = 23,
+	IW3_CMD_FOLDER_TREE = 24,
+	IW3_CMD_FORWARD = 25,
+	IW3_CMD_FULLSCREEN = 26,
+	IW3_CMD_FULLSCREEN_PROPERTIES = 27,
+	IW3_CMD_FULLSCREEN_THUMBNAILS = 28,
+	IW3_CMD_GUARDED = 29,
+	IW3_CMD_HELP = 30,
+	IW3_CMD_MENU = 31,
+	IW3_CMD_MODE_BAR = 32,
+	IW3_CMD_MOVE_TO_FOLDER = 33,
+	IW3_CMD_MUTE = 34,
+	IW3_CMD_NEW_VERSION = 35,
+	IW3_CMD_OPEN_FILE = 36,
+	IW3_CMD_OPEN_FOLDER = 37,
+	IW3_CMD_OPEN_WITH = 38,
+	IW3_CMD_OPEN_WITH_MENU = 39,
+	IW3_CMD_OPTIONS = 40,
+	IW3_CMD_OTHER_SCREEN = 41,
+	IW3_CMD_PARENT = 42,
+	IW3_CMD_PASTE = 43,
+	IW3_CMD_PHOTOS_ONLY = 44,
+	IW3_CMD_PIN = 45,
+	IW3_CMD_PLAY = 46,
+	IW3_CMD_PLAYBACK_MENU = 47,
+	IW3_CMD_PLAYBACK_VOLUME0 = 48,
+	IW3_CMD_REFRESH = 49,
+	IW3_CMD_RENAME = 50,
+	IW3_CMD_ROTATE_LEFT = 51,
+	IW3_CMD_ROTATE_RIGHT = 52,
+	IW3_CMD_SELECT_ALL = 53,
+	IW3_CMD_SHOW_IN_FOLDER = 54,
+	IW3_CMD_SLIDESHOW = 55,
+	IW3_CMD_SORT = 56,
+	IW3_CMD_SPLIT_COMPARE = 57,
+	IW3_CMD_TASK_ANALYZE = 58,
+	IW3_CMD_TASK_CANCEL = 59,
+	IW3_CMD_TASK_CLOSE = 60,
+	IW3_CMD_TASK_RUN = 61,
+	IW3_CMD_TOGGLE = 62,
+	IW3_CMD_TOOL_CONFIGURATION = 63,
+	IW3_CMD_TOOLS_MENU = 64,
+	IW3_CMD_UNDO = 65,
+	IW3_CMD_VERBOSE_METADATA = 66,
+	IW3_CMD_VIEW_DETAILS = 67,
+	IW3_CMD_VIEW_THUMBNAILS = 68,
+	IW3_CMD_ZOOM_IN = 69,
+	IW3_CMD_ZOOM_LEVEL = 70,
+	IW3_CMD_ZOOM_OUT = 71,
+	IW3_CMD_SELECT_INVERT = 72,
+	IW3_CMD_SELECT_NOTHING = 73,
+	IW3_CMD_MENU_ZOOM = 74,
+	IW3_CMD_EDIT_SAVE_CLOSE = 75,
+} iw3_command;
+
+enum
+{
+	IW3_COMMAND_COUNT = 76 /* ids 0 to IW3_COMMAND_COUNT - 1 */
+};
+
+#endif

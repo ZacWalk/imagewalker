@@ -13,6 +13,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  sanitizer:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build and test ImageWalker 3.0 with ASan
+        run: .\dd.ps1 asan
+
   validate:
     runs-on: windows-2025-vs2026
     timeout-minutes: 90
@@ -38,8 +51,10 @@ jobs:
           . .\dd.ps1 env
           Start-Transcript -Path "$env:RUNNER_TEMP\imagewalker-test.log"
           try {
-            & ctest --preset x64-${{ matrix.config }} -L headless --no-tests=error
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            foreach ($preset in 'x64-${{ matrix.config }}', 'x64-${{ matrix.config }}-legacy') {
+              ctest --preset $preset -L headless --no-tests=error
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
           }
           finally {
             Stop-Transcript
@@ -75,12 +90,14 @@ jobs:
       - name: Build and test the x86 release
         run: |
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $vs = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.VC.ATL -property installationPath
-          if (-not $vs) { throw 'Visual Studio 2026 with ATL is required.' }
+          $vs = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'Visual Studio 2026 with x86/x64 C++ tools is required.' }
           $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvarsall.bat'
-          & $env:ComSpec /d /c "call `"$vcvars`" x64_x86 >nul && cmake --preset x86-release && cmake --build --preset x86-release --parallel"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ctest --preset x86-release -L headless --no-tests=error
+          foreach ($preset in 'x86-release', 'x86-release-legacy') {
+            # CTest runs in the compiler's environment too: iw2x-headers builds a target.
+            & $env:ComSpec /d /c "call `"$vcvars`" x64_x86 >nul && cmake --preset $preset && cmake --build --preset $preset --parallel && ctest --preset $preset -L headless --no-tests=error"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
 
       - name: Preserve validation diagnostics
         if: always()

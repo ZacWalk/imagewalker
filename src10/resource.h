@@ -9,6 +9,7 @@
 #define IDR_BACKGROUND                  147
 #define IDB_VIEWS                       150
 #define IDB_PREVIEW_MODE                151
+#define IDR_FILE_CONTEXT                152
 #define ID_TEST_JPEG_RGB                3801
 #define ID_TEST_JPEG_GRAY               3802
 #define ID_TEST_JPEG_ORIENTATION        3803
@@ -46,6 +47,8 @@
 #define ID_VIEW_ADDRESSBAR              32789
 #define ID_EDIT_INVERTSELECTION         32790
 #define ID_EDIT_TOGGLE_FOCUS            32791
+#define ID_FILE_EXPLORE                 32792
+#define ID_EDIT_COPY_PATH               32793
 
 // Items pane
 #define ID_VIEW_SORT_NAME               32782

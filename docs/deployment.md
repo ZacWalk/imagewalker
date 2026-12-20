@@ -7,15 +7,27 @@ each architecture, published as
 release from its version number to the live site, and describes how installs
 update.
 
-| Product | Editions | Version | Tag | Files |
-|---|---|---|---|---|
-| ImageWalker 3.0 | 3.0 | `IW30_VERSION` in `src30/CMakeLists.txt`, which its version resource and About box show | `v3.0.0.8` | 64-bit: `imagewalker-3.0-setup.exe`, `imagewalker-3.0-portable.zip`; 32-bit: `imagewalker-3.0-setup-x86.exe`, `imagewalker-3.0-portable-x86.zip` |
-| ImageWalker Legacy Collection | 1.0, 2.0, 2.2 and 2.3 | A year and month, such as `2026.12`, given when packaging; the editions keep their own versions | `legacy-2026.12` | `imagewalker-legacy-setup.exe`, with both builds; 64-bit: `imagewalker-legacy-portable.zip`; 32-bit: `imagewalker-legacy-portable-x86.zip` |
+| Product | Editions | Version | Tag |
+|---|---|---|---|
+| ImageWalker 3.x | 3.1 | `IW30_VERSION` in `src30/CMakeLists.txt`, and the same number in `src30/app_version.c` | `v<version>` |
+| Legacy Collection | 1.0, 2.0, 2.2 and 2.3 | a year and month with an optional package revision, such as `2026.12.1` | `legacy-<version>` |
 
-The 64-bit files keep the names of the setups and ZIPs that carried both builds,
-which ImageWalker 3.0.0.9 and earlier update from, and the 32-bit files end in
-`-x86`. ImageWalker 3.0 also ships a Debian package for Linux amd64. The Legacy
-Collection is Windows-only.
+`IW30_VERSION` gives 3.0's version resource and its package's version and tag;
+`app_version.c` gives what the program shows, in its About box and to the update
+check. The 3.1.0.0 release keeps the `imagewalker-3.0-*` download names for
+older updaters. The Legacy Collection's editions keep their own versions.
+
+- ImageWalker 3.0 has a setup and a portable ZIP of each build:
+  `imagewalker-3.0-setup.exe` and `imagewalker-3.0-portable.zip` for 64-bit
+  Windows, `imagewalker-3.0-setup-x86.exe` and
+  `imagewalker-3.0-portable-x86.zip` for 32-bit, and a Debian package for Linux
+  amd64.
+- The Legacy Collection, for Windows alone, has one setup carrying both builds,
+  `imagewalker-legacy-setup.exe`, and `imagewalker-legacy-portable.zip` and
+  `imagewalker-legacy-portable-x86.zip`.
+
+The 64-bit files have the names ImageWalker 3.0.0.9 and earlier update from;
+the 32-bit files end in `-x86`.
 
 Release 3.0 whenever it changes, and the Legacy Collection only when 1.0 to 2.3,
 or the libraries they link, change - a codec fix, say. Give every release a new
@@ -23,8 +35,8 @@ version: never replace a published file or move a tag.
 
 ## What you need
 
-- The Windows toolchain in [build.md](build.md#toolchain), with Visual Studio's
-  x86 and x64 C++ tools and ATL.
+- The Windows toolchain in [build.md](build.md#toolchain): Visual Studio 2026
+  with its x86 and x64 build tools.
 - NSIS 3.08 or later in `%ProgramFiles(x86)%\NSIS`, and the Windows SDK's
   SignTool.
 - The current code-signing certificate in the current user's Personal store,
@@ -48,32 +60,33 @@ version: never replace a published file or move a tag.
 
 ### Prepare the commit
 
-For a 3.0 release, raise `IW30_VERSION` in `src30/CMakeLists.txt` in a commit of
-its own. Validate as [AGENTS.md](../AGENTS.md#validation) says:
-`.\dd.ps1 test -L headless`, `.\dd.ps1 check-help` and, for a change
-to 3.0, the Linux presets ([build.md](build.md#linux)). Under WSL, run the Linux
-tests from a checkout in the Linux file system: on `/mnt/c` the 3.0 Undo
-self-tests fail, because Windows drives mounted there do not keep Linux's
-rename and file-identity behaviour.
+For a 3.0 release, raise the version in `src30/CMakeLists.txt` and
+`src30/app_version.c` in a commit of its own. Check it as
+[AGENTS.md](../AGENTS.md#before-finishing) says: `.\dd.ps1 test`,
+`.\dd.ps1 check-help` and, for a change to 3.0, the Linux presets
+([build.md](build.md#linux)).
 
-Push the commit and wait for the Windows validation workflow to pass on it. A
-signed package refuses uncommitted changes and a commit that is not on GitHub,
-because each release's tag names its exact source.
+Push the commit and wait for the Windows validation workflow,
+`.github/workflows/ci.yml`, to pass on it. A signed package refuses uncommitted
+changes and a commit that is not on GitHub, because each release's tag names
+its exact source.
 
 ### Package
 
 Connect the signing service, then:
 
 ```powershell
-.\dd.ps1 package -LegacyVersion 2026.12 -CertificateThumbprint <publisher-thumbprint>
+.\dd.ps1 package -LegacyVersion 2026.12.1 -CertificateThumbprint <publisher-thumbprint>
 ```
 
 `package` runs `tools\package-release.ps1`. It builds both architectures in
-`build\shipping-x64` and `build\shipping-x86` from the published dependency
-pins, never a sibling checkout, and runs their headless tests. It checks each
+`build\shipping-x64` and `build\shipping-x86` for 3.0, and in the matching `-legacy`
+trees for the Legacy Collection. All use published dependency pins, never a
+sibling checkout. Omitting libaom in the legacy packages requires a libfiles pin
+that supports `LIBFILES_AVIF_ENCODE`. The script runs the headless tests and checks each
 executable's architecture and version resource, copies each product's binaries,
-notices and Readme into its payload - the dictionaries for the Legacy
-Collection, the tools file for 3.0 - and signs the executables. It builds the
+notices and Readme into its payload - and for 3.0 its tools file,
+`imagewalker30-tools.json` - and signs the executables. It builds the
 setups from `Setup\ImageWalker.nsi` - one for each build of 3.0, given its
 `ARCH`, and the Legacy Collection's one, carrying both - signing each
 uninstaller as it is built, signs the setups, and writes a ZIP of each build,
@@ -107,8 +120,9 @@ cpack --config build/linux-release/CPackConfig.cmake -G DEB
 ```
 
 Attach `imagewalker_<version>_amd64.deb` to the 3.0 release alongside the Windows files.
-The launcher uses `$XDG_CONFIG_HOME/imagewalker` (or `~/.config/imagewalker`) for settings,
-leaving the system-installed application files read-only.
+The launcher, `packaging/imagewalker30`, gives the application
+`$XDG_CONFIG_HOME/imagewalker` (or `~/.config/imagewalker`) as its profile, for
+settings, leaving the installed application files read-only.
 
 ### Test the packages
 
@@ -168,13 +182,14 @@ git push
 published release, or from `-Tag30` and `-LegacyTag`, after checking that each
 release holds the files its manifest names, at their sizes. The site never hosts
 a setup or ZIP: the page links each file as `/download/<name>`, which redirects
-to the current release's copy, as do `/imagewalker-3.0-setup.exe` and
-`/imagewalker-3.0-setup-x86.exe`, which ImageWalker 3.0's update check fetches,
-and links to the Collection's old downloads, `/static/collection/...`, redirect
-to the ImageWalker 3.0 download at the top of the page.
+to the current release's copy, as does `/imagewalker-3.0-setup.exe`, which the
+update check of ImageWalker 3.0.0.9 and earlier fetches. Links to the
+Collection's old downloads, `/static/collection/...`, redirect to the page's
+Downloads section.
 
-`.\dd.ps1 deploy` deploys `web` to the `imagewalker-site` App Engine project,
-whichever project gcloud has selected, and moves all traffic to it. Check that
+`.\dd.ps1 deploy` deploys `web` to the `imagewalker-site` App Engine project -
+always that project, whichever one gcloud has selected - and moves all traffic
+to it; `-NoPromote` leaves the traffic where it is. Check that
 the live page shows both versions and that each `/download/` link reaches
 GitHub. To undo a deploy, send the traffic back to the previous version:
 
@@ -194,9 +209,11 @@ Legacy Collection's setup picks the build for the PC's architecture. The
 uninstall entries are `ImageWalker30` and `ImageWalkerCollection` under
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall`.
 
-- ImageWalker 3.0's update check downloads the setup for the Windows it runs
-  on. 3.0.0.9 and earlier know only `imagewalker-3.0-setup.exe`, the 64-bit
-  setup, which on 32-bit Windows names the other.
+- ImageWalker 3.0 asks imagewalker.com for the current version (`/ver`) and,
+  when a newer one is out, shows a lightbulb in the title bar and offers to open
+  the site's Downloads section; it never downloads a setup itself. ImageWalker
+  3.0.0.9 and earlier fetch `imagewalker-3.0-setup.exe`, the 64-bit setup, which
+  on 32-bit Windows names the other.
 - A newer setup updates an install in place. Setup and uninstall first check
   every path they manage, and stop without changing anything at a running
   edition, a read-only file or a link; they do not roll back a later I/O
@@ -204,32 +221,36 @@ uninstall entries are `ImageWalker30` and `ImageWalkerCollection` under
 - Settings, logs, 3.0's tools file and its undo history sit beside the
   executable, and updates and uninstall leave them. The 3.0 setup installs the
   default tools file only where there is none.
-- The ImageWalker Collection, 3.0.0.0 to 3.0.0.7, installed all five editions in
-  one folder. The Legacy Collection keeps its uninstall entry, so its setup
-  updates such an install in place, keeping the settings of 1.0 to 2.3, and
-  removes the Collection's 3.0 and its Start folder. The 3.0 setup moves 3.0's
-  settings, tools file and undo history from that folder into its own and
-  removes the Collection's 3.0 and its shortcut. Either order gives the same
-  result, and the Collection's uninstaller still works after the 3.0 setup.
+- An ImageWalker Collection install, 3.0.0.0 to 3.0.0.7, holds all five
+  editions in one folder under the uninstall entry `ImageWalkerCollection`. The
+  Legacy Collection's setup uses that entry, so it updates such an install in
+  place, keeping the settings of 1.0 to 2.3, and removes the Collection's 3.0
+  and its Start folder. The 3.0 setup moves 3.0's settings, tools file and undo
+  history from that folder into its own and removes the Collection's 3.0 and its
+  shortcut. Either order gives the same result, and the Collection's
+  uninstaller still works after the 3.0 setup.
 - `/S` installs silently. `"<install folder>\Uninstall.exe" /S` uninstalls
   silently; it copies itself to `%TEMP%` and returns before it finishes.
 
 The editions are portable: a copy needs only the chosen executables, with the
-dictionaries in `exe\dic` for 2.x and the optional `imagewalker30-tools.json`
-for 3.0, together in a writable folder. Each executable carries its help, and
-nothing needs installing, registering or elevation. A portable copy updates by
-replacing its executables; the settings beside them carry over.
+optional `imagewalker30-tools.json` for 3.0, together in a writable folder. Each
+executable carries its help, and nothing needs installing, registering or
+elevation. A portable copy updates by replacing its executables; the settings
+beside them carry over.
 
 ## Licences and source
 
 Each package's `Licenses` folder holds the notices for what its editions link,
 and its Readme names them:
 
-| Package | Notices |
-|---|---|
-| Both | ImageWalker (MIT); libdesktop and libfiles (MPL 2.0); the LGPL 2.1 of libfiles' IPTC and EXIF code; giflib, libjpeg-turbo with the IJG's notice, libpng, libtiff, libwebp with its patent grant, RapidJSON and zlib-ng |
-| ImageWalker 3.0 | `FFmpeg.txt`, which the package script writes with FFmpeg's attribution, revision, source download and configuration; libopenmpt (BSD-3-Clause); lib64 (MIT); the Fluent UI System Icons (MIT) |
-| Legacy Collection | WTL (MS-PL), the colour button, RSA's MD5, Hunspell and MySpell |
+- **Both**: ImageWalker (MIT); libfiles (MPL 2.0), and `LGPL-2.1.txt` for the
+  parts of libfiles that keep the LGPL 2.1; GIFLIB, libjpeg-turbo with the IJG's
+  notice, libpng, libtiff, libwebp with its patent grant, and zlib-ng.
+- **ImageWalker 3.0** adds libdesktop (MPL 2.0), RapidJSON, libopenmpt
+  (BSD-3-Clause), bzip2, liblzma (0BSD), lib64 (MIT), the Fluent UI System Icons (MIT), and
+  `FFmpeg.txt`, which the package script writes with FFmpeg's attribution,
+  revision, source download and configuration.
+- **The Legacy Collection** adds nothing.
 
 When a release links a new library, add its notice to
 `tools\package-release.ps1` and check the lists against the shipping tree's
@@ -245,15 +266,12 @@ and the [README](../README.md#licence) states the obligations.
 ## Supported Windows
 
 Advertise both products for Windows 10 and 11 on x86/x64, as the OS's
-architecture supports. The 1.0 and 2.x targets use Windows 7-era SDK
-declarations and a 6.01 subsystem header, but that proves no OS compatibility:
-the [v145 toolset](https://learn.microsoft.com/en-us/cpp/overview/what-s-new-for-msvc?view=msvc-180)
-does not target Windows 7, 8 or 8.1, and its x86 legacy builds import
-`GetSystemTimePreciseAsFileTime`, which Windows 7 lacks. ImageWalker 3.0 is a
-modern Windows build. A Windows 7 edition would need a separate v143 toolchain
-investigation and tests on Windows 7 SP1 (both architectures, including signed
-setup, browsing and Help); do not infer support from the manifest or linker
-switches.
+architecture supports. 1.0 and 2.x declare Windows 7 (`WINVER 0x0601` and a
+6.01 subsystem), but that proves no OS compatibility: the
+[v145 toolset](https://learn.microsoft.com/en-us/cpp/overview/what-s-new-for-msvc?view=msvc-180)
+does not target Windows 7, 8 or 8.1, and the x86 builds import
+`GetSystemTimePreciseAsFileTime`, which Windows 7 lacks. ImageWalker 3.0
+targets Windows 10. Do not infer support from the manifest or linker switches.
 
 ## Retired downloads
 
@@ -264,3 +282,17 @@ Never publish these again:
   Downloads section.
 - The original 2.01, 2.20 and 2.31 installers. A site test checks that
   imagewalker.com does not serve them.
+
+## Where this lives
+
+| What | Where |
+| --- | --- |
+| Packaging: builds, checks, payloads, notices, signing, ZIPs, manifest | `tools/package-release.ps1` |
+| Publishing a package as a GitHub release | `tools/publish-release.ps1` |
+| The setups | `Setup/ImageWalker.nsi`, `Setup/installer-*.bmp` (drawn by `tools/generate_icon.py`) |
+| The Readmes | `Setup/Readme-3.0.txt`, `Setup/Readme-legacy.txt` |
+| 3.0's version | `src30/CMakeLists.txt`: `IW30_VERSION`; `src30/app_version.c`: `iw3_app_version_text` |
+| The Debian package and its launcher | `cmake/DebianPackage.cmake`, `packaging/imagewalker30`, `packaging/imagewalker30.desktop` |
+| The update check | `src30/app_updates.c`: `iw3_updates_check_online`; `src30/app.c`: `on_update_check_ui` |
+| The dependency pins | `cmake/dd-dependencies.json` |
+| The validation workflow | `.github/workflows/ci.yml` |

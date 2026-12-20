@@ -1,2 +1,2 @@
-# docs/warnings.md limits analysis to the modern application and shared imaging code.
-@{ Build='build/x64-debug'; Paths=@('src30','src/shared','include','tests',':!include/wtl',':!include/iw/legacy',':!include/iw/ColorButton.h',':!include/iw/testrunner.h',':!tests/imaging/legacy.cpp',':!tests/imaging/header-legacy-*.cpp',':!tests/native-test-windows.cpp') }
+# Every release's C: build/x64-debug holds 3.0's compile commands, and -BuildDir build/x64-debug-legacy 1.0's and 2.x's.
+@{ Build='build/x64-debug'; Paths=@('src10','src2x','src30','include','tests') }

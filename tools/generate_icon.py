@@ -146,9 +146,9 @@ def draw(canvas: Canvas) -> None:
 
 
 OUTPUTS = {
-    ROOT / "src20/res/imagewalker.ico": 256,
-    ROOT / "src22/Res/ImageWalker.ico": 256,
-    ROOT / "src23/Res/ImageWalker.ico": 256,
+    ROOT / "src2x/res/20/Res/ImageWalker.ico": 256,
+    ROOT / "src2x/res/22/Res/ImageWalker.ico": 256,
+    ROOT / "src2x/res/23/Res/ImageWalker.ico": 256,
     ROOT / "src30/Res/app-icon.bmp": 128,
     ROOT / "src30/Res/app-icon.png": 128,
     ROOT / "src30/Res/app-icon.icns": 512,

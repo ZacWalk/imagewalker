@@ -70,12 +70,14 @@ BEGIN
         MENUITEM "Browse &Parent\tAlt+Up",      ID_BROWSE_PARENT
         MENUITEM "&Back\tAlt+Left",             ID_BROWSE_BACK
         MENUITEM "&Forward\tAlt+Right",          ID_BROWSE_FORWARD
+        MENUITEM "Open in Windows &Explorer",   ID_FILE_EXPLORE
         MENUITEM SEPARATOR
         MENUITEM "E&xit",                       ID_APP_EXIT
     END
     POPUP "&Edit"
     BEGIN
         MENUITEM "&Copy\tCtrl+C",               ID_EDIT_COPY
+        MENUITEM "Copy File &Path",             ID_EDIT_COPY_PATH
         MENUITEM SEPARATOR
         MENUITEM "Select &All\tCtrl+A",         ID_EDIT_SELECT_ALL
         MENUITEM "&Invert Selection\tCtrl+D",   ID_EDIT_INVERTSELECTION
@@ -124,6 +126,15 @@ BEGIN
         MENUITEM "&Help Topics\tF1",            ID_HELP_FINDER
         MENUITEM SEPARATOR
         MENUITEM "&About ImageWalker 1.0...",    ID_APP_ABOUT
+    END
+END
+
+IDR_FILE_CONTEXT MENU
+BEGIN
+    POPUP "File"
+    BEGIN
+        MENUITEM "Open in Windows &Explorer",   ID_FILE_EXPLORE
+        MENUITEM "Copy File &Path",             ID_EDIT_COPY_PATH
     END
 END
 
@@ -185,6 +196,8 @@ BEGIN
     ID_APP_EXIT             "Quit the application\nExit"
     ID_HELP_FINDER          "List Help topics\nHelp Topics"
     ID_EDIT_COPY            "Copy the selection and put it on the Clipboard\nCopy"
+    ID_FILE_EXPLORE         "Select the file in Windows Explorer\nOpen in Windows Explorer"
+    ID_EDIT_COPY_PATH       "Copy the file path as text\nCopy File Path"
     ID_EDIT_SELECT_ALL      "Select every item\nSelect All"
     ID_VIEW_TOOLBAR         "Show or hide the toolbar\nToggle ToolBar"
     ID_VIEW_STATUS_BAR      "Show or hide the status bar\nToggle StatusBar"

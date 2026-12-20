@@ -1,0 +1,42 @@
+# WP5 metadata lists: the rows of the legacy's MetadataIPTC, MetadataXMP and MetadataExif Load functions, tab-separated:
+# label, section, key, title, description and value. iptc.blob reads fixtures\iim.bin; the others read fixtures\meta.jpg,
+# whose IPTC is its Photoshop block, which the IPTC list does not read.
+iptc.blob	Caption		Caption/Abstract		IIM caption
+iptc.blob	Caption		Writer/Editor		IIM caption writer
+iptc.blob	Caption		Headline		IIM headline
+iptc.blob	Caption		Special Instructions		IIM special instructions
+iptc.blob	Keywords and Categories		Keywords		iim keyword one; iim keyword two
+iptc.blob	Keywords and Categories		Category		IIM category one; IIM category two
+iptc.blob	Keywords and Categories		Supplemental Category		IIM supplemental category
+iptc.blob	Credits		By-Line		IIM byline
+iptc.blob	Credits		By-Line Title		IIM by-line title
+iptc.blob	Credits		Credit		IIM credit
+iptc.blob	Credits		Source		IIM source
+iptc.blob	Origin		Object Name		IIM object name
+iptc.blob	Origin		Date Created		20260102
+iptc.blob	Origin		City		IIM city
+iptc.blob	Origin		Province/State		IIM province
+iptc.blob	Origin		Country/Primary Location Name		IIM country
+iptc.blob	Origin		Original Transmission Reference		IIM transmission reference
+iptc.blob	Copyright		Copyright Notice		(c) IIM copyright
+xmp	dc (http://purl.org/dc/elements/1.1/)		title		XMP object name (x-default)
+xmp	dc (http://purl.org/dc/elements/1.1/)		description		XMP description (en)
+xmp	dc (http://purl.org/dc/elements/1.1/)		subject		xmp tag one; "xmp; tag two"
+xmp	dc (http://purl.org/dc/elements/1.1/)		creator		XMP creator
+xmp	dc (http://purl.org/dc/elements/1.1/)		rights		XMP copyright (x-default)
+xmp	photoshop (http://ns.adobe.com/photoshop/1.0/)		Headline		XMP headline
+xmp	photoshop (http://ns.adobe.com/photoshop/1.0/)		City		XMP city
+xmp	photoshop (http://ns.adobe.com/photoshop/1.0/)		State		
+xmp	photoshop (http://ns.adobe.com/photoshop/1.0/)		Credit		XMP credit
+xmp	photoshop (http://ns.adobe.com/photoshop/1.0/)		AuthorsPosition		XMP by-line title
+xmp	photoshop (http://ns.adobe.com/photoshop/1.0/)		DateCreated		2026-01-03
+xmp	photoshop (http://ns.adobe.com/photoshop/1.0/)		SupplementalCategory		sports; "xmp; item"
+exif	IFD 0	Orientation	Orientation	The image orientation viewed in terms of rows and columns.	Top-left
+exif	IFD	ExposureTime	Exposure Time	Exposure time, given in seconds (sec).	1/250 sec.
+exif	IFD	FNumber	F-Number	The F number.	f/2.8
+exif	IFD	ISOSpeedRatings	ISO Speed Ratings	Indicates the ISO Speed and ISO Latitude of the camera or input device as specified in ISO 12232.	200
+exif	IFD	DateTimeOriginal	Date and Time (Original)	The date and time when the original image data was generated. For a digital still camera the date and time the picture was taken are recorded.	2026:01:02 03:04:05
+exif	IFD	FocalLength	Focal Length	The actual focal length of the lens, in mm. Conversion is not made to the focal length of a 35 mm film camera.	35.0 mm
+exif	IFD	FocalLengthIn35mmFilm	Focal Length in 35mm Film	This tag indicates the equivalent focal length assuming a 35mm film camera, in mm. A value of 0 means the focal length is unknown. Note that this tag differs from the FocalLength tag.	52
+fix.exif	IFD 0	Make	Manufacturer	The manufacturer of the recording equipment. This is the manufacturer of the DSC, scanner, video digitizer or other equipment that generated the image. When the field is left blank, it is treated as unknown.	MM
+fix.exif	IFD 0	Orientation	Orientation	The image orientation viewed in terms of rows and columns.	Top-left

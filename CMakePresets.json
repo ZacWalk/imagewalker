@@ -66,29 +66,47 @@
     {
       "name": "x64-debug",
       "inherits": "windows",
-      "displayName": "x64 Debug",
+      "displayName": "ImageWalker 3.0 x64 Debug",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
+        "CMAKE_BUILD_TYPE": "Debug",
+        "IW_BUILD_30_ONLY": "ON",
+        "IW_OUTPUT_DIR": {
+          "type": "PATH",
+          "value": "${sourceDir}/build/x64-debug/exe"
+        }
+      }
+    },
+    {
+      "name": "x64-asan",
+      "inherits": "windows",
+      "displayName": "ImageWalker 3.0 Debug with AddressSanitizer",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "IW_SANITIZE": "ON",
+        "IW_BUILD_30_ONLY": "ON",
+        "IW_OUTPUT_DIR": "${sourceDir}/build/x64-asan/exe"
       }
     },
     {
       "name": "x64-release",
       "inherits": "windows",
-      "displayName": "x64 Release",
+      "displayName": "ImageWalker 3.0 x64 Release",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "IW_BUILD_30_ONLY": "ON"
       }
     },
     {
       "name": "x86-release",
       "inherits": "windows",
-      "displayName": "x86 Release",
+      "displayName": "ImageWalker 3.0 x86 Release",
       "architecture": {
         "value": "x86",
         "strategy": "external"
       },
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "IW_BUILD_30_ONLY": "ON",
         "IW_OUTPUT_DIR": {
           "type": "PATH",
           "value": "${sourceDir}/exe/x86"
@@ -96,8 +114,26 @@
       }
     },
     {
+      "name": "x64-debug-legacy",
+      "inherits": "x64-debug",
+      "displayName": "Legacy Collection x64 Debug",
+      "cacheVariables": { "IW_BUILD_30_ONLY": "OFF", "IW_BUILD_LEGACY_ONLY": "ON" }
+    },
+    {
+      "name": "x64-release-legacy",
+      "inherits": "x64-release",
+      "displayName": "Legacy Collection x64 Release",
+      "cacheVariables": { "IW_BUILD_30_ONLY": "OFF", "IW_BUILD_LEGACY_ONLY": "ON" }
+    },
+    {
+      "name": "x86-release-legacy",
+      "inherits": "x86-release",
+      "displayName": "Legacy Collection x86 Release",
+      "cacheVariables": { "IW_BUILD_30_ONLY": "OFF", "IW_BUILD_LEGACY_ONLY": "ON" }
+    },
+    {
       "name": "vs",
-      "displayName": "Visual Studio 2026 (x64) - .sln for IDE debugging",
+      "displayName": "ImageWalker 3.0 Visual Studio 2026 (x64)",
       "generator": "Visual Studio 18 2026",
       "binaryDir": "${sourceDir}/build/vs",
       "architecture": {
@@ -109,7 +145,8 @@
         "strategy": "set"
       },
       "cacheVariables": {
-        "CMAKE_CONFIGURATION_TYPES": "Debug;RelWithDebInfo"
+        "CMAKE_CONFIGURATION_TYPES": "Debug;RelWithDebInfo",
+        "IW_BUILD_30_ONLY": "ON"
       },
       "condition": {
         "type": "equals",
@@ -118,11 +155,28 @@
       }
     },
     {
+      "name": "vs-legacy",
+      "inherits": "vs",
+      "displayName": "Legacy Collection Visual Studio 2026 (x64)",
+      "binaryDir": "${sourceDir}/build/vs-legacy",
+      "cacheVariables": { "IW_BUILD_30_ONLY": "OFF", "IW_BUILD_LEGACY_ONLY": "ON" }
+    },
+    {
       "name": "linux-debug",
       "inherits": "linux",
       "displayName": "x64 Linux Debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "linux-asan",
+      "inherits": "linux",
+      "displayName": "ImageWalker 3.0 Debug with ASan and UBSan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "IW_SANITIZE": "ON",
+        "IW_BUILD_30_ONLY": "ON"
       }
     },
     {
@@ -142,6 +196,16 @@
       }
     },
     {
+      "name": "macos-asan",
+      "inherits": "macos",
+      "displayName": "ImageWalker 3.0 Debug with AddressSanitizer",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "IW_SANITIZE": "ON",
+        "IW_BUILD_30_ONLY": "ON"
+      }
+    },
+    {
       "name": "macos-release",
       "displayName": "Release (macOS)",
       "inherits": "macos",
@@ -151,6 +215,12 @@
     }
   ],
   "buildPresets": [
+    { "name": "x64-asan", "configurePreset": "x64-asan" },
+    { "name": "linux-asan", "configurePreset": "linux-asan" },
+    { "name": "macos-asan", "configurePreset": "macos-asan" },
+    { "name": "x64-debug-legacy", "inherits": "x64-debug", "configurePreset": "x64-debug-legacy" },
+    { "name": "x64-release-legacy", "inherits": "x64-release", "configurePreset": "x64-release-legacy" },
+    { "name": "x86-release-legacy", "inherits": "x86-release", "configurePreset": "x86-release-legacy" },
     {
       "name": "x64-debug",
       "configurePreset": "x64-debug",
@@ -185,6 +255,8 @@
       "configurePreset": "vs",
       "configuration": "RelWithDebInfo"
     },
+    { "name": "vs-debug-legacy", "inherits": "vs-debug", "configurePreset": "vs-legacy" },
+    { "name": "vs-release-legacy", "inherits": "vs-release", "configurePreset": "vs-legacy" },
     {
       "name": "linux-debug",
       "configurePreset": "linux-debug",
@@ -219,6 +291,29 @@
     }
   ],
   "testPresets": [
+    { "name": "x64-debug-legacy", "inherits": "x64-debug", "configurePreset": "x64-debug-legacy" },
+    { "name": "x64-release-legacy", "inherits": "x64-release", "configurePreset": "x64-release-legacy" },
+    { "name": "x86-release-legacy", "inherits": "x86-release", "configurePreset": "x86-release-legacy" },
+    { "name": "vs-debug-legacy", "inherits": "vs-debug", "configurePreset": "vs-legacy" },
+    { "name": "vs-release-legacy", "inherits": "vs-release", "configurePreset": "vs-legacy" },
+    {
+      "name": "x64-asan",
+      "configurePreset": "x64-asan",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    },
+    {
+      "name": "linux-asan",
+      "configurePreset": "linux-asan",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    },
+    {
+      "name": "macos-asan",
+      "configurePreset": "macos-asan",
+      "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error" }
+    },
     {
       "name": "x64-debug",
       "configurePreset": "x64-debug",

@@ -102,8 +102,8 @@ if (-not (Test-Path -LiteralPath $nsis -PathType Leaf)) { throw 'Install NSIS 3.
 
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $vs = & $vswhere -latest -products '*' -version '[18.0,19.0)' -requires `
-    Microsoft.VisualStudio.Component.VC.Tools.x86.x64 Microsoft.VisualStudio.Component.VC.ATL -property installationPath
-if (-not $vs) { throw 'Visual Studio 2026 with x86/x64 C++ and ATL is required.' }
+    Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (-not $vs) { throw 'Visual Studio 2026 with x86/x64 C++ tools is required.' }
 $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvarsall.bat'
 $payload = Join-Path $release 'payload'
 $buildOutput = Join-Path $root 'out\shipping'
@@ -146,22 +146,24 @@ Push-Location $root
 try {
     foreach ($arch in $architectures) {
         $vcArch = if ($arch -eq 'x64') { 'x64' } else { 'x64_x86' }
-        $build = "build\shipping-$arch"
         $output = Join-Path $buildOutput $arch
-        # cmd.exe must keep vcvarsall and CMake in the same process.
-        & $env:ComSpec /d /c ("call `"$vcvars`" $vcArch >nul && cmake --preset $arch-release -B $build " +
-            "-DDD_SIBLINGS=OFF `"-DIW_OUTPUT_DIR:PATH=$output`"")
-        if (Select-String -LiteralPath "$build\CMakeCache.txt" -Pattern '^FETCHCONTENT_SOURCE_DIR_.*:PATH=.+$' -Quiet) {
-            throw "Remove the dependency source override from the $arch shipping cache."
+        foreach ($suffix in '', '-legacy') {
+            $preset = "$arch-release$suffix"
+            $build = "build\shipping-$arch$suffix"
+            # cmd.exe must keep vcvarsall and CMake in the same process.
+            & $env:ComSpec /d /c ("call `"$vcvars`" $vcArch >nul && cmake --preset $preset -B $build " +
+                "-DDD_SIBLINGS=OFF `"-DIW_OUTPUT_DIR:PATH=$output`"")
+            if (Select-String -LiteralPath "$build\CMakeCache.txt" -Pattern '^FETCHCONTENT_SOURCE_DIR_.*:PATH=.+$' -Quiet) {
+                throw "Remove the dependency source override from the $preset shipping cache."
+            }
+            & $env:ComSpec /d /c "call `"$vcvars`" $vcArch >nul && cmake --build $build --parallel $Jobs"
+            ctest --test-dir $build -L headless --output-on-failure --no-tests=error
         }
-        & $env:ComSpec /d /c "call `"$vcvars`" $vcArch >nul && cmake --build $build --parallel $Jobs"
-        ctest --test-dir $build -L headless --output-on-failure --no-tests=error
     }
 
     $deps = Join-Path $root 'build\shipping-x64\_deps'
     $commonLicenses = [ordered]@{
         'ImageWalker-MIT.txt' = 'LICENSE'
-        'libdesktop-MPL-2.0.txt' = "$deps\libdesktop-src\LICENSE"
         'libfiles-MPL-2.0.txt' = "$deps\libfiles-src\LICENSE"
         'LGPL-2.1.txt' = "$deps\libfiles-src\licences\LGPL-2.1.txt"
         'GIFLIB.txt' = "$deps\giflib-src\COPYING"
@@ -171,40 +173,40 @@ try {
         'libtiff.txt' = "$deps\libtiff-src\LICENSE.md"
         'libwebp.txt' = "$deps\libwebp-src\COPYING"
         'libwebp-patents.txt' = "$deps\libwebp-src\PATENTS"
-        'RapidJSON.txt' = "$deps\rapidjson-src\license.txt"
-        'zlib-ng.txt' = "$deps\zlib_ng-src\LICENSE.md"
+        'libzlib-ng.txt' = "$deps\zlib_ng-src\LICENSE.md"
     }
     $productLicenses = @{
         '3.0' = [ordered]@{
-            'libopenmpt-BSD-3-Clause.txt' = "$deps\iw_openmpt_source-src\LICENSE"
+            'libdesktop-MPL-2.0.txt' = "$deps\libdesktop-src\LICENSE"
+            'RapidJSON.txt' = "$deps\rapidjson-src\license.txt"
+            'libopenmpt-BSD-3-Clause.txt' = "$deps\openmpt-src\LICENSE"
+            'bzip2.txt' = "$deps\bzip2-src\LICENSE"
+            'liblzma-0BSD.txt' = "$deps\lzma-src\COPYING.0BSD"
             'lib64-MIT.txt' = "$deps\lib64-src\LICENSE"
             'FluentSystemIcons-MIT.txt' = 'src30\Res\FluentSystemIcons-LICENSE.txt'
         }
-        'legacy' = [ordered]@{
-            'WTL-MS-PL.txt' = 'include\wtl\MS-PL.txt'
-            'ColorButton.txt' = 'include\iw\ColorButton.h'
-            'RSA-MD5.txt' = 'src23\UtilMd5.cpp'
-            'Hunspell-MPL-1.1.txt' = "$deps\hunspell-src\COPYING.MPL"
-            'Hunspell-notice.txt' = "$deps\hunspell-src\license.hunspell"
-            'MySpell.txt' = "$deps\hunspell-src\license.myspell"
-        }
+        'legacy' = [ordered]@{}
     }
 
     $pins = (Get-Content -LiteralPath 'cmake\dd-dependencies.json' -Raw | ConvertFrom-Json).dependencies
-    $ffmpegSource = $pins.ffmpeg.url
+    $mediaPins = (Get-Content -LiteralPath "$deps\libfiles-src\cmake\dd-dependencies.json" -Raw |
+        ConvertFrom-Json).dependencies
+    $ffmpegSource = $mediaPins.ffmpeg.url
     $ffmpegRevisionMatch = [regex]::Match($ffmpegSource, '/([0-9a-f]{40})\.tar\.gz$')
     if (-not $ffmpegRevisionMatch.Success) { throw "Cannot extract FFmpeg revision from $ffmpegSource." }
     $ffmpegRevision = $ffmpegRevisionMatch.Groups[1].Value
-    $ffmpegOptions = Get-Content -LiteralPath 'third-party\configure-ffmpeg.sh' | Where-Object { $_ -match '^\s*--' } |
-        ForEach-Object { '  ' + $_.Trim().TrimEnd('\').TrimEnd() }
+    $ffmpegConfiguration = Get-Content -LiteralPath "$deps\libfiles-src\cmake\media\ffmpeg-windows\config-x64.h" -Raw
+    $ffmpegOptionsMatch = [regex]::Match($ffmpegConfiguration, '(?m)^#define FFMPEG_CONFIGURATION "(.*)"\s*$')
+    if (-not $ffmpegOptionsMatch.Success) { throw 'Cannot read the shared FFmpeg configuration.' }
+    $ffmpegOptions = $ffmpegOptionsMatch.Groups[1].Value -split ' (?=--)' | ForEach-Object { "  $_" }
     $dependencies = @{
         '3.0' = [ordered]@{
             libdesktop = $pins.libdesktop.commit; libfiles = $pins.libfiles.commit; lib64 = $pins.lib64.commit
-            libopenmpt = $pins.openmpt.url; ffmpeg = $ffmpegRevision
+            libopenmpt = $mediaPins.openmpt.url; ffmpeg = $ffmpegRevision
+            bzip2 = $mediaPins.bzip2.url; liblzma = $mediaPins.lzma.url
         }
         'legacy' = [ordered]@{
-            libdesktop = $pins.libdesktop.commit; libfiles = $pins.libfiles.commit
-            hunspell = Get-Pattern 'third-party\CMakeLists.txt' 'set\(IW_HUNSPELL_VERSION ([\d.]+)\)'
+            libfiles = $pins.libfiles.commit
         }
     }
 
@@ -242,17 +244,13 @@ try {
                 $ffmpegOptions
                 ''
                 "ImageWalker's source at tag $($product.Tag), https://github.com/ZacWalk/imagewalker/tree/$($product.Tag),"
-                'holds the scripts that fetch, configure and link this FFmpeg, and docs/build.md describes rebuilding'
+                'pins libfiles, whose cmake/media directory holds the shared FFmpeg build and configuration.'
+                'docs/build.md describes rebuilding'
                 'ImageWalker 3.0 with a modified FFmpeg.'
             )
             Set-Content -LiteralPath (Join-Path $licenses 'FFmpeg.txt') -Value $notice -Encoding ascii
             $names = @($names) + 'FFmpeg.txt'
             Copy-Item -LiteralPath 'exe\imagewalker30-tools.json' -Destination $shared
-        } else {
-            $dictionary = Join-Path $shared 'dic'
-            $null = New-Item -ItemType Directory -Path $dictionary
-            Copy-Item -LiteralPath 'exe\dic\en_GB.aff', 'exe\dic\en_GB.dic', 'exe\dic\en_US.aff', 'exe\dic\en_US.dic' `
-                -Destination $dictionary
         }
         $names | ForEach-Object { 'Delete "$INSTDIR\Licenses\{0}"' -f $_ } |
             Set-Content -LiteralPath (Join-Path $productPayload 'ImageWalkerLicenses.nsh') -Encoding ascii

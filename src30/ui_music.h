@@ -1,0 +1,143 @@
+// This file is part of ImageWalker 3.0, a minimal photo and video browser
+// Copyright 2026  Zac Walker
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// Purpose: Shared monitor palette, canvas drawing helpers, and the audio spectrum visualiser canvas.
+
+#ifndef IW3_UI_MUSIC_H
+#define IW3_UI_MUSIC_H
+
+#include "av_visualizer.h"
+#include "iw3_base.h"
+#include "libdesktop/draw/color.h"
+#include "libdesktop/draw/list.h"
+#include "libdesktop/draw/text.h"
+#include "libdesktop/ui/controls.h"
+#include "libdesktop/ui/event.h"
+#include "libdesktop/ui/theme.h"
+
+#ifdef __cplusplus
+extern "C"
+{
+#endif
+
+struct iw3_display_state;
+
+/* ---- Monitor palette ----------------------------------------------------------------------------------------- */
+
+typedef struct iw3_monitor_shade
+{
+	uint32_t rgb; /* 0x00RRGGBB */
+	float alpha;
+} iw3_monitor_shade;
+
+static const iw3_monitor_shade IW3_MONITOR_SUNKEN = {UINT32_C(0x000000), 0.30f};
+static const iw3_monitor_shade IW3_MONITOR_RAISED = {UINT32_C(0xFFFFFF), 0.12f};
+static const iw3_monitor_shade IW3_MONITOR_LINE = {UINT32_C(0xFFFFFF), 0.10f};
+static const iw3_monitor_shade IW3_MONITOR_RAISED_LIGHT = {UINT32_C(0x000000), 0.08f};
+static const iw3_monitor_shade IW3_MONITOR_LINE_LIGHT = {UINT32_C(0x000000), 0.12f};
+
+/* Resolved monitor colours derived from the active ui_theme (Light, Dark, or High Contrast). */
+typedef struct iw3_monitor_colors
+{
+	draw_color panel;
+	draw_color text;
+	draw_color text_muted;
+	draw_color text_faint;
+	draw_color on_badge;
+	draw_color accent;
+	draw_color accent_light;
+	draw_color information;
+	draw_color green;
+	draw_color orange;
+	draw_color red;
+	iw3_monitor_shade raised;
+	iw3_monitor_shade line;
+	bool is_light;
+} iw3_monitor_colors;
+
+/* Fills *out from theme (or dark theme defaults when theme is NULL). UI thread. */
+void iw3_monitor_colors_resolve(const ui_theme* theme, iw3_monitor_colors* out);
+
+/* Converts an 0x00RRGGBB shade with alpha into a draw_color. */
+static inline draw_color iw3_monitor_shade_color(iw3_monitor_shade shade, float alpha)
+{
+	return draw_color_rgba8((shade.rgb >> 16) & 0xFFu, (shade.rgb >> 8) & 0xFFu, shade.rgb & 0xFFu,
+	                        draw_to_byte(shade.alpha * alpha));
+}
+
+/* Converts 8-bit R, G, B with alpha into a draw_color. */
+static inline draw_color iw3_monitor_rgb(uint32_t r, uint32_t g, uint32_t b, float alpha)
+{
+	return draw_color_rgba8(r, g, b, draw_to_byte(alpha));
+}
+
+/* ---- Canvas geometry and text helpers ------------------------------------------------------------------------ */
+
+enum
+{
+	IW3_MONITOR_PANEL_PADDING = 8, /* dips: matches panel content padding */
+	IW3_MONITOR_PANEL_SPACING = 8  /* dips: matches panel spacing */
+};
+
+/* Rounds a double to the nearest int32_t (halves away from zero). */
+static inline int32_t iw3_round_i32(double v)
+{
+	return (int32_t)(v >= 0.0 ? v + 0.5 : v - 0.5);
+}
+
+/* Converts dips to pixels at scale, at least 1. */
+static inline int32_t iw3_px(double dips, double scale)
+{
+	const int32_t r = iw3_round_i32(dips * scale);
+	return r > 1 ? r : 1;
+}
+
+/* Returns a font handle from cache for body/dialog, fixed-pitch code, title, or icons at pixel_size.
+   Returns 0 on failure. UI thread (during paint/measure). */
+draw_font iw3_monitor_font_dialog(draw_text_cache* cache, float scale);
+draw_font iw3_monitor_font_title(draw_text_cache* cache, float scale);
+draw_font iw3_monitor_font_code(draw_text_cache* cache, float scale);
+draw_font iw3_monitor_font_icon(draw_text_cache* cache, float scale);
+
+/* Measures single-line or multiline text in cache. Returns {0, 0} on failure. UI thread. */
+ld_size iw3_monitor_measure_text(draw_text_cache* cache, draw_font font, draw_text_style style, dd_string text,
+                                 int32_t width_limit);
+
+/* Returns the line height of font in pixels. UI thread. */
+int32_t iw3_monitor_line_height(draw_text_cache* cache, draw_font font);
+
+/* Draws a rounded panel background matching ImageWalker's stack panel. UI thread (paint). */
+void iw3_monitor_draw_panel(const ui_paint_event* p, ld_rect bounds, const iw3_monitor_colors* colors, float alpha);
+
+/* Builds a layout in p->scratch and records DRAW_OP_TEXT into p->rec. UI thread (paint). */
+void iw3_monitor_draw_text(const ui_paint_event* p, draw_font font, draw_text_style style, dd_string text,
+                           ld_rect bounds, draw_color colour, draw_highlight_view highlights);
+
+/* Draws a single icon glyph centred in bounds using the icon font. UI thread (paint). */
+void iw3_monitor_draw_icon(const ui_paint_event* p, draw_font icon_font, uint32_t icon_codepoint, ld_rect bounds,
+                           draw_color colour);
+
+/* ---- Music visualiser canvas --------------------------------------------------------------------------------- */
+
+/* Measures the visualiser band height in pixels for inner_width and scale. UI thread. */
+int32_t iw3_music_visualizer_band_height(int32_t inner_width, float scale, bool fullscreen);
+
+/* Paints the resting line and 32-bar stereo spectrum into p. UI thread (paint). */
+struct iw3_av_visualizer_frame;
+void iw3_music_visualizer_paint(const struct iw3_av_visualizer_frame* frame, const ui_paint_event* p);
+
+/* Handles UI_EV_POINTER (click toggles play/pause). Returns UI_DONE or UI_DEFAULT. UI thread. */
+uint32_t iw3_music_visualizer_pointer(const ui_input* in);
+
+/* Answers UI_Q_SNAPSHOT for the visualiser canvas. UI thread. */
+uint32_t iw3_music_visualizer_snapshot(const struct iw3_av_visualizer_frame* frame, ld_rectf bounds, ui_reply* reply);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

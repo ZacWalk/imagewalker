@@ -1,0 +1,5145 @@
+# The WP6 search goldens: the legacy text query and criteria (src23\ViewModelSearch.cpp and .h, UtilCore.h) for the inputs below.
+# Each input line is followed by the lines the legacy rules give for it, written by harness\search_golden.cpp. The in-app check
+# (tests\iw2x\wp6_search_tests.c) regenerates the whole file from these inputs and compares it with this file.
+#   record  name|size|last write|date taken|image|title|tags|description  (FILETIMEs in decimal, 0 for none)
+#   query   the query text, \t for a tab;  filter  a file-name pattern
+#   spec    text|size on|0 at least, 1 at most|size KB|modified on|days|taken on|year|month|images on
+# Every date rule reads the clock as 134247888000000000 (2026-06-01 12:00 UTC).
+record sunset.jpg|3145728|134246160000000000|133969680000000000|1|Sunset over the bay|beach;holiday|warm evening light
+record dog.png|204800|134213328000000000|0|1|My dog|pets;dog|running in the park
+record notes.txt|1024|133902288000000000|0|0|||Meeting notes: budget and cat
+record cat-portrait.jpg|1048576|134239248000000000|133538454000000000|1|Cat portrait|cat;indoor|
+record Holiday (2).jpg|5000000|134247024000000000|134111592000000000|1|Holiday 2025|Holiday;family|Snow and cocoa
+record archive.zip|99999999|133556688000000000|0|0|||
+record scan_0001.tif|700000|134243568000000000|134124768000000000|1|Scan||old photo, faded
+record mountain.gif|40000|134230608000000000|133359556800000000|1|Mountain|nature|high peaks
+record readme.md|300|134245296000000000|0|0|||cat dog bird
+record clip.mp4|52428800|134247852000000000|0|0||video|
+record empty.jpg|0|133932528000000000|0|1|||
+record Beach House.JPG|2000000|134221968000000000|133974792000000000|1|Beach house|beach|Summer, sand; sea
+record note01.txt|8|130500864000000000|130500036000000000|0|||
+record note02.txt|4|130501728000000000|130500072000000000|0|||
+record note03.txt|11|130502592000000000|130500000000000000|0|||
+record note04.txt|7|130500000000000000|130500036000000000|0|||
+record note05.txt|3|130500864000000000|130500072000000000|0|||
+record note06.txt|10|130501728000000000|130500000000000000|0|||
+record note07.txt|6|130502592000000000|130500036000000000|0|||
+record note08.txt|2|130500000000000000|130500072000000000|0|||
+record note09.txt|9|130500864000000000|130500000000000000|0|||
+record note10.txt|5|130501728000000000|130500036000000000|0|||
+record note11.txt|1|130502592000000000|130500072000000000|0|||
+record note12.txt|8|130500000000000000|130500000000000000|0|||
+record note13.txt|4|130500864000000000|130500036000000000|0|||
+record note14.txt|11|130501728000000000|130500072000000000|0|||
+record note15.txt|7|130502592000000000|130500000000000000|0|||
+record note16.txt|3|130500000000000000|130500036000000000|0|||
+record note17.txt|10|130500864000000000|130500072000000000|0|||
+record note18.txt|6|130501728000000000|130500000000000000|0|||
+record note19.txt|2|130502592000000000|130500036000000000|0|||
+record note20.txt|9|130500000000000000|130500072000000000|0|||
+record note21.txt|5|130500864000000000|130500000000000000|0|||
+record note22.txt|1|130501728000000000|130500036000000000|0|||
+record note23.txt|8|130502592000000000|130500072000000000|0|||
+record note24.txt|4|130500000000000000|130500000000000000|0|||
+record note25.txt|11|130500864000000000|130500036000000000|0|||
+record note26.txt|7|130501728000000000|130500072000000000|0|||
+record note27.txt|3|130502592000000000|130500000000000000|0|||
+record note28.txt|10|130500000000000000|130500036000000000|0|||
+record pic1.png|313|130500864000000000|130500072000000000|1|||
+record pic2.png|313|130501728000000000|130500000000000000|1|||
+record pic3.png|313|130502592000000000|130500036000000000|1|||
+record pic4.png|313|130500000000000000|130500072000000000|1|||
+record Alpha|0|130500864000000000|130500000000000000|0|||
+record Zulu|0|130501728000000000|130500036000000000|0|||
+query cat
+nodes 1
+node 0 0 [cat] [CAT]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat dog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 0 [dog] [DOG]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat AND dog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 0 [dog] [DOG]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat OR dog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 1 [dog] [DOG]
+match 0 0 0 0 0
+match 1 1 0 0 1
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat NOT dog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 2 [dog] [DOG]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat -dog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 2 [dog] [DOG]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat +dog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 0 [dog] [DOG]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat;dog
+nodes 2
+node 0 1 [cat] [CAT]
+node 1 1 [dog] [DOG]
+match 0 0 0 0 0
+match 1 1 0 0 1
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat ; dog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 1 [dog] [DOG]
+match 0 0 0 0 0
+match 1 1 0 0 1
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat !dog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 0 [!dog] [!DOG]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query ; cat
+nodes 1
+node 0 1 [cat] [CAT]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat ;
+nodes 1
+node 0 0 [cat] [CAT]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query + cat
+nodes 1
+node 0 0 [cat] [CAT]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query - cat
+nodes 1
+node 0 2 [cat] [CAT]
+match 0 1 1 1 1
+match 1 1 1 1 1
+match 2 1 1 0 1
+match 3 0 1 1 1
+match 4 1 1 1 1
+match 5 1 1 1 1
+match 6 1 1 1 1
+match 7 1 1 1 1
+match 8 1 1 0 1
+match 9 1 1 1 1
+match 10 1 1 1 1
+match 11 1 1 1 1
+match 12 1 1 1 1
+match 13 1 1 1 1
+match 14 1 1 1 1
+match 15 1 1 1 1
+match 16 1 1 1 1
+match 17 1 1 1 1
+match 18 1 1 1 1
+match 19 1 1 1 1
+match 20 1 1 1 1
+match 21 1 1 1 1
+match 22 1 1 1 1
+match 23 1 1 1 1
+match 24 1 1 1 1
+match 25 1 1 1 1
+match 26 1 1 1 1
+match 27 1 1 1 1
+match 28 1 1 1 1
+match 29 1 1 1 1
+match 30 1 1 1 1
+match 31 1 1 1 1
+match 32 1 1 1 1
+match 33 1 1 1 1
+match 34 1 1 1 1
+match 35 1 1 1 1
+match 36 1 1 1 1
+match 37 1 1 1 1
+match 38 1 1 1 1
+match 39 1 1 1 1
+match 40 1 1 1 1
+match 41 1 1 1 1
+match 42 1 1 1 1
+match 43 1 1 1 1
+match 44 1 1 1 1
+match 45 1 1 1 1
+query ! cat
+nodes 1
+node 0 2 [cat] [CAT]
+match 0 1 1 1 1
+match 1 1 1 1 1
+match 2 1 1 0 1
+match 3 0 1 1 1
+match 4 1 1 1 1
+match 5 1 1 1 1
+match 6 1 1 1 1
+match 7 1 1 1 1
+match 8 1 1 0 1
+match 9 1 1 1 1
+match 10 1 1 1 1
+match 11 1 1 1 1
+match 12 1 1 1 1
+match 13 1 1 1 1
+match 14 1 1 1 1
+match 15 1 1 1 1
+match 16 1 1 1 1
+match 17 1 1 1 1
+match 18 1 1 1 1
+match 19 1 1 1 1
+match 20 1 1 1 1
+match 21 1 1 1 1
+match 22 1 1 1 1
+match 23 1 1 1 1
+match 24 1 1 1 1
+match 25 1 1 1 1
+match 26 1 1 1 1
+match 27 1 1 1 1
+match 28 1 1 1 1
+match 29 1 1 1 1
+match 30 1 1 1 1
+match 31 1 1 1 1
+match 32 1 1 1 1
+match 33 1 1 1 1
+match 34 1 1 1 1
+match 35 1 1 1 1
+match 36 1 1 1 1
+match 37 1 1 1 1
+match 38 1 1 1 1
+match 39 1 1 1 1
+match 40 1 1 1 1
+match 41 1 1 1 1
+match 42 1 1 1 1
+match 43 1 1 1 1
+match 44 1 1 1 1
+match 45 1 1 1 1
+query NOT cat
+nodes 1
+node 0 2 [cat] [CAT]
+match 0 1 1 1 1
+match 1 1 1 1 1
+match 2 1 1 0 1
+match 3 0 1 1 1
+match 4 1 1 1 1
+match 5 1 1 1 1
+match 6 1 1 1 1
+match 7 1 1 1 1
+match 8 1 1 0 1
+match 9 1 1 1 1
+match 10 1 1 1 1
+match 11 1 1 1 1
+match 12 1 1 1 1
+match 13 1 1 1 1
+match 14 1 1 1 1
+match 15 1 1 1 1
+match 16 1 1 1 1
+match 17 1 1 1 1
+match 18 1 1 1 1
+match 19 1 1 1 1
+match 20 1 1 1 1
+match 21 1 1 1 1
+match 22 1 1 1 1
+match 23 1 1 1 1
+match 24 1 1 1 1
+match 25 1 1 1 1
+match 26 1 1 1 1
+match 27 1 1 1 1
+match 28 1 1 1 1
+match 29 1 1 1 1
+match 30 1 1 1 1
+match 31 1 1 1 1
+match 32 1 1 1 1
+match 33 1 1 1 1
+match 34 1 1 1 1
+match 35 1 1 1 1
+match 36 1 1 1 1
+match 37 1 1 1 1
+match 38 1 1 1 1
+match 39 1 1 1 1
+match 40 1 1 1 1
+match 41 1 1 1 1
+match 42 1 1 1 1
+match 43 1 1 1 1
+match 44 1 1 1 1
+match 45 1 1 1 1
+query not cat
+nodes 1
+node 0 2 [cat] [CAT]
+match 0 1 1 1 1
+match 1 1 1 1 1
+match 2 1 1 0 1
+match 3 0 1 1 1
+match 4 1 1 1 1
+match 5 1 1 1 1
+match 6 1 1 1 1
+match 7 1 1 1 1
+match 8 1 1 0 1
+match 9 1 1 1 1
+match 10 1 1 1 1
+match 11 1 1 1 1
+match 12 1 1 1 1
+match 13 1 1 1 1
+match 14 1 1 1 1
+match 15 1 1 1 1
+match 16 1 1 1 1
+match 17 1 1 1 1
+match 18 1 1 1 1
+match 19 1 1 1 1
+match 20 1 1 1 1
+match 21 1 1 1 1
+match 22 1 1 1 1
+match 23 1 1 1 1
+match 24 1 1 1 1
+match 25 1 1 1 1
+match 26 1 1 1 1
+match 27 1 1 1 1
+match 28 1 1 1 1
+match 29 1 1 1 1
+match 30 1 1 1 1
+match 31 1 1 1 1
+match 32 1 1 1 1
+match 33 1 1 1 1
+match 34 1 1 1 1
+match 35 1 1 1 1
+match 36 1 1 1 1
+match 37 1 1 1 1
+match 38 1 1 1 1
+match 39 1 1 1 1
+match 40 1 1 1 1
+match 41 1 1 1 1
+match 42 1 1 1 1
+match 43 1 1 1 1
+match 44 1 1 1 1
+match 45 1 1 1 1
+query or cat dog
+nodes 2
+node 0 1 [cat] [CAT]
+node 1 0 [dog] [DOG]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat or dog and bird
+nodes 3
+node 0 0 [cat] [CAT]
+node 1 1 [dog] [DOG]
+node 2 0 [bird] [BIRD]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat and not dog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 2 [dog] [DOG]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat OR NOT dog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 3 [dog] [DOG]
+match 0 1 1 1 1
+match 1 0 1 1 1
+match 2 1 1 1 1
+match 3 1 1 1 1
+match 4 1 1 1 1
+match 5 1 1 1 1
+match 6 1 1 1 1
+match 7 1 1 1 1
+match 8 1 1 1 1
+match 9 1 1 1 1
+match 10 1 1 1 1
+match 11 1 1 1 1
+match 12 1 1 1 1
+match 13 1 1 1 1
+match 14 1 1 1 1
+match 15 1 1 1 1
+match 16 1 1 1 1
+match 17 1 1 1 1
+match 18 1 1 1 1
+match 19 1 1 1 1
+match 20 1 1 1 1
+match 21 1 1 1 1
+match 22 1 1 1 1
+match 23 1 1 1 1
+match 24 1 1 1 1
+match 25 1 1 1 1
+match 26 1 1 1 1
+match 27 1 1 1 1
+match 28 1 1 1 1
+match 29 1 1 1 1
+match 30 1 1 1 1
+match 31 1 1 1 1
+match 32 1 1 1 1
+match 33 1 1 1 1
+match 34 1 1 1 1
+match 35 1 1 1 1
+match 36 1 1 1 1
+match 37 1 1 1 1
+match 38 1 1 1 1
+match 39 1 1 1 1
+match 40 1 1 1 1
+match 41 1 1 1 1
+match 42 1 1 1 1
+match 43 1 1 1 1
+match 44 1 1 1 1
+match 45 1 1 1 1
+query "sunset over" beach
+nodes 2
+node 0 0 ["sunset over"] ["SUNSET OVER"]
+node 1 0 [beach] [BEACH]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query 'my dog' pets
+nodes 2
+node 0 0 ['my dog'] ['MY DOG']
+node 1 0 [pets] [PETS]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query "cat portrait"
+nodes 1
+node 0 0 ["cat portrait"] ["CAT PORTRAIT"]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query "unclosed quote cat
+nodes 1
+node 0 0 ["unclosed quote cat] ["UNCLOSED QUOTE CAT]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat"dog"
+nodes 1
+node 0 0 [cat"dog"] [CAT"DOG"]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query a-b
+nodes 2
+node 0 0 [a] [A]
+node 1 2 [b] [B]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query hol*
+nodes 1
+node 0 0 [hol*] [HOL*]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 1 1 0 1
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query c?t
+nodes 1
+node 0 0 [c?t] [C?T]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query *
+nodes 1
+node 0 0 [*] [*]
+match 0 1 1 1 1
+match 1 1 1 1 1
+match 2 0 0 1 1
+match 3 1 1 0 1
+match 4 1 1 1 1
+match 5 0 0 0 0
+match 6 1 0 1 1
+match 7 1 1 1 1
+match 8 0 0 1 1
+match 9 0 1 0 1
+match 10 0 0 0 0
+match 11 1 1 1 1
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat\tdog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 0 [dog] [DOG]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query   cat   dog  
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 0 [dog] [DOG]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query Holiday
+nodes 1
+node 0 0 [Holiday] [HOLIDAY]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 1 0 0 1
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query beach;holiday
+nodes 2
+node 0 1 [beach] [BEACH]
+node 1 1 [holiday] [HOLIDAY]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 1 0 0 1
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 1 1 0 1
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query [cat]
+nodes 1
+node 0 0 [[cat]] [[CAT]]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat-
+nodes 1
+node 0 0 [cat] [CAT]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query -
+nodes 0
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query ""
+nodes 1
+node 0 0 [""] [""]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query "a b" c
+nodes 2
+node 0 0 ["a b"] ["A B"]
+node 1 0 [c] [C]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query dog cat -bird
+nodes 3
+node 0 0 [dog] [DOG]
+node 1 0 [cat] [CAT]
+node 2 2 [bird] [BIRD]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat OR dog OR bird
+nodes 3
+node 0 0 [cat] [CAT]
+node 1 1 [dog] [DOG]
+node 2 1 [bird] [BIRD]
+match 0 0 0 0 0
+match 1 1 0 0 1
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat OR dog AND bird
+nodes 3
+node 0 0 [cat] [CAT]
+node 1 1 [dog] [DOG]
+node 2 0 [bird] [BIRD]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat NOT dog NOT bird
+nodes 3
+node 0 0 [cat] [CAT]
+node 1 2 [dog] [DOG]
+node 2 2 [bird] [BIRD]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat ! dog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 2 [dog] [DOG]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query and
+nodes 1
+node 0 0 [and] [AND]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 0 0 0 0
+match 4 0 0 1 1
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query OR
+nodes 1
+node 0 0 [OR] [OR]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat AND
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 0 [AND] [AND]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query sunset,beach
+nodes 1
+node 0 0 [sunset,beach] [SUNSET,BEACH]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query vid.eo
+nodes 1
+node 0 0 [vid.eo] [VID.EO]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query (cat)
+nodes 1
+node 0 0 [(cat)] [(CAT)]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query dog;;cat
+nodes 2
+node 0 1 [dog] [DOG]
+node 1 1 [cat] [CAT]
+match 0 0 0 0 0
+match 1 1 0 0 1
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query "Sunset Over" BEACH
+nodes 2
+node 0 0 ["Sunset Over"] ["SUNSET OVER"]
+node 1 0 [BEACH] [BEACH]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat - dog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 2 [dog] [DOG]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query NOT
+nodes 1
+node 0 0 [NOT] [NOT]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query '' cat
+nodes 2
+node 0 0 [''] ['']
+node 1 0 [cat] [CAT]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat"
+nodes 1
+node 0 0 [cat"] [CAT"]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query -dog
+nodes 1
+node 0 2 [dog] [DOG]
+match 0 1 1 1 1
+match 1 0 1 1 1
+match 2 1 1 1 1
+match 3 1 1 1 1
+match 4 1 1 1 1
+match 5 1 1 1 1
+match 6 1 1 1 1
+match 7 1 1 1 1
+match 8 1 1 0 1
+match 9 1 1 1 1
+match 10 1 1 1 1
+match 11 1 1 1 1
+match 12 1 1 1 1
+match 13 1 1 1 1
+match 14 1 1 1 1
+match 15 1 1 1 1
+match 16 1 1 1 1
+match 17 1 1 1 1
+match 18 1 1 1 1
+match 19 1 1 1 1
+match 20 1 1 1 1
+match 21 1 1 1 1
+match 22 1 1 1 1
+match 23 1 1 1 1
+match 24 1 1 1 1
+match 25 1 1 1 1
+match 26 1 1 1 1
+match 27 1 1 1 1
+match 28 1 1 1 1
+match 29 1 1 1 1
+match 30 1 1 1 1
+match 31 1 1 1 1
+match 32 1 1 1 1
+match 33 1 1 1 1
+match 34 1 1 1 1
+match 35 1 1 1 1
+match 36 1 1 1 1
+match 37 1 1 1 1
+match 38 1 1 1 1
+match 39 1 1 1 1
+match 40 1 1 1 1
+match 41 1 1 1 1
+match 42 1 1 1 1
+match 43 1 1 1 1
+match 44 1 1 1 1
+match 45 1 1 1 1
+query +dog cat
+nodes 2
+node 0 0 [dog] [DOG]
+node 1 0 [cat] [CAT]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query cat OR -dog
+nodes 2
+node 0 0 [cat] [CAT]
+node 1 3 [dog] [DOG]
+match 0 1 1 1 1
+match 1 0 1 1 1
+match 2 1 1 1 1
+match 3 1 1 1 1
+match 4 1 1 1 1
+match 5 1 1 1 1
+match 6 1 1 1 1
+match 7 1 1 1 1
+match 8 1 1 1 1
+match 9 1 1 1 1
+match 10 1 1 1 1
+match 11 1 1 1 1
+match 12 1 1 1 1
+match 13 1 1 1 1
+match 14 1 1 1 1
+match 15 1 1 1 1
+match 16 1 1 1 1
+match 17 1 1 1 1
+match 18 1 1 1 1
+match 19 1 1 1 1
+match 20 1 1 1 1
+match 21 1 1 1 1
+match 22 1 1 1 1
+match 23 1 1 1 1
+match 24 1 1 1 1
+match 25 1 1 1 1
+match 26 1 1 1 1
+match 27 1 1 1 1
+match 28 1 1 1 1
+match 29 1 1 1 1
+match 30 1 1 1 1
+match 31 1 1 1 1
+match 32 1 1 1 1
+match 33 1 1 1 1
+match 34 1 1 1 1
+match 35 1 1 1 1
+match 36 1 1 1 1
+match 37 1 1 1 1
+match 38 1 1 1 1
+match 39 1 1 1 1
+match 40 1 1 1 1
+match 41 1 1 1 1
+match 42 1 1 1 1
+match 43 1 1 1 1
+match 44 1 1 1 1
+match 45 1 1 1 1
+query ; ; cat
+nodes 1
+node 0 1 [cat] [CAT]
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 1 1
+match 3 1 0 0 1
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 1 1
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+query 
+nodes 0
+match 0 0 0 0 0
+match 1 0 0 0 0
+match 2 0 0 0 0
+match 3 0 0 0 0
+match 4 0 0 0 0
+match 5 0 0 0 0
+match 6 0 0 0 0
+match 7 0 0 0 0
+match 8 0 0 0 0
+match 9 0 0 0 0
+match 10 0 0 0 0
+match 11 0 0 0 0
+match 12 0 0 0 0
+match 13 0 0 0 0
+match 14 0 0 0 0
+match 15 0 0 0 0
+match 16 0 0 0 0
+match 17 0 0 0 0
+match 18 0 0 0 0
+match 19 0 0 0 0
+match 20 0 0 0 0
+match 21 0 0 0 0
+match 22 0 0 0 0
+match 23 0 0 0 0
+match 24 0 0 0 0
+match 25 0 0 0 0
+match 26 0 0 0 0
+match 27 0 0 0 0
+match 28 0 0 0 0
+match 29 0 0 0 0
+match 30 0 0 0 0
+match 31 0 0 0 0
+match 32 0 0 0 0
+match 33 0 0 0 0
+match 34 0 0 0 0
+match 35 0 0 0 0
+match 36 0 0 0 0
+match 37 0 0 0 0
+match 38 0 0 0 0
+match 39 0 0 0 0
+match 40 0 0 0 0
+match 41 0 0 0 0
+match 42 0 0 0 0
+match 43 0 0 0 0
+match 44 0 0 0 0
+match 45 0 0 0 0
+filter sun
+name 0 0 1
+name 0 1 0
+name 0 2 0
+name 0 3 0
+name 0 4 0
+name 0 5 0
+name 0 6 0
+name 0 7 0
+name 0 8 0
+name 0 9 0
+name 0 10 0
+name 0 11 0
+name 0 12 0
+name 0 13 0
+name 0 14 0
+name 0 15 0
+name 0 16 0
+name 0 17 0
+name 0 18 0
+name 0 19 0
+name 0 20 0
+name 0 21 0
+name 0 22 0
+name 0 23 0
+name 0 24 0
+name 0 25 0
+name 0 26 0
+name 0 27 0
+name 0 28 0
+name 0 29 0
+name 0 30 0
+name 0 31 0
+name 0 32 0
+name 0 33 0
+name 0 34 0
+name 0 35 0
+name 0 36 0
+name 0 37 0
+name 0 38 0
+name 0 39 0
+name 0 40 0
+name 0 41 0
+name 0 42 0
+name 0 43 0
+name 0 44 0
+name 0 45 0
+filter *.jpg
+name 1 0 1
+name 1 1 0
+name 1 2 0
+name 1 3 1
+name 1 4 1
+name 1 5 0
+name 1 6 0
+name 1 7 0
+name 1 8 0
+name 1 9 0
+name 1 10 1
+name 1 11 1
+name 1 12 0
+name 1 13 0
+name 1 14 0
+name 1 15 0
+name 1 16 0
+name 1 17 0
+name 1 18 0
+name 1 19 0
+name 1 20 0
+name 1 21 0
+name 1 22 0
+name 1 23 0
+name 1 24 0
+name 1 25 0
+name 1 26 0
+name 1 27 0
+name 1 28 0
+name 1 29 0
+name 1 30 0
+name 1 31 0
+name 1 32 0
+name 1 33 0
+name 1 34 0
+name 1 35 0
+name 1 36 0
+name 1 37 0
+name 1 38 0
+name 1 39 0
+name 1 40 0
+name 1 41 0
+name 1 42 0
+name 1 43 0
+name 1 44 0
+name 1 45 0
+filter *.jpg;*.png
+name 2 0 1
+name 2 1 1
+name 2 2 0
+name 2 3 1
+name 2 4 1
+name 2 5 0
+name 2 6 0
+name 2 7 0
+name 2 8 0
+name 2 9 0
+name 2 10 1
+name 2 11 1
+name 2 12 0
+name 2 13 0
+name 2 14 0
+name 2 15 0
+name 2 16 0
+name 2 17 0
+name 2 18 0
+name 2 19 0
+name 2 20 0
+name 2 21 0
+name 2 22 0
+name 2 23 0
+name 2 24 0
+name 2 25 0
+name 2 26 0
+name 2 27 0
+name 2 28 0
+name 2 29 0
+name 2 30 0
+name 2 31 0
+name 2 32 0
+name 2 33 0
+name 2 34 0
+name 2 35 0
+name 2 36 0
+name 2 37 0
+name 2 38 0
+name 2 39 0
+name 2 40 1
+name 2 41 1
+name 2 42 1
+name 2 43 1
+name 2 44 0
+name 2 45 0
+filter cat*
+name 3 0 0
+name 3 1 0
+name 3 2 0
+name 3 3 1
+name 3 4 0
+name 3 5 0
+name 3 6 0
+name 3 7 0
+name 3 8 0
+name 3 9 0
+name 3 10 0
+name 3 11 0
+name 3 12 0
+name 3 13 0
+name 3 14 0
+name 3 15 0
+name 3 16 0
+name 3 17 0
+name 3 18 0
+name 3 19 0
+name 3 20 0
+name 3 21 0
+name 3 22 0
+name 3 23 0
+name 3 24 0
+name 3 25 0
+name 3 26 0
+name 3 27 0
+name 3 28 0
+name 3 29 0
+name 3 30 0
+name 3 31 0
+name 3 32 0
+name 3 33 0
+name 3 34 0
+name 3 35 0
+name 3 36 0
+name 3 37 0
+name 3 38 0
+name 3 39 0
+name 3 40 0
+name 3 41 0
+name 3 42 0
+name 3 43 0
+name 3 44 0
+name 3 45 0
+filter c?t*
+name 4 0 0
+name 4 1 0
+name 4 2 0
+name 4 3 1
+name 4 4 0
+name 4 5 0
+name 4 6 0
+name 4 7 0
+name 4 8 0
+name 4 9 0
+name 4 10 0
+name 4 11 0
+name 4 12 0
+name 4 13 0
+name 4 14 0
+name 4 15 0
+name 4 16 0
+name 4 17 0
+name 4 18 0
+name 4 19 0
+name 4 20 0
+name 4 21 0
+name 4 22 0
+name 4 23 0
+name 4 24 0
+name 4 25 0
+name 4 26 0
+name 4 27 0
+name 4 28 0
+name 4 29 0
+name 4 30 0
+name 4 31 0
+name 4 32 0
+name 4 33 0
+name 4 34 0
+name 4 35 0
+name 4 36 0
+name 4 37 0
+name 4 38 0
+name 4 39 0
+name 4 40 0
+name 4 41 0
+name 4 42 0
+name 4 43 0
+name 4 44 0
+name 4 45 0
+filter   sun   
+name 5 0 1
+name 5 1 0
+name 5 2 0
+name 5 3 0
+name 5 4 0
+name 5 5 0
+name 5 6 0
+name 5 7 0
+name 5 8 0
+name 5 9 0
+name 5 10 0
+name 5 11 0
+name 5 12 0
+name 5 13 0
+name 5 14 0
+name 5 15 0
+name 5 16 0
+name 5 17 0
+name 5 18 0
+name 5 19 0
+name 5 20 0
+name 5 21 0
+name 5 22 0
+name 5 23 0
+name 5 24 0
+name 5 25 0
+name 5 26 0
+name 5 27 0
+name 5 28 0
+name 5 29 0
+name 5 30 0
+name 5 31 0
+name 5 32 0
+name 5 33 0
+name 5 34 0
+name 5 35 0
+name 5 36 0
+name 5 37 0
+name 5 38 0
+name 5 39 0
+name 5 40 0
+name 5 41 0
+name 5 42 0
+name 5 43 0
+name 5 44 0
+name 5 45 0
+filter ;;jpg
+name 6 0 1
+name 6 1 0
+name 6 2 0
+name 6 3 1
+name 6 4 1
+name 6 5 0
+name 6 6 0
+name 6 7 0
+name 6 8 0
+name 6 9 0
+name 6 10 1
+name 6 11 1
+name 6 12 0
+name 6 13 0
+name 6 14 0
+name 6 15 0
+name 6 16 0
+name 6 17 0
+name 6 18 0
+name 6 19 0
+name 6 20 0
+name 6 21 0
+name 6 22 0
+name 6 23 0
+name 6 24 0
+name 6 25 0
+name 6 26 0
+name 6 27 0
+name 6 28 0
+name 6 29 0
+name 6 30 0
+name 6 31 0
+name 6 32 0
+name 6 33 0
+name 6 34 0
+name 6 35 0
+name 6 36 0
+name 6 37 0
+name 6 38 0
+name 6 39 0
+name 6 40 0
+name 6 41 0
+name 6 42 0
+name 6 43 0
+name 6 44 0
+name 6 45 0
+filter .txt
+name 7 0 0
+name 7 1 0
+name 7 2 1
+name 7 3 0
+name 7 4 0
+name 7 5 0
+name 7 6 0
+name 7 7 0
+name 7 8 0
+name 7 9 0
+name 7 10 0
+name 7 11 0
+name 7 12 1
+name 7 13 1
+name 7 14 1
+name 7 15 1
+name 7 16 1
+name 7 17 1
+name 7 18 1
+name 7 19 1
+name 7 20 1
+name 7 21 1
+name 7 22 1
+name 7 23 1
+name 7 24 1
+name 7 25 1
+name 7 26 1
+name 7 27 1
+name 7 28 1
+name 7 29 1
+name 7 30 1
+name 7 31 1
+name 7 32 1
+name 7 33 1
+name 7 34 1
+name 7 35 1
+name 7 36 1
+name 7 37 1
+name 7 38 1
+name 7 39 1
+name 7 40 0
+name 7 41 0
+name 7 42 0
+name 7 43 0
+name 7 44 0
+name 7 45 0
+filter NOTES
+name 8 0 0
+name 8 1 0
+name 8 2 1
+name 8 3 0
+name 8 4 0
+name 8 5 0
+name 8 6 0
+name 8 7 0
+name 8 8 0
+name 8 9 0
+name 8 10 0
+name 8 11 0
+name 8 12 0
+name 8 13 0
+name 8 14 0
+name 8 15 0
+name 8 16 0
+name 8 17 0
+name 8 18 0
+name 8 19 0
+name 8 20 0
+name 8 21 0
+name 8 22 0
+name 8 23 0
+name 8 24 0
+name 8 25 0
+name 8 26 0
+name 8 27 0
+name 8 28 0
+name 8 29 0
+name 8 30 0
+name 8 31 0
+name 8 32 0
+name 8 33 0
+name 8 34 0
+name 8 35 0
+name 8 36 0
+name 8 37 0
+name 8 38 0
+name 8 39 0
+name 8 40 0
+name 8 41 0
+name 8 42 0
+name 8 43 0
+name 8 44 0
+name 8 45 0
+filter *
+name 9 0 1
+name 9 1 1
+name 9 2 1
+name 9 3 1
+name 9 4 1
+name 9 5 1
+name 9 6 1
+name 9 7 1
+name 9 8 1
+name 9 9 1
+name 9 10 1
+name 9 11 1
+name 9 12 1
+name 9 13 1
+name 9 14 1
+name 9 15 1
+name 9 16 1
+name 9 17 1
+name 9 18 1
+name 9 19 1
+name 9 20 1
+name 9 21 1
+name 9 22 1
+name 9 23 1
+name 9 24 1
+name 9 25 1
+name 9 26 1
+name 9 27 1
+name 9 28 1
+name 9 29 1
+name 9 30 1
+name 9 31 1
+name 9 32 1
+name 9 33 1
+name 9 34 1
+name 9 35 1
+name 9 36 1
+name 9 37 1
+name 9 38 1
+name 9 39 1
+name 9 40 1
+name 9 41 1
+name 9 42 1
+name 9 43 1
+name 9 44 1
+name 9 45 1
+filter h*day*
+name 10 0 0
+name 10 1 0
+name 10 2 0
+name 10 3 0
+name 10 4 1
+name 10 5 0
+name 10 6 0
+name 10 7 0
+name 10 8 0
+name 10 9 0
+name 10 10 0
+name 10 11 0
+name 10 12 0
+name 10 13 0
+name 10 14 0
+name 10 15 0
+name 10 16 0
+name 10 17 0
+name 10 18 0
+name 10 19 0
+name 10 20 0
+name 10 21 0
+name 10 22 0
+name 10 23 0
+name 10 24 0
+name 10 25 0
+name 10 26 0
+name 10 27 0
+name 10 28 0
+name 10 29 0
+name 10 30 0
+name 10 31 0
+name 10 32 0
+name 10 33 0
+name 10 34 0
+name 10 35 0
+name 10 36 0
+name 10 37 0
+name 10 38 0
+name 10 39 0
+name 10 40 0
+name 10 41 0
+name 10 42 0
+name 10 43 0
+name 10 44 0
+name 10 45 0
+filter *.JPG
+name 11 0 1
+name 11 1 0
+name 11 2 0
+name 11 3 1
+name 11 4 1
+name 11 5 0
+name 11 6 0
+name 11 7 0
+name 11 8 0
+name 11 9 0
+name 11 10 1
+name 11 11 1
+name 11 12 0
+name 11 13 0
+name 11 14 0
+name 11 15 0
+name 11 16 0
+name 11 17 0
+name 11 18 0
+name 11 19 0
+name 11 20 0
+name 11 21 0
+name 11 22 0
+name 11 23 0
+name 11 24 0
+name 11 25 0
+name 11 26 0
+name 11 27 0
+name 11 28 0
+name 11 29 0
+name 11 30 0
+name 11 31 0
+name 11 32 0
+name 11 33 0
+name 11 34 0
+name 11 35 0
+name 11 36 0
+name 11 37 0
+name 11 38 0
+name 11 39 0
+name 11 40 0
+name 11 41 0
+name 11 42 0
+name 11 43 0
+name 11 44 0
+name 11 45 0
+filter [abc]
+name 12 0 0
+name 12 1 0
+name 12 2 0
+name 12 3 0
+name 12 4 0
+name 12 5 0
+name 12 6 0
+name 12 7 0
+name 12 8 0
+name 12 9 0
+name 12 10 0
+name 12 11 0
+name 12 12 0
+name 12 13 0
+name 12 14 0
+name 12 15 0
+name 12 16 0
+name 12 17 0
+name 12 18 0
+name 12 19 0
+name 12 20 0
+name 12 21 0
+name 12 22 0
+name 12 23 0
+name 12 24 0
+name 12 25 0
+name 12 26 0
+name 12 27 0
+name 12 28 0
+name 12 29 0
+name 12 30 0
+name 12 31 0
+name 12 32 0
+name 12 33 0
+name 12 34 0
+name 12 35 0
+name 12 36 0
+name 12 37 0
+name 12 38 0
+name 12 39 0
+name 12 40 0
+name 12 41 0
+name 12 42 0
+name 12 43 0
+name 12 44 0
+name 12 45 0
+filter ;
+name 13 0 0
+name 13 1 0
+name 13 2 0
+name 13 3 0
+name 13 4 0
+name 13 5 0
+name 13 6 0
+name 13 7 0
+name 13 8 0
+name 13 9 0
+name 13 10 0
+name 13 11 0
+name 13 12 0
+name 13 13 0
+name 13 14 0
+name 13 15 0
+name 13 16 0
+name 13 17 0
+name 13 18 0
+name 13 19 0
+name 13 20 0
+name 13 21 0
+name 13 22 0
+name 13 23 0
+name 13 24 0
+name 13 25 0
+name 13 26 0
+name 13 27 0
+name 13 28 0
+name 13 29 0
+name 13 30 0
+name 13 31 0
+name 13 32 0
+name 13 33 0
+name 13 34 0
+name 13 35 0
+name 13 36 0
+name 13 37 0
+name 13 38 0
+name 13 39 0
+name 13 40 0
+name 13 41 0
+name 13 42 0
+name 13 43 0
+name 13 44 0
+name 13 45 0
+filter beach house
+name 14 0 0
+name 14 1 0
+name 14 2 0
+name 14 3 0
+name 14 4 0
+name 14 5 0
+name 14 6 0
+name 14 7 0
+name 14 8 0
+name 14 9 0
+name 14 10 0
+name 14 11 1
+name 14 12 0
+name 14 13 0
+name 14 14 0
+name 14 15 0
+name 14 16 0
+name 14 17 0
+name 14 18 0
+name 14 19 0
+name 14 20 0
+name 14 21 0
+name 14 22 0
+name 14 23 0
+name 14 24 0
+name 14 25 0
+name 14 26 0
+name 14 27 0
+name 14 28 0
+name 14 29 0
+name 14 30 0
+name 14 31 0
+name 14 32 0
+name 14 33 0
+name 14 34 0
+name 14 35 0
+name 14 36 0
+name 14 37 0
+name 14 38 0
+name 14 39 0
+name 14 40 0
+name 14 41 0
+name 14 42 0
+name 14 43 0
+name 14 44 0
+name 14 45 0
+filter dog*png
+name 15 0 0
+name 15 1 1
+name 15 2 0
+name 15 3 0
+name 15 4 0
+name 15 5 0
+name 15 6 0
+name 15 7 0
+name 15 8 0
+name 15 9 0
+name 15 10 0
+name 15 11 0
+name 15 12 0
+name 15 13 0
+name 15 14 0
+name 15 15 0
+name 15 16 0
+name 15 17 0
+name 15 18 0
+name 15 19 0
+name 15 20 0
+name 15 21 0
+name 15 22 0
+name 15 23 0
+name 15 24 0
+name 15 25 0
+name 15 26 0
+name 15 27 0
+name 15 28 0
+name 15 29 0
+name 15 30 0
+name 15 31 0
+name 15 32 0
+name 15 33 0
+name 15 34 0
+name 15 35 0
+name 15 36 0
+name 15 37 0
+name 15 38 0
+name 15 39 0
+name 15 40 0
+name 15 41 0
+name 15 42 0
+name 15 43 0
+name 15 44 0
+name 15 45 0
+filter ?
+name 16 0 0
+name 16 1 0
+name 16 2 0
+name 16 3 0
+name 16 4 0
+name 16 5 0
+name 16 6 0
+name 16 7 0
+name 16 8 0
+name 16 9 0
+name 16 10 0
+name 16 11 0
+name 16 12 0
+name 16 13 0
+name 16 14 0
+name 16 15 0
+name 16 16 0
+name 16 17 0
+name 16 18 0
+name 16 19 0
+name 16 20 0
+name 16 21 0
+name 16 22 0
+name 16 23 0
+name 16 24 0
+name 16 25 0
+name 16 26 0
+name 16 27 0
+name 16 28 0
+name 16 29 0
+name 16 30 0
+name 16 31 0
+name 16 32 0
+name 16 33 0
+name 16 34 0
+name 16 35 0
+name 16 36 0
+name 16 37 0
+name 16 38 0
+name 16 39 0
+name 16 40 0
+name 16 41 0
+name 16 42 0
+name 16 43 0
+name 16 44 0
+name 16 45 0
+filter Cat-portrait.jpg
+name 17 0 0
+name 17 1 0
+name 17 2 0
+name 17 3 1
+name 17 4 0
+name 17 5 0
+name 17 6 0
+name 17 7 0
+name 17 8 0
+name 17 9 0
+name 17 10 0
+name 17 11 0
+name 17 12 0
+name 17 13 0
+name 17 14 0
+name 17 15 0
+name 17 16 0
+name 17 17 0
+name 17 18 0
+name 17 19 0
+name 17 20 0
+name 17 21 0
+name 17 22 0
+name 17 23 0
+name 17 24 0
+name 17 25 0
+name 17 26 0
+name 17 27 0
+name 17 28 0
+name 17 29 0
+name 17 30 0
+name 17 31 0
+name 17 32 0
+name 17 33 0
+name 17 34 0
+name 17 35 0
+name 17 36 0
+name 17 37 0
+name 17 38 0
+name 17 39 0
+name 17 40 0
+name 17 41 0
+name 17 42 0
+name 17 43 0
+name 17 44 0
+name 17 45 0
+filter 2025
+name 18 0 0
+name 18 1 0
+name 18 2 0
+name 18 3 0
+name 18 4 0
+name 18 5 0
+name 18 6 0
+name 18 7 0
+name 18 8 0
+name 18 9 0
+name 18 10 0
+name 18 11 0
+name 18 12 0
+name 18 13 0
+name 18 14 0
+name 18 15 0
+name 18 16 0
+name 18 17 0
+name 18 18 0
+name 18 19 0
+name 18 20 0
+name 18 21 0
+name 18 22 0
+name 18 23 0
+name 18 24 0
+name 18 25 0
+name 18 26 0
+name 18 27 0
+name 18 28 0
+name 18 29 0
+name 18 30 0
+name 18 31 0
+name 18 32 0
+name 18 33 0
+name 18 34 0
+name 18 35 0
+name 18 36 0
+name 18 37 0
+name 18 38 0
+name 18 39 0
+name 18 40 0
+name 18 41 0
+name 18 42 0
+name 18 43 0
+name 18 44 0
+name 18 45 0
+filter *.tif;*.gif
+name 19 0 0
+name 19 1 0
+name 19 2 0
+name 19 3 0
+name 19 4 0
+name 19 5 0
+name 19 6 1
+name 19 7 1
+name 19 8 0
+name 19 9 0
+name 19 10 0
+name 19 11 0
+name 19 12 0
+name 19 13 0
+name 19 14 0
+name 19 15 0
+name 19 16 0
+name 19 17 0
+name 19 18 0
+name 19 19 0
+name 19 20 0
+name 19 21 0
+name 19 22 0
+name 19 23 0
+name 19 24 0
+name 19 25 0
+name 19 26 0
+name 19 27 0
+name 19 28 0
+name 19 29 0
+name 19 30 0
+name 19 31 0
+name 19 32 0
+name 19 33 0
+name 19 34 0
+name 19 35 0
+name 19 36 0
+name 19 37 0
+name 19 38 0
+name 19 39 0
+name 19 40 0
+name 19 41 0
+name 19 42 0
+name 19 43 0
+name 19 44 0
+name 19 45 0
+spec cat|0|0|0|0|0|0|0|0|0
+item 0 0 0
+item 0 1 0
+item 0 2 1
+item 0 3 1
+item 0 4 0
+item 0 5 0
+item 0 6 0
+item 0 7 0
+item 0 8 1
+item 0 9 0
+item 0 10 0
+item 0 11 0
+item 0 12 0
+item 0 13 0
+item 0 14 0
+item 0 15 0
+item 0 16 0
+item 0 17 0
+item 0 18 0
+item 0 19 0
+item 0 20 0
+item 0 21 0
+item 0 22 0
+item 0 23 0
+item 0 24 0
+item 0 25 0
+item 0 26 0
+item 0 27 0
+item 0 28 0
+item 0 29 0
+item 0 30 0
+item 0 31 0
+item 0 32 0
+item 0 33 0
+item 0 34 0
+item 0 35 0
+item 0 36 0
+item 0 37 0
+item 0 38 0
+item 0 39 0
+item 0 40 0
+item 0 41 0
+item 0 42 0
+item 0 43 0
+item 0 44 0
+item 0 45 0
+spec |1|0|1|0|0|0|0|0|0
+item 1 0 1
+item 1 1 1
+item 1 2 0
+item 1 3 1
+item 1 4 1
+item 1 5 1
+item 1 6 1
+item 1 7 1
+item 1 8 0
+item 1 9 1
+item 1 10 0
+item 1 11 1
+item 1 12 0
+item 1 13 0
+item 1 14 0
+item 1 15 0
+item 1 16 0
+item 1 17 0
+item 1 18 0
+item 1 19 0
+item 1 20 0
+item 1 21 0
+item 1 22 0
+item 1 23 0
+item 1 24 0
+item 1 25 0
+item 1 26 0
+item 1 27 0
+item 1 28 0
+item 1 29 0
+item 1 30 0
+item 1 31 0
+item 1 32 0
+item 1 33 0
+item 1 34 0
+item 1 35 0
+item 1 36 0
+item 1 37 0
+item 1 38 0
+item 1 39 0
+item 1 40 0
+item 1 41 0
+item 1 42 0
+item 1 43 0
+item 1 44 0
+item 1 45 0
+spec |1|1|1|0|0|0|0|0|0
+item 2 0 0
+item 2 1 0
+item 2 2 0
+item 2 3 0
+item 2 4 0
+item 2 5 0
+item 2 6 0
+item 2 7 0
+item 2 8 1
+item 2 9 0
+item 2 10 1
+item 2 11 0
+item 2 12 1
+item 2 13 1
+item 2 14 1
+item 2 15 1
+item 2 16 1
+item 2 17 1
+item 2 18 1
+item 2 19 1
+item 2 20 1
+item 2 21 1
+item 2 22 1
+item 2 23 1
+item 2 24 1
+item 2 25 1
+item 2 26 1
+item 2 27 1
+item 2 28 1
+item 2 29 1
+item 2 30 1
+item 2 31 1
+item 2 32 1
+item 2 33 1
+item 2 34 1
+item 2 35 1
+item 2 36 1
+item 2 37 1
+item 2 38 1
+item 2 39 1
+item 2 40 1
+item 2 41 1
+item 2 42 1
+item 2 43 1
+item 2 44 1
+item 2 45 1
+spec |0|0|0|1|30|0|0|0|0
+item 3 0 1
+item 3 1 0
+item 3 2 0
+item 3 3 1
+item 3 4 1
+item 3 5 0
+item 3 6 1
+item 3 7 1
+item 3 8 1
+item 3 9 1
+item 3 10 0
+item 3 11 0
+item 3 12 0
+item 3 13 0
+item 3 14 0
+item 3 15 0
+item 3 16 0
+item 3 17 0
+item 3 18 0
+item 3 19 0
+item 3 20 0
+item 3 21 0
+item 3 22 0
+item 3 23 0
+item 3 24 0
+item 3 25 0
+item 3 26 0
+item 3 27 0
+item 3 28 0
+item 3 29 0
+item 3 30 0
+item 3 31 0
+item 3 32 0
+item 3 33 0
+item 3 34 0
+item 3 35 0
+item 3 36 0
+item 3 37 0
+item 3 38 0
+item 3 39 0
+item 3 40 0
+item 3 41 0
+item 3 42 0
+item 3 43 0
+item 3 44 0
+item 3 45 0
+spec |0|0|0|0|0|1|2025|0|0
+item 4 0 1
+item 4 1 0
+item 4 2 0
+item 4 3 0
+item 4 4 1
+item 4 5 0
+item 4 6 0
+item 4 7 0
+item 4 8 0
+item 4 9 0
+item 4 10 0
+item 4 11 1
+item 4 12 0
+item 4 13 0
+item 4 14 0
+item 4 15 0
+item 4 16 0
+item 4 17 0
+item 4 18 0
+item 4 19 0
+item 4 20 0
+item 4 21 0
+item 4 22 0
+item 4 23 0
+item 4 24 0
+item 4 25 0
+item 4 26 0
+item 4 27 0
+item 4 28 0
+item 4 29 0
+item 4 30 0
+item 4 31 0
+item 4 32 0
+item 4 33 0
+item 4 34 0
+item 4 35 0
+item 4 36 0
+item 4 37 0
+item 4 38 0
+item 4 39 0
+item 4 40 0
+item 4 41 0
+item 4 42 0
+item 4 43 0
+item 4 44 0
+item 4 45 0
+spec |0|0|0|0|0|1|2025|7|0
+item 5 0 1
+item 5 1 0
+item 5 2 0
+item 5 3 0
+item 5 4 0
+item 5 5 0
+item 5 6 0
+item 5 7 0
+item 5 8 0
+item 5 9 0
+item 5 10 0
+item 5 11 1
+item 5 12 0
+item 5 13 0
+item 5 14 0
+item 5 15 0
+item 5 16 0
+item 5 17 0
+item 5 18 0
+item 5 19 0
+item 5 20 0
+item 5 21 0
+item 5 22 0
+item 5 23 0
+item 5 24 0
+item 5 25 0
+item 5 26 0
+item 5 27 0
+item 5 28 0
+item 5 29 0
+item 5 30 0
+item 5 31 0
+item 5 32 0
+item 5 33 0
+item 5 34 0
+item 5 35 0
+item 5 36 0
+item 5 37 0
+item 5 38 0
+item 5 39 0
+item 5 40 0
+item 5 41 0
+item 5 42 0
+item 5 43 0
+item 5 44 0
+item 5 45 0
+spec dog|0|0|0|0|0|0|0|0|1
+item 6 0 0
+item 6 1 1
+item 6 2 0
+item 6 3 0
+item 6 4 0
+item 6 5 0
+item 6 6 0
+item 6 7 0
+item 6 8 0
+item 6 9 0
+item 6 10 0
+item 6 11 0
+item 6 12 0
+item 6 13 0
+item 6 14 0
+item 6 15 0
+item 6 16 0
+item 6 17 0
+item 6 18 0
+item 6 19 0
+item 6 20 0
+item 6 21 0
+item 6 22 0
+item 6 23 0
+item 6 24 0
+item 6 25 0
+item 6 26 0
+item 6 27 0
+item 6 28 0
+item 6 29 0
+item 6 30 0
+item 6 31 0
+item 6 32 0
+item 6 33 0
+item 6 34 0
+item 6 35 0
+item 6 36 0
+item 6 37 0
+item 6 38 0
+item 6 39 0
+item 6 40 0
+item 6 41 0
+item 6 42 0
+item 6 43 0
+item 6 44 0
+item 6 45 0
+spec cat|0|0|0|1|100|0|0|0|0
+item 7 0 0
+item 7 1 0
+item 7 2 0
+item 7 3 1
+item 7 4 0
+item 7 5 0
+item 7 6 0
+item 7 7 0
+item 7 8 1
+item 7 9 0
+item 7 10 0
+item 7 11 0
+item 7 12 0
+item 7 13 0
+item 7 14 0
+item 7 15 0
+item 7 16 0
+item 7 17 0
+item 7 18 0
+item 7 19 0
+item 7 20 0
+item 7 21 0
+item 7 22 0
+item 7 23 0
+item 7 24 0
+item 7 25 0
+item 7 26 0
+item 7 27 0
+item 7 28 0
+item 7 29 0
+item 7 30 0
+item 7 31 0
+item 7 32 0
+item 7 33 0
+item 7 34 0
+item 7 35 0
+item 7 36 0
+item 7 37 0
+item 7 38 0
+item 7 39 0
+item 7 40 0
+item 7 41 0
+item 7 42 0
+item 7 43 0
+item 7 44 0
+item 7 45 0
+spec *.jpg;*.png|0|0|0|0|0|0|0|0|0
+item 8 0 1
+item 8 1 1
+item 8 2 0
+item 8 3 1
+item 8 4 1
+item 8 5 0
+item 8 6 0
+item 8 7 0
+item 8 8 0
+item 8 9 0
+item 8 10 1
+item 8 11 1
+item 8 12 0
+item 8 13 0
+item 8 14 0
+item 8 15 0
+item 8 16 0
+item 8 17 0
+item 8 18 0
+item 8 19 0
+item 8 20 0
+item 8 21 0
+item 8 22 0
+item 8 23 0
+item 8 24 0
+item 8 25 0
+item 8 26 0
+item 8 27 0
+item 8 28 0
+item 8 29 0
+item 8 30 0
+item 8 31 0
+item 8 32 0
+item 8 33 0
+item 8 34 0
+item 8 35 0
+item 8 36 0
+item 8 37 0
+item 8 38 0
+item 8 39 0
+item 8 40 1
+item 8 41 1
+item 8 42 1
+item 8 43 1
+item 8 44 0
+item 8 45 0
+spec holiday|0|0|0|0|0|1|2025|0|0
+item 9 0 0
+item 9 1 0
+item 9 2 0
+item 9 3 0
+item 9 4 1
+item 9 5 0
+item 9 6 0
+item 9 7 0
+item 9 8 0
+item 9 9 0
+item 9 10 0
+item 9 11 0
+item 9 12 0
+item 9 13 0
+item 9 14 0
+item 9 15 0
+item 9 16 0
+item 9 17 0
+item 9 18 0
+item 9 19 0
+item 9 20 0
+item 9 21 0
+item 9 22 0
+item 9 23 0
+item 9 24 0
+item 9 25 0
+item 9 26 0
+item 9 27 0
+item 9 28 0
+item 9 29 0
+item 9 30 0
+item 9 31 0
+item 9 32 0
+item 9 33 0
+item 9 34 0
+item 9 35 0
+item 9 36 0
+item 9 37 0
+item 9 38 0
+item 9 39 0
+item 9 40 0
+item 9 41 0
+item 9 42 0
+item 9 43 0
+item 9 44 0
+item 9 45 0
+spec |0|0|0|0|0|0|0|0|0
+item 10 0 0
+item 10 1 0
+item 10 2 0
+item 10 3 0
+item 10 4 0
+item 10 5 0
+item 10 6 0
+item 10 7 0
+item 10 8 0
+item 10 9 0
+item 10 10 0
+item 10 11 0
+item 10 12 0
+item 10 13 0
+item 10 14 0
+item 10 15 0
+item 10 16 0
+item 10 17 0
+item 10 18 0
+item 10 19 0
+item 10 20 0
+item 10 21 0
+item 10 22 0
+item 10 23 0
+item 10 24 0
+item 10 25 0
+item 10 26 0
+item 10 27 0
+item 10 28 0
+item 10 29 0
+item 10 30 0
+item 10 31 0
+item 10 32 0
+item 10 33 0
+item 10 34 0
+item 10 35 0
+item 10 36 0
+item 10 37 0
+item 10 38 0
+item 10 39 0
+item 10 40 0
+item 10 41 0
+item 10 42 0
+item 10 43 0
+item 10 44 0
+item 10 45 0
+spec cat|0|0|0|1|-1|0|0|0|0
+item 11 0 0
+item 11 1 0
+item 11 2 0
+item 11 3 0
+item 11 4 0
+item 11 5 0
+item 11 6 0
+item 11 7 0
+item 11 8 0
+item 11 9 0
+item 11 10 0
+item 11 11 0
+item 11 12 0
+item 11 13 0
+item 11 14 0
+item 11 15 0
+item 11 16 0
+item 11 17 0
+item 11 18 0
+item 11 19 0
+item 11 20 0
+item 11 21 0
+item 11 22 0
+item 11 23 0
+item 11 24 0
+item 11 25 0
+item 11 26 0
+item 11 27 0
+item 11 28 0
+item 11 29 0
+item 11 30 0
+item 11 31 0
+item 11 32 0
+item 11 33 0
+item 11 34 0
+item 11 35 0
+item 11 36 0
+item 11 37 0
+item 11 38 0
+item 11 39 0
+item 11 40 0
+item 11 41 0
+item 11 42 0
+item 11 43 0
+item 11 44 0
+item 11 45 0
+spec |0|0|0|0|0|1|1601|0|0
+item 12 0 0
+item 12 1 1
+item 12 2 1
+item 12 3 0
+item 12 4 0
+item 12 5 1
+item 12 6 0
+item 12 7 0
+item 12 8 1
+item 12 9 1
+item 12 10 1
+item 12 11 0
+item 12 12 0
+item 12 13 0
+item 12 14 0
+item 12 15 0
+item 12 16 0
+item 12 17 0
+item 12 18 0
+item 12 19 0
+item 12 20 0
+item 12 21 0
+item 12 22 0
+item 12 23 0
+item 12 24 0
+item 12 25 0
+item 12 26 0
+item 12 27 0
+item 12 28 0
+item 12 29 0
+item 12 30 0
+item 12 31 0
+item 12 32 0
+item 12 33 0
+item 12 34 0
+item 12 35 0
+item 12 36 0
+item 12 37 0
+item 12 38 0
+item 12 39 0
+item 12 40 0
+item 12 41 0
+item 12 42 0
+item 12 43 0
+item 12 44 0
+item 12 45 0
+spec |1|0|1000|1|30|0|0|0|1
+item 13 0 1
+item 13 1 0
+item 13 2 0
+item 13 3 1
+item 13 4 1
+item 13 5 0
+item 13 6 0
+item 13 7 0
+item 13 8 0
+item 13 9 0
+item 13 10 0
+item 13 11 0
+item 13 12 0
+item 13 13 0
+item 13 14 0
+item 13 15 0
+item 13 16 0
+item 13 17 0
+item 13 18 0
+item 13 19 0
+item 13 20 0
+item 13 21 0
+item 13 22 0
+item 13 23 0
+item 13 24 0
+item 13 25 0
+item 13 26 0
+item 13 27 0
+item 13 28 0
+item 13 29 0
+item 13 30 0
+item 13 31 0
+item 13 32 0
+item 13 33 0
+item 13 34 0
+item 13 35 0
+item 13 36 0
+item 13 37 0
+item 13 38 0
+item 13 39 0
+item 13 40 0
+item 13 41 0
+item 13 42 0
+item 13 43 0
+item 13 44 0
+item 13 45 0
+spec beach|0|0|0|0|0|0|0|0|0
+item 14 0 0
+item 14 1 0
+item 14 2 0
+item 14 3 0
+item 14 4 0
+item 14 5 0
+item 14 6 0
+item 14 7 0
+item 14 8 0
+item 14 9 0
+item 14 10 0
+item 14 11 1
+item 14 12 0
+item 14 13 0
+item 14 14 0
+item 14 15 0
+item 14 16 0
+item 14 17 0
+item 14 18 0
+item 14 19 0
+item 14 20 0
+item 14 21 0
+item 14 22 0
+item 14 23 0
+item 14 24 0
+item 14 25 0
+item 14 26 0
+item 14 27 0
+item 14 28 0
+item 14 29 0
+item 14 30 0
+item 14 31 0
+item 14 32 0
+item 14 33 0
+item 14 34 0
+item 14 35 0
+item 14 36 0
+item 14 37 0
+item 14 38 0
+item 14 39 0
+item 14 40 0
+item 14 41 0
+item 14 42 0
+item 14 43 0
+item 14 44 0
+item 14 45 0
+spec NOT cat|0|0|0|0|0|0|0|0|0
+item 15 0 1
+item 15 1 1
+item 15 2 1
+item 15 3 1
+item 15 4 1
+item 15 5 1
+item 15 6 1
+item 15 7 1
+item 15 8 1
+item 15 9 1
+item 15 10 1
+item 15 11 1
+item 15 12 1
+item 15 13 1
+item 15 14 1
+item 15 15 1
+item 15 16 1
+item 15 17 1
+item 15 18 1
+item 15 19 1
+item 15 20 1
+item 15 21 1
+item 15 22 1
+item 15 23 1
+item 15 24 1
+item 15 25 1
+item 15 26 1
+item 15 27 1
+item 15 28 1
+item 15 29 1
+item 15 30 1
+item 15 31 1
+item 15 32 1
+item 15 33 1
+item 15 34 1
+item 15 35 1
+item 15 36 1
+item 15 37 1
+item 15 38 1
+item 15 39 1
+item 15 40 1
+item 15 41 1
+item 15 42 1
+item 15 43 1
+item 15 44 1
+item 15 45 1
+spec |1|1|2000|0|0|0|0|0|0
+item 16 0 0
+item 16 1 1
+item 16 2 1
+item 16 3 1
+item 16 4 0
+item 16 5 0
+item 16 6 1
+item 16 7 1
+item 16 8 1
+item 16 9 0
+item 16 10 1
+item 16 11 1
+item 16 12 1
+item 16 13 1
+item 16 14 1
+item 16 15 1
+item 16 16 1
+item 16 17 1
+item 16 18 1
+item 16 19 1
+item 16 20 1
+item 16 21 1
+item 16 22 1
+item 16 23 1
+item 16 24 1
+item 16 25 1
+item 16 26 1
+item 16 27 1
+item 16 28 1
+item 16 29 1
+item 16 30 1
+item 16 31 1
+item 16 32 1
+item 16 33 1
+item 16 34 1
+item 16 35 1
+item 16 36 1
+item 16 37 1
+item 16 38 1
+item 16 39 1
+item 16 40 1
+item 16 41 1
+item 16 42 1
+item 16 43 1
+item 16 44 1
+item 16 45 1
+spec "sunset over"|0|0|0|0|0|0|0|0|0
+item 17 0 0
+item 17 1 0
+item 17 2 0
+item 17 3 0
+item 17 4 0
+item 17 5 0
+item 17 6 0
+item 17 7 0
+item 17 8 0
+item 17 9 0
+item 17 10 0
+item 17 11 0
+item 17 12 0
+item 17 13 0
+item 17 14 0
+item 17 15 0
+item 17 16 0
+item 17 17 0
+item 17 18 0
+item 17 19 0
+item 17 20 0
+item 17 21 0
+item 17 22 0
+item 17 23 0
+item 17 24 0
+item 17 25 0
+item 17 26 0
+item 17 27 0
+item 17 28 0
+item 17 29 0
+item 17 30 0
+item 17 31 0
+item 17 32 0
+item 17 33 0
+item 17 34 0
+item 17 35 0
+item 17 36 0
+item 17 37 0
+item 17 38 0
+item 17 39 0
+item 17 40 0
+item 17 41 0
+item 17 42 0
+item 17 43 0
+item 17 44 0
+item 17 45 0
+spec Alpha|0|0|0|0|0|0|0|0|0
+item 18 0 0
+item 18 1 0
+item 18 2 0
+item 18 3 0
+item 18 4 0
+item 18 5 0
+item 18 6 0
+item 18 7 0
+item 18 8 0
+item 18 9 0
+item 18 10 0
+item 18 11 0
+item 18 12 0
+item 18 13 0
+item 18 14 0
+item 18 15 0
+item 18 16 0
+item 18 17 0
+item 18 18 0
+item 18 19 0
+item 18 20 0
+item 18 21 0
+item 18 22 0
+item 18 23 0
+item 18 24 0
+item 18 25 0
+item 18 26 0
+item 18 27 0
+item 18 28 0
+item 18 29 0
+item 18 30 0
+item 18 31 0
+item 18 32 0
+item 18 33 0
+item 18 34 0
+item 18 35 0
+item 18 36 0
+item 18 37 0
+item 18 38 0
+item 18 39 0
+item 18 40 0
+item 18 41 0
+item 18 42 0
+item 18 43 0
+item 18 44 1
+item 18 45 0
+spec note1|0|0|0|0|0|0|0|0|0
+item 19 0 0
+item 19 1 0
+item 19 2 0
+item 19 3 0
+item 19 4 0
+item 19 5 0
+item 19 6 0
+item 19 7 0
+item 19 8 0
+item 19 9 0
+item 19 10 0
+item 19 11 0
+item 19 12 0
+item 19 13 0
+item 19 14 0
+item 19 15 0
+item 19 16 0
+item 19 17 0
+item 19 18 0
+item 19 19 0
+item 19 20 0
+item 19 21 1
+item 19 22 1
+item 19 23 1
+item 19 24 1
+item 19 25 1
+item 19 26 1
+item 19 27 1
+item 19 28 1
+item 19 29 1
+item 19 30 1
+item 19 31 0
+item 19 32 0
+item 19 33 0
+item 19 34 0
+item 19 35 0
+item 19 36 0
+item 19 37 0
+item 19 38 0
+item 19 39 0
+item 19 40 0
+item 19 41 0
+item 19 42 0
+item 19 43 0
+item 19 44 0
+item 19 45 0
+spec |1|0|0|0|0|0|0|0|0
+item 20 0 1
+item 20 1 1
+item 20 2 1
+item 20 3 1
+item 20 4 1
+item 20 5 1
+item 20 6 1
+item 20 7 1
+item 20 8 1
+item 20 9 1
+item 20 10 0
+item 20 11 1
+item 20 12 1
+item 20 13 1
+item 20 14 1
+item 20 15 1
+item 20 16 1
+item 20 17 1
+item 20 18 1
+item 20 19 1
+item 20 20 1
+item 20 21 1
+item 20 22 1
+item 20 23 1
+item 20 24 1
+item 20 25 1
+item 20 26 1
+item 20 27 1
+item 20 28 1
+item 20 29 1
+item 20 30 1
+item 20 31 1
+item 20 32 1
+item 20 33 1
+item 20 34 1
+item 20 35 1
+item 20 36 1
+item 20 37 1
+item 20 38 1
+item 20 39 1
+item 20 40 1
+item 20 41 1
+item 20 42 1
+item 20 43 1
+item 20 44 0
+item 20 45 0
+spec *.png|0|0|0|0|0|0|0|0|0
+item 21 0 0
+item 21 1 1
+item 21 2 0
+item 21 3 0
+item 21 4 0
+item 21 5 0
+item 21 6 0
+item 21 7 0
+item 21 8 0
+item 21 9 0
+item 21 10 0
+item 21 11 0
+item 21 12 0
+item 21 13 0
+item 21 14 0
+item 21 15 0
+item 21 16 0
+item 21 17 0
+item 21 18 0
+item 21 19 0
+item 21 20 0
+item 21 21 0
+item 21 22 0
+item 21 23 0
+item 21 24 0
+item 21 25 0
+item 21 26 0
+item 21 27 0
+item 21 28 0
+item 21 29 0
+item 21 30 0
+item 21 31 0
+item 21 32 0
+item 21 33 0
+item 21 34 0
+item 21 35 0
+item 21 36 0
+item 21 37 0
+item 21 38 0
+item 21 39 0
+item 21 40 1
+item 21 41 1
+item 21 42 1
+item 21 43 1
+item 21 44 0
+item 21 45 0
+spec |0|0|0|0|0|0|0|0|1
+item 22 0 1
+item 22 1 1
+item 22 2 0
+item 22 3 1
+item 22 4 1
+item 22 5 0
+item 22 6 1
+item 22 7 1
+item 22 8 0
+item 22 9 0
+item 22 10 1
+item 22 11 1
+item 22 12 0
+item 22 13 0
+item 22 14 0
+item 22 15 0
+item 22 16 0
+item 22 17 0
+item 22 18 0
+item 22 19 0
+item 22 20 0
+item 22 21 0
+item 22 22 0
+item 22 23 0
+item 22 24 0
+item 22 25 0
+item 22 26 0
+item 22 27 0
+item 22 28 0
+item 22 29 0
+item 22 30 0
+item 22 31 0
+item 22 32 0
+item 22 33 0
+item 22 34 0
+item 22 35 0
+item 22 36 0
+item 22 37 0
+item 22 38 0
+item 22 39 0
+item 22 40 1
+item 22 41 1
+item 22 42 1
+item 22 43 1
+item 22 44 0
+item 22 45 0
+spec |1|1|0|0|0|0|0|0|0
+item 23 0 0
+item 23 1 0
+item 23 2 0
+item 23 3 0
+item 23 4 0
+item 23 5 0
+item 23 6 0
+item 23 7 0
+item 23 8 0
+item 23 9 0
+item 23 10 0
+item 23 11 0
+item 23 12 0
+item 23 13 0
+item 23 14 0
+item 23 15 0
+item 23 16 0
+item 23 17 0
+item 23 18 0
+item 23 19 0
+item 23 20 0
+item 23 21 0
+item 23 22 0
+item 23 23 0
+item 23 24 0
+item 23 25 0
+item 23 26 0
+item 23 27 0
+item 23 28 0
+item 23 29 0
+item 23 30 0
+item 23 31 0
+item 23 32 0
+item 23 33 0
+item 23 34 0
+item 23 35 0
+item 23 36 0
+item 23 37 0
+item 23 38 0
+item 23 39 0
+item 23 40 0
+item 23 41 0
+item 23 42 0
+item 23 43 0
+item 23 44 0
+item 23 45 0

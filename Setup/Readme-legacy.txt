@@ -38,15 +38,10 @@ Source and redistribution
 ImageWalker's source code is at https://github.com/ZacWalk/imagewalker.
 Use the release's tag, legacy- followed by its version, and follow
 docs/build.md for the build instructions and pinned dependencies. ImageWalker
-is MIT licensed; libdesktop and libfiles are MPL 2.0. libfiles' IPTC table and
-EXIF presentation code retain LGPL 2.1 or later.
+is MIT licensed; libfiles is MPL 2.0. libfiles' IPTC table and EXIF
+presentation code retain LGPL 2.1 or later.
 The source and build instructions allow you to rebuild and relink with modified
 libraries. You may modify these files for your own use and reverse engineer the
 program to debug those modifications. See Licenses for the full texts.
 
-The JPEG transform code uses software of the Independent JPEG Group.
-The English dictionaries are from the MySpell era. The US wordlist draws
-on Kevin Atkinson's Aspell/Pspell list (LGPL); its affix rules derive from
-Geoff Kuenning's Ispell. The British dictionary credits David Bartlett and
-Andrew Brown and its affix file states LGPL. Dictionary source is included
-in the distribution and in the ImageWalker source under exe/dic.
+The JPEG code uses software of the Independent JPEG Group.

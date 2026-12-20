@@ -136,12 +136,6 @@ BrandingText "${PRODUCT} ${DISPLAY_VERSION}"
 
 !macro SharedFiles Action
     !insertmacro ${Action} "Readme.txt"
-    !if "${PRODUCT_ID}" == "legacy"
-        !insertmacro ${Action} "dic\en_GB.aff"
-        !insertmacro ${Action} "dic\en_GB.dic"
-        !insertmacro ${Action} "dic\en_US.aff"
-        !insertmacro ${Action} "dic\en_US.dic"
-    !endif
     !define LicenseRemaining `${LicenseManifest}`
     !insertmacro LicenseFiles ${Action}
     !undef LicenseRemaining
@@ -188,9 +182,6 @@ BrandingText "${PRODUCT} ${DISPLAY_VERSION}"
 
 !macro Preflight
     !insertmacro CheckManagedPath "$INSTDIR" 0x10
-    !if "${PRODUCT_ID}" == "legacy"
-        !insertmacro CheckManagedPath "$INSTDIR\dic" 0x10
-    !endif
     !insertmacro CheckManagedPath "$INSTDIR\Licenses" 0x10
     !insertmacro CheckManagedPath "${SHORTCUT_DIR}" 0x10
     !insertmacro ImageWalkerVersions CheckEdition
@@ -365,10 +356,6 @@ Section
     ClearErrors
     SetOutPath "$INSTDIR"
     IfErrors install_failed
-    !if "${PRODUCT_ID}" == "legacy"
-        CreateDirectory "$INSTDIR\dic"
-        IfErrors install_failed
-    !endif
     CreateDirectory "$INSTDIR\Licenses"
     IfErrors install_failed
     !ifdef SHORTCUT_FOLDER
@@ -435,9 +422,6 @@ Section "Uninstall"
     !insertmacro RemoveManaged "$INSTDIR\Uninstall.exe"
     !ifdef SHORTCUT_FOLDER
         RMDir "${SHORTCUT_DIR}"
-    !endif
-    !if "${PRODUCT_ID}" == "legacy"
-        RMDir "$INSTDIR\dic"
     !endif
     RMDir "$INSTDIR\Licenses"
     RMDir "$INSTDIR"

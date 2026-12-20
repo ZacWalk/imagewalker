@@ -59,7 +59,6 @@ $sources = foreach ($name in $manifest.dependencies.Keys) {
     $value = $manifest.dependencies[$name]
     switch ($name) {
         'libopenmpt' { "- [libopenmpt $([regex]::Match($value, 'libopenmpt-([\d.]+)').Groups[1].Value)]($value)" }
-        'hunspell' { "- [Hunspell $value](https://github.com/hunspell/hunspell/releases/tag/v$value)" }
         'ffmpeg' { "- [FFmpeg $($value.Substring(0, 7))](https://github.com/FFmpeg/FFmpeg/commit/$value)" }
         default { "- [$name $($value.Substring(0, 7))](https://github.com/ZacWalk/$name/commit/$value)" }
     }

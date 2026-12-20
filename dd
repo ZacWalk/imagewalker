@@ -16,6 +16,7 @@ Commands:
   build         Configure and build Debug and Release
   debug         Configure and build Debug
   release       Configure and build Release
+  asan          Configure, build and run ImageWalker 3.0 sanitizer CTest
   test          Build and run CTest for Debug and Release
   test-debug    Build and run CTest for Debug
   test-release  Build and run CTest for Release
@@ -49,10 +50,11 @@ case "$cmd" in
     build)        build_cfg debug "$@" && build_cfg release "$@" ;;
     debug)        build_cfg debug "$@" ;;
     release)      build_cfg release "$@" ;;
+    asan)         test_cfg asan -L iw30 "$@" ;;
     test)         test_cfg debug "$@" && test_cfg release "$@" ;;
     test-debug)   test_cfg debug "$@" ;;
     test-release) test_cfg release "$@" ;;
-    run)          build_cfg release && exec "./exe/imagewalker30" "$@" ;;
+    run)          build_cfg release && exec "./build/$os-release/exe/imagewalker30" "$@" ;;
     clean)        rm -rf "build/$os-debug" "build/$os-release" ;;
     fmt)          find src30 -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.c' -o -name '*.cpp' -o -name '*.mm' \) -print0 2>/dev/null | xargs -0 -r clang-format -i ;;
     *)

@@ -10,6 +10,7 @@
 
 import base64
 import json
+import math
 import os
 import queue
 import shutil
@@ -19,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+import wave
 import zlib
 
 
@@ -27,13 +29,114 @@ def png_chunk(kind, data):
     return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
 
 
-def write_png(path, width, height, colour):
+def write_png(path, width, height, colour, xmp=None, exif_xmp=None):
     """A small photograph-sized picture, made without an imaging library."""
     rows = b"".join(b"\x00" + bytes(colour) * width for _ in range(height))
     header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    metadata = png_chunk(b"iTXt", b"XML:com.adobe.xmp\x00\x00\x00\x00\x00" + xmp.encode("utf-8")) if xmp else b""
+    if exif_xmp:
+        packet = exif_xmp.encode("utf-8")
+        tiff = b"II" + struct.pack("<HIHHHII", 42, 8, 1, 700, 1, len(packet), 26) + struct.pack("<I", 0)
+        metadata += png_chunk(b"eXIf", tiff + packet)
     with open(path, "wb") as f:
-        f.write(b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", header) + png_chunk(b"IDAT", zlib.compress(rows)) +
-                png_chunk(b"IEND", b""))
+        f.write(b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", header) + metadata +
+                png_chunk(b"IDAT", zlib.compress(rows)) + png_chunk(b"IEND", b""))
+
+
+def picture_pixels(raw):
+    from mcp_client import _unfilter, png_chunks
+
+    chunks = png_chunks(raw)
+    header = next(data for kind, data in chunks if kind == b"IHDR")
+    width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", header)
+    if depth != 8 or colour not in (2, 6) or interlace:
+        raise ValueError(f"unexpected screenshot format: {depth=}, {colour=}, {interlace=}")
+    stride = 3 if colour == 2 else 4
+    pixels = _unfilter(zlib.decompress(b"".join(data for kind, data in chunks if kind == b"IDAT")),
+                       height, width * stride, stride)
+    return width, height, stride, pixels
+
+
+def picture_colours(raw, x_start, x_end):
+    width, height, stride, pixels = picture_pixels(raw)
+    colours = set()
+    for y in range(height // 12, height * 8 // 10, 4):
+        for x in range(int(width * x_start), int(width * x_end), 4):
+            i = (y * width + x) * stride
+            r, g, b = pixels[i:i + 3]
+            if r > 150 and r > g + 100 and r > b + 100:
+                colours.add("red")
+            elif g > 110 and g > r + 80 and g > b + 80:
+                colours.add("green")
+            elif b > 150 and b > r + 100 and b > g + 100:
+                colours.add("blue")
+    return colours
+
+
+def styled_cue_in_upper_picture(raw):
+    width, height, stride, pixels = picture_pixels(raw)
+    red_rows, cyan_rows = set(), set()
+    for y in range(height):
+        for x in range(width // 4, 3 * width // 4):
+            i = (y * width + x) * stride
+            r, g, b = pixels[i:i + 3]
+            if r > 150 and r > max(g, b) + 100:
+                red_rows.add(y)
+            elif min(g, b) > 125 and abs(g - b) <= 3 and min(g, b) > r + 100:
+                cyan_rows.add(y)
+    return bool(red_rows and cyan_rows and
+                min(red_rows) <= min(cyan_rows) <= max(cyan_rows) < (min(red_rows) + max(red_rows)) / 2)
+
+
+def plain_cue_in_picture(raw):
+    width, height, stride, pixels = picture_pixels(raw)
+    for y in range(height):
+        row = pixels[y * width * stride:(y + 1) * width * stride]
+        red = [x for x in range(0, len(row), stride) if row[x:x + 3] == bytes((210, 40, 40))]
+        if red and any(min(row[x:x + 3]) > 185 for x in range(red[0], red[-1], stride)):
+            return True
+    return False
+
+
+def write_video_fixture(path, seconds, change_at, final_colour):
+    def chunk(kind, data):
+        return kind + struct.pack("<I", len(data)) + data + b"\0" * (len(data) % 2)
+
+    width, height, fps = 64, 48, 8
+    frame_bytes = width * height * 3
+    count = seconds * fps
+    avih = struct.pack("<14I", 1000000 // fps, frame_bytes * fps, 0, 0x10, count, 0, 1,
+                       frame_bytes, width, height, 0, 0, 0, 0)
+    strh = struct.pack("<4s4sIHH8I4h", b"vids", b"DIB ", 0, 0, 0, 0, 1, fps, 0, count,
+                       frame_bytes, 0xFFFFFFFF, 0, 0, 0, width, height)
+    strf = struct.pack("<IiiHHIIiiII", 40, width, height, 1, 24, 0, frame_bytes, 0, 0, 0, 0)
+    hdrl = chunk(b"LIST", b"hdrl" + chunk(b"avih", avih) +
+                 chunk(b"LIST", b"strl" + chunk(b"strh", strh) + chunk(b"strf", strf)))
+    start = chunk(b"00db", bytes((40, 40, 210)) * (width * height))
+    end = chunk(b"00db", bytes(reversed(final_colour)) * (width * height))
+    index = b"".join(struct.pack("<4sIII", b"00db", 0x10, 4 + i * len(start), frame_bytes)
+                     for i in range(count))
+    first = int(change_at * fps)
+    with open(path, "wb") as f:
+        f.write(chunk(b"RIFF", b"AVI " + hdrl + chunk(b"LIST", b"movi" + start * first + end * (count - first)) +
+                      chunk(b"idx1", index)))
+
+
+def write_picture_subtitle(path):
+    def segment(time, kind, data=b""):
+        return struct.pack(">2sIIBH", b"PG", time * 90000, 0, kind, len(data)) + data
+
+    # A green rectangle on a 64x48 canvas, visible from one to three seconds.
+    rle = (b"\x01" * 24 + b"\0\0") * 8
+    bitmap = b"\0\0\0\xc0" + (len(rle) + 4).to_bytes(3, "big") + struct.pack(">HH", 24, 8) + rle
+    start = struct.pack(">HHBHBBBB", 64, 48, 0x10, 0, 0x80, 0, 0, 1)
+    clear = struct.pack(">HHBHBBBB", 64, 48, 0x10, 1, 0, 0, 0, 0)
+    with open(path, "wb") as f:
+        f.write(segment(1, 0x16, start + struct.pack(">HBBHH", 0, 0, 0, 16, 26)) +
+                segment(1, 0x17, struct.pack(">BBHHHH", 1, 0, 0, 0, 64, 48)) +
+                segment(1, 0x14, bytes((0, 0, 1, 145, 34, 54, 255))) +
+                segment(1, 0x15, bitmap) + segment(1, 0x80) +
+                segment(3, 0x16, clear) + segment(3, 0x80))
 
 
 class Session:
@@ -148,11 +251,191 @@ class Checks:
         return condition
 
 
+def check_playback(exe, work, checks):
+    media = os.path.join(work, "Playback")
+    os.makedirs(media)
+    write_video_fixture(os.path.join(media, "a-short.avi"), 4, 3.5, (40, 190, 40))
+    write_video_fixture(os.path.join(media, "b-long.avi"), 8, 5, (40, 40, 210))
+    with open(os.path.join(media, "b-long.en.forced.srt"), "w", encoding="utf-8") as f:
+        f.write("1\n00:00:01,000 --> 00:00:03,000\nPlayback cue\n")
+    write_picture_subtitle(os.path.join(media, "b-long.sup"))
+    with open(os.path.join(media, "b-long.es.ass"), "w", encoding="utf-8") as f:
+        f.write("[Script Info]\nScriptType: v4.00+\nPlayResX: 64\nPlayResY: 48\n"
+                "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
+                "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, "
+                "Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+                "Style: Default,Arial,12,&H00FFFF00,&H00000000,&H00000000,&H00000000,"
+                "-1,0,0,0,100,100,0,0,1,1,0,8,0,0,0,1\n"
+                "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+                "Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\an8\\pos(32,7)}Cue\n")
+    with wave.open(os.path.join(media, "tone.wav"), "wb") as f:
+        rate = 22050
+        f.setparams((2, 2, rate, 0, "NONE", "not compressed"))
+        f.writeframes(b"".join(struct.pack("<hh", int(math.sin(i * math.tau * 440 / rate) * 26000),
+                                           int(math.sin(i * math.tau * 880 / rate) * 26000))
+                               for i in range(rate)) * 8)
+
+    session = Session([exe, "-mcp", "-mcp-allow:write,capture", "-profile:" + os.path.join(work, "profile-playback"),
+                       media], os.path.join(work, "playback.stderr.txt"))
+    try:
+        session.start()
+        session.idle()
+
+        def nodes():
+            return structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
+
+        def wait_state(predicate):
+            for _ in range(24):
+                state = structured(session.call("ui_state", {})[0])
+                if predicate(state):
+                    return state
+                time.sleep(0.1)
+            return state
+
+        def seek(value):
+            slider = next((n for n in nodes() if n.get("role") == "slider"), None)
+            if checks.check(slider is not None, "the fullscreen transport exposes a scrubber"):
+                _, failed = session.call("act", {"view": "items", "id": slider["id"], "action": "set_value",
+                                                 "value": value})
+                checks.check(not failed, "the fullscreen scrubber accepts a seek")
+                return not failed
+            return False
+
+        def capture():
+            shot, failed = session.call("screenshot", {"max_size": 512})
+            if failed:
+                raise AssertionError(text_of(shot))
+            return next(base64.b64decode(c["data"]) for c in shot["content"] if c["type"] == "image")
+
+        def choose_subtitle(extension):
+            menu, failed = session.call("command_run", {"command": "playback_menu"})
+            tracks = [row for row in menu_rows(menu) if isinstance(row, str) and extension in row]
+            if checks.check(not failed and len(tracks) == 1, f"Playback Options offers {extension} ({menu_rows(menu)})"):
+                _, failed = session.call("menu_respond", {"choose": tracks[0]})
+                return not failed
+            session.call("menu_respond", {"cancel": True})
+            return False
+
+        def wait_picture(predicate):
+            for _ in range(24):
+                if predicate(capture()):
+                    return True
+                time.sleep(0.1)
+            return False
+
+        def green_cue(raw):
+            return "green" in picture_colours(raw, 0.1, 0.9)
+
+        session.call("select", {"names": ["tone.wav"]})
+        session.call("ui_input", {"keys": ["f11"]})
+        before = wait_state(lambda s: s.get("media", {}).get("length") == 8)
+        if not before.get("media", {}).get("playing"):
+            session.call("ui_input", {"keys": ["space"]})
+
+        menu, failed = session.call("command_run", {"command": "playback_menu"})
+        rows = menu_rows(menu)
+        valid_menu = checks.check(not failed and "Don't repeat" in rows, "Playback Options reports audio endpoints")
+        # MCP omits headings. The single-track WAV has no track choices, so any rows after Repeat are devices.
+        has_audio = valid_menu and rows.index("Don't repeat") + 1 < len(rows)
+        session.call("menu_respond", {"cancel": True})
+
+        spectrum = None
+        for _ in range(20):
+            spectrum = next((n.get("text") for n in nodes() if n.get("name") == "Audio spectrum"), None)
+            if (isinstance(spectrum, str) and spectrum.startswith("32 bars, peak ") and
+                    (not has_audio or not spectrum.endswith("peak 0"))):
+                break
+            time.sleep(0.1)
+        checks.check(isinstance(spectrum, str) and spectrum.startswith("32 bars, peak "),
+                     f"fullscreen draws the stereo spectrum ({spectrum})")
+        if has_audio:
+            checks.check(isinstance(spectrum, str) and not spectrum.endswith("peak 0"),
+                         f"fullscreen draws the active stereo spectrum ({spectrum})")
+        elif valid_menu:
+            print("  (no audio endpoint: active spectrum skipped)")
+        session.call("ui_input", {"keys": ["space", "f11"]})
+
+        session.call("select", {"names": ["b-long.avi"]})
+        session.call("ui_input", {"keys": ["f11"]})
+        ready = wait_state(lambda s: s.get("media", {}).get("length") == 8)
+        if ready.get("media", {}).get("playing"):
+            session.call("ui_input", {"keys": ["space"]})
+        if seek(250):
+            state = wait_state(lambda s: s.get("media", {}).get("subtitle") == "Playback cue")
+            playback = state.get("media", {})
+            checks.check(state.get("fullscreen") and playback.get("playing") is False and
+                         abs(playback.get("position", -1) - 2) < 0.15 and playback.get("subtitle") == "Playback cue",
+                         f"paused fullscreen seek selects the correct sidecar cue ({playback})")
+            menu, failed = session.call("command_run", {"command": "playback_menu"})
+            tracks = [row for row in menu_rows(menu) if isinstance(row, str) and "forced" in row.lower()]
+            if checks.check(not failed and len(tracks) == 1 and "Off" in menu_rows(menu),
+                            f"Playback Options offers Off and the sidecar ({menu_rows(menu)})"):
+                _, failed = session.call("menu_respond", {"choose": "Off"})
+                off = wait_state(lambda s: abs(s.get("media", {}).get("position", -1) - 2) < 0.15 and
+                                 not s.get("media", {}).get("subtitle"))
+                playback = off.get("media", {})
+                if not checks.check(not failed and playback.get("playing") is False and
+                                    abs(playback.get("position", -1) - 2) < 0.15 and not playback.get("subtitle"),
+                                    f"turning subtitles off keeps the paused playhead and clears the cue ({playback})"):
+                    log, _ = session.call("log_read", {"lines": 30})
+                    print(text_of(log))
+                session.call("command_run", {"command": "playback_menu"})
+                result, failed = session.call("menu_respond", {"choose": tracks[0]})
+                restored = wait_state(lambda s: s.get("media", {}).get("subtitle") == "Playback cue")
+                checks.check(not failed and restored.get("media", {}).get("subtitle") == "Playback cue",
+                             f"Playback Options can restore the cue without seeking again ({text_of(result) if failed else ''})")
+                checks.check(wait_picture(plain_cue_in_picture), "the centred SubRip cue paints over the video")
+                if failed:
+                    session.call("menu_respond", {"cancel": True})
+            else:
+                session.call("menu_respond", {"cancel": True})
+            if choose_subtitle(".ass"):
+                checks.check(wait_picture(styled_cue_in_upper_picture),
+                             "the positioned ASS cue uses its colour in the upper part of the picture")
+            if choose_subtitle(".sup"):
+                checks.check(wait_picture(green_cue), "the PGS sidecar paints at the paused fullscreen playhead")
+                if seek(500):
+                    checks.check(wait_picture(lambda raw: not green_cue(raw)), "the PGS sidecar clears after the cue")
+                if seek(250):
+                    checks.check(wait_picture(green_cue), "seeking back restores the PGS sidecar picture")
+        session.call("ui_input", {"keys": ["f11"]})
+
+        session.call("select", {"names": ["a-short.avi", "b-long.avi"]})
+        session.call("ui_input", {"keys": ["f11"]})
+        compare = session.idle()
+        checks.check(compare.get("fullscreen") and compare.get("selection") == ["a-short.avi", "b-long.avi"],
+                     f"fullscreen has both selected clips ({compare.get('fullscreen')}, {compare.get('selection')})")
+        if seek(750):
+            colours = set()
+            for _ in range(12):
+                shot, failed = session.call("screenshot", {"max_size": 512})
+                if failed:
+                    checks.check(False, f"the comparison screenshot is available ({text_of(shot)})")
+                    break
+                data = next((base64.b64decode(c["data"]) for c in shot.get("content", [])
+                             if c.get("type") == "image"), b"")
+                if data:
+                    colours = picture_colours(data, 0.1, 0.9)
+                if {"green", "blue"} <= colours and "red" not in colours:
+                    break
+                time.sleep(0.1)
+            good = {"green", "blue"} <= colours and "red" not in colours
+            checks.check(good, f"the comparison uses common elapsed time and holds the short clip's last frame "
+                         f"({colours}, {[n.get('value') for n in nodes() if n.get('role') == 'slider']})")
+            if not good:
+                log, _ = session.call("log_read", {"lines": 20})
+                print(text_of(log))
+    finally:
+        checks.check(session.close() == 0, "the playback session closes cleanly")
+
+
 def main():
-    if len(sys.argv) != 2:
-        print("usage: test_iw30_mcp.py <imagewalker30 executable>")
+    if len(sys.argv) not in (2, 3):
+        print("usage: test_iw30_mcp.py <imagewalker30 executable> [libdesktop tools directory]")
         return 2
     exe = os.path.abspath(sys.argv[1])
+    sys.path.insert(0, sys.argv[2] if len(sys.argv) == 3 else
+                    os.path.join(os.path.dirname(__file__), "..", "..", "libdesktop", "tools"))
     checks = Checks()
     work = os.path.realpath(tempfile.mkdtemp(prefix="iw30-mcp-"))
     try:
@@ -162,24 +445,126 @@ def main():
         for name, colour in (("a.png", (200, 40, 40)), ("b.png", (40, 160, 40)), ("c.png", (40, 40, 200))):
             write_png(os.path.join(photos, name), 96, 64, colour)
         write_png(os.path.join(holiday, "beach.png"), 64, 48, (220, 200, 120))
+        metadata = os.path.join(work, "Metadata")
+        os.makedirs(metadata)
+        xmp = ('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+               '<rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" '
+               'xmp:CreatorTool="Panel fixture"/></rdf:RDF></x:xmpmeta>')
+        write_png(os.path.join(metadata, "parsed.png"), 96, 64, (40, 160, 40), xmp,
+                  xmp.replace("Panel fixture", "EXIF fixture"))
+        write_png(os.path.join(metadata, "malformed.png"), 96, 64, (40, 40, 200), xmp="<incomplete")
         # Taller than the window: what zooming past fitting is seen with.
         tall = os.path.join(work, "Tall")
         os.makedirs(tall)
+        write_png(os.path.join(tall, "short.png"), 96, 64, (80, 120, 180))
         write_png(os.path.join(tall, "tall.png"), 1200, 1800, (90, 140, 200))
+
+        print("Fullscreen playback and comparison")
+        check_playback(exe, work, checks)
 
         print("A command line the session cannot read")
         refused = subprocess.run([exe, "-mcp", "-profile:"], stdin=subprocess.DEVNULL, capture_output=True,
                                  timeout=60)
         checks.check(refused.returncode != 0 and b"profile" in refused.stderr,
                      "a profile with no folder ends the run at once, saying why on stderr")
-        unknown = subprocess.run([exe, "-tool:status", "-mcp-allow:everything"], stdin=subprocess.DEVNULL,
+        not_a_folder = os.path.join(work, "not-a-folder")
+        with open(not_a_folder, "wb") as f:
+            f.write(b"fixture")
+        refused = subprocess.run([exe, "-mcp", "-profile:" + not_a_folder], stdin=subprocess.DEVNULL,
                                  capture_output=True, timeout=60)
+        checks.check(refused.returncode != 0 and b"profile settings folder" in refused.stderr,
+                     "an unusable private profile is refused instead of using the normal settings")
+        # A fresh profile, the synthetic collection and a private working folder: the probe reads none of the user's
+        # own settings or folders.
+        probe_profile = os.path.join(work, "status-probe-profile")
+        probe_cwd = os.path.join(work, "status-probe-cwd")
+        os.makedirs(probe_profile)
+        os.makedirs(probe_cwd)
+        unknown = subprocess.run([exe, "-tool:status", "-mcp-allow:everything", "-profile:" + probe_profile, photos],
+                                 cwd=probe_cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
         try:
-            problems = json.loads(unknown.stdout.decode("utf-8", errors="replace")).get("problems", [])
+            status_doc = json.loads(unknown.stdout.decode("utf-8", errors="replace"))
         except json.JSONDecodeError:
-            problems = []
-        checks.check(unknown.returncode == 0 and any("everything" in p for p in problems),
-                     "a tier the session does not know is reported by status, not guessed at")
+            status_doc = None
+        problems = status_doc.get("problems", []) if isinstance(status_doc, dict) else []
+        expected = any(isinstance(p, str) and "everything" in p for p in problems)
+        passed = checks.check(unknown.returncode == 0 and expected,
+                              "a tier the session does not know is reported by status, not guessed at")
+        if not passed:
+            print(f"    status probe: returncode={unknown.returncode}, valid json={status_doc is not None}, "
+                  f"expected problem present={expected}")
+
+        print("A private profile with saved settings")
+        profile = os.path.join(work, "seeded-profile")
+        os.makedirs(profile)
+        ini = os.path.join(profile, "imagewalker30.ini")
+        seed = "[ImageWalker30]\nShowFolderTree=0\n".encode("utf-16" if sys.platform == "win32" else "utf-8")
+        with open(ini, "wb") as f:
+            f.write(seed)
+        session = Session([exe, "-mcp", "-profile:" + profile, photos], os.path.join(work, "seeded.stderr.txt"))
+        try:
+            session.start()
+            checks.check(session.idle().get("window", {}).get("folder_tree") is False,
+                         "the window reads folder tree visibility from the private profile")
+            changed, failed = session.call("command_run", {"command": "folder_tree"})
+            checks.check(not failed and structured(changed).get("window", {}).get("folder_tree") is True,
+                         "the session can toggle the folder tree without changing the saved setting")
+        finally:
+            checks.check(session.close() == 0, "the private-profile session closes cleanly")
+        with open(ini, "rb") as f:
+            checks.check(f.read() == seed, "the private profile's settings are unchanged after the session")
+
+        print("The detailed metadata panel")
+        session = Session([exe, "-mcp", "-mcp-allow:write", "-profile:" + os.path.join(work, "profile-metadata"),
+                           metadata], os.path.join(work, "metadata.stderr.txt"))
+        try:
+            session.start()
+            session.idle()
+            session.call("select", {"names": ["parsed.png"]})
+            if not session.idle().get("verbose_metadata"):
+                session.call("command_run", {"command": "verbose_metadata"})
+            session.idle()
+            nodes = structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
+            names = [n.get("name") for n in nodes]
+            prop = "xmp:CreatorTool: Panel fixture"
+            checks.check(any(n.get("role") == "tree_item" and n.get("name") == prop for n in nodes) and
+                         "Raw data" not in names, "the XMP block opens to its parsed properties instead of raw bytes")
+            panel = ("Metadata", "Copy to clipboard", prop, "Hide detailed metadata")
+            checks.check(all(name in names for name in panel) and sorted(panel, key=names.index) == list(panel),
+                         "the metadata title and Copy precede the properties, and the Hide link follows them")
+            ifd = next((n for n in nodes if n.get("role") == "tree_item" and "(IFD0)" in n["name"]), None)
+            checks.check(ifd is not None, "the photo exposes its EXIF directory")
+            if ifd:
+                session.call("act", {"view": "items", "id": ifd["id"], "key": ifd["key"], "action": "expand"})
+                nodes = structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
+                names = {n["name"] for n in nodes if n.get("role") == "tree_item"}
+                checks.check({"XMLPacket", "xmp:CreatorTool: EXIF fixture"} <= names,
+                             "the EXIF XMLPacket expands into its own properties")
+            session.call("select", {"names": ["malformed.png"]})
+            session.idle()
+            nodes = structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
+            raw = next((n for n in nodes if n.get("role") == "tree_item" and n.get("name") == "Raw data"), None)
+            checks.check(raw is not None, "malformed XMP still offers its raw bytes")
+            if raw:
+                session.call("act", {"view": "items", "id": raw["id"], "key": raw["key"], "action": "select"})
+                nodes = structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
+                detail = next((n for n in nodes if n.get("role") == "document"), None)
+                if detail:
+                    session.call("act", {"view": "items", "id": detail["id"], "key": 1, "action": "scroll"})
+                    nodes = structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
+                checks.check(detail is not None and any(n["id"] == detail["id"] and
+                             "3C 69 6E" in n.get("text", "").upper() for n in nodes),
+                             "the raw bytes are revealed in the selection pane's scroll area")
+            footer = next((n for n in nodes if n.get("name") == "Hide detailed metadata"), None)
+            if footer:
+                session.call("act", {"view": "items", "id": footer["id"], "action": "press"})
+                session.idle()
+                nodes = structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
+            checks.check(footer is not None and any(n.get("name") == "Show detailed metadata" for n in nodes) and
+                         not any(n.get("role") == "tree_item" for n in nodes),
+                         "the footer hides the entire metadata panel and leaves the Show link")
+        finally:
+            checks.check(session.close() == 0, "the metadata session closes cleanly")
 
         print("A session that may only read")
         session = Session([exe, "-mcp", "-profile:" + os.path.join(work, "profile-read"), photos],
@@ -227,6 +612,9 @@ def main():
             session.call("command_run", {"command": "verbose_metadata"})
             checks.check(session.idle().get("verbose_metadata") is True,
                          "verbose_metadata turns on verbose metadata panels")
+            nodes = structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
+            checks.check(any(n.get("role") == "tree_item" and "structure" in n.get("name", "").lower()
+                             for n in nodes), "the detailed tree contains the PNG structure")
             session.call("command_run", {"command": "verbose_metadata"})
             checks.check(session.idle().get("verbose_metadata") is False,
                          "verbose_metadata toggles back off")
@@ -240,6 +628,9 @@ def main():
             cmp_state = session.idle()
             checks.check(cmp_state.get("display") == "comparison",
                          "selecting a second item while one is pinned opens Compare 2 items")
+            nodes = structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
+            headers = {n.get("name") for n in nodes if n.get("role") == "column_header"}
+            checks.check({"A", "B"} <= headers, "the comparison exposes separate A and B property columns")
             session.call("command_run", {"command": "split_compare"})
             checks.check(session.idle().get("split_compare") is True,
                          "split_compare toggles overlay curtain comparison on")
@@ -248,6 +639,13 @@ def main():
             session.call("command_run", {"command": "pin"})
             checks.check(not session.idle().get("pinned"),
                          "pin toggles off to leave comparison")
+            for names in (["Holiday"], ["Holiday", "a.png"], ["Holiday", "a.png", "b.png"],
+                          ["a.png", "b.png", "c.png"]):
+                session.call("select", {"names": names})
+                session.idle()
+                nodes = structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
+                checks.check(any(n.get("name") == f"{len(names)} item{'s' if len(names) != 1 else ''} selected"
+                                 for n in nodes), f"the selection shows a summary for {names}")
 
             title = session.control_ids("title")
             mode_ids = session.control_ids("mode")
@@ -378,13 +776,185 @@ def main():
             checks.check(same_path(opened.get("folder"), holiday) and opened.get("shown") == ["beach.png"],
                          "choosing a subfolder opens it")
             session.call("command_run", {"command": "back"})
+            browse = session.idle()
+            tree_visible = browse.get("window", {}).get("folder_tree", False)
+            if tree_visible:
+                session.call("command_run", {"command": "folder_tree"})
+            session.call("select", {"names": ["a.png", "b.png"]})
             session.idle()
+            prompt, failed = session.call("ui_act", {"id": "canvas/button/Delete B"})
+            dialogs = structured(prompt).get("dialogs") or []
+            dialog_nodes = structured(session.call("snapshot")[0]).get("nodes", [])
+            checks.check(not failed and dialogs and
+                         any("Move b.png" in n.get("name", "") or "Move b.png" in n.get("text", "")
+                             for n in dialog_nodes),
+                         "Delete B asks about the second comparison file")
+            session.call("dialog_respond", {"cancel": True})
+            _, failed = session.call("ui_act", {"id": "canvas/button/Unselect B"})
+            unselected = session.idle()
+            checks.check(not failed and unselected.get("selection") == ["a.png"] and
+                         os.path.isfile(os.path.join(photos, "b.png")),
+                         f"Unselect B leaves only A; cancelling Delete B keeps the file ({unselected.get('selection')})")
+            session.call("select", {"names": ["a.png", "b.png"]})
+            session.idle()
+            _, failed = session.call("ui_act", {"id": "canvas/button/Pin B"})
+            pinned = session.idle()
+            checks.check(not failed and pinned.get("pinned", "").endswith("b.png") and
+                         pinned.get("shown_picture", "").endswith("b.png"), "Pin B makes the second file the anchor")
+            session.call("ui_act", {"id": "canvas/button/Unselect A"})
+            unpinned = session.idle()
+            checks.check(unpinned.get("selection") == ["a.png"] and not unpinned.get("pinned"),
+                         "unselecting the anchored file clears its pin")
+            snap, _ = session.call("snapshot", {"view": "items"})
+            gallery_item = next((n for n in structured(snap).get("nodes", [])
+                                 if n.get("role") == "list_item" and n.get("name") == "a.png"), None)
+            checks.check(gallery_item is not None, "the gallery exposes its visible items")
+            if gallery_item:
+                _, failed = session.call("act", {"view": "items", "id": gallery_item["id"], "action": "focus"})
+                checks.check(not failed, "the gallery takes keyboard focus")
+                session.call("command_run", {"command": "view_details"})
+                session.call("select", {"names": ["c.png"]})
+                session.call("ui_input", {"keys": ["ctrl+left"]})
+                moved = session.idle()
+                checks.check(moved.get("selection") == ["c.png"] and moved.get("focused") == "b.png",
+                             f"Ctrl+Left moves focus in details without selecting ({moved.get('focused')})")
+                session.call("ui_input", {"keys": ["ctrl+space", "ctrl+space", "shift+home"]})
+                ranged = session.idle()
+                checks.check(set(ranged.get("selection", [])) == {"Holiday", "a.png", "b.png"}
+                             and ranged.get("focused") == "Holiday",
+                             "Shift+Home spans groups from the Ctrl-deselected detail row")
+                session.call("ui_input", {"keys": ["ctrl+d"]})
+                inverted = session.idle()
+                checks.check(inverted.get("selection") == ["c.png"] and inverted.get("focused") == "Holiday",
+                             "Invert keeps focus and changes selection membership")
+                session.call("ui_input", {"keys": ["ctrl+u"]})
+                cleared = session.idle()
+                checks.check(cleared.get("selection") == [] and "focused" not in cleared,
+                             "Select nothing clears selection and item focus")
+                session.call("ui_input", {"keys": ["f11"]})
+                temporary = session.idle()
+                checks.check(temporary.get("fullscreen") and temporary.get("selection") == ["Holiday"],
+                             "F11 temporarily selects the next listed item, even when it is a folder")
+                session.call("ui_input", {"keys": ["ctrl+shift+space"]})
+                windowed = session.idle()
+                checks.check(not windowed.get("fullscreen") and windowed.get("selection") == [],
+                             "Ctrl+Shift+Space leaves fullscreen and removes its unchanged temporary selection")
+                session.call("select", {"names": ["a.png", "b.png"]})
+                session.call("ui_act", {"id": "canvas/button/Pin B"})
+                session.call("ui_input", {"keys": ["enter"]})
+                comparison = session.idle()
+                checks.check(comparison.get("fullscreen") and comparison.get("display") == "comparison"
+                             and set(comparison.get("selection", [])) == {"a.png", "b.png"}
+                             and comparison.get("pinned") == "b.png",
+                             "Enter keeps both selected photos and the pin in fullscreen comparison")
+                shot, failed = session.call("screenshot", {"max_size": 512})
+                pixels = next((base64.b64decode(c["data"]) for c in shot.get("content", [])
+                               if c.get("type") == "image"), b"")
+                colours = picture_colours(pixels, 0, 1) if pixels else set()
+                checks.check(not failed and colours == {"red", "green"},
+                             f"fullscreen draws both compared photos and not the unselected blue one ({colours})")
+                session.call("ui_input", {"keys": ["escape"]})
+                windowed = session.idle()
+                checks.check(not windowed.get("fullscreen") and windowed.get("pinned") == "b.png",
+                             "Escape restores Items without discarding the comparison pin")
+                session.call("command_run", {"command": "select_nothing"})
+                session.call("select", {"names": ["a.png", "b.png", "c.png"]})
+                session.call("ui_input", {"keys": ["f11"]})
+                group = session.idle()
+                checks.check(group.get("fullscreen") and group.get("display") == "summary"
+                             and set(group.get("selection", [])) == {"a.png", "b.png", "c.png"},
+                             "F11 keeps a larger selection as a fullscreen summary")
+                session.call("wait_until_idle", {"quiet_ms": 500})
+                shot, failed = session.call("screenshot", {"max_size": 512})
+                pixels = next((base64.b64decode(c["data"]) for c in shot.get("content", [])
+                               if c.get("type") == "image"), b"")
+                colours = picture_colours(pixels, 0, 1) if pixels else set()
+                checks.check(not failed and colours >= {"red", "green", "blue"},
+                             f"the fullscreen summary draws the selected photos as a collage ({colours})")
+                session.call("ui_input", {"keys": ["escape"]})
+                activation, failed = session.call("select", {"names": ["a.png", "b.png", "c.png"], "open": True})
+                opened = session.idle()
+                checks.check(not failed and opened.get("fullscreen")
+                             and set(opened.get("selection", [])) == {"a.png", "b.png", "c.png"},
+                             f"activating a selected photo keeps the group in fullscreen "
+                             f"({text_of(activation) if failed else opened.get('selection')})")
+                if opened.get("fullscreen"):
+                    session.call("ui_input", {"keys": ["escape"]})
+                session.call("select", {"names": ["c.png"]})
+                session.call("ui_input", {"keys": ["space"]})
+                still = session.idle()
+                checks.check(still.get("selection") == ["c.png"] and not still.get("slideshow"),
+                             "Space on a still does not change selection or start a slideshow")
+                session.call("ui_input", {"keys": ["shift+space"]})
+                checks.check(session.idle().get("slideshow"), "Shift+Space starts a slideshow")
+                session.call("ui_input", {"keys": ["space"]})
+                checks.check(not session.idle().get("slideshow"), "Space stops the slideshow")
+                session.call("act", {"view": "items", "id": gallery_item["id"], "action": "focus"})
+                session.call("ui_input", {"keys": ["ctrl+left", "enter"]})
+                fullscreen = session.idle()
+                checks.check(fullscreen.get("fullscreen") and fullscreen.get("selection") == ["c.png"],
+                             f"Enter opens the selection, not the row reached with Ctrl+Left ({fullscreen.get('selection')})")
+                session.call("select", {"names": ["c.png"]})
+                session.call("ui_input", {"keys": ["enter"]})
+                advanced = session.idle()
+                checks.check(advanced.get("fullscreen") and advanced.get("selection") == ["Holiday"],
+                             f"Enter in fullscreen advances and wraps at the end of the listing ({advanced.get('selection')})")
+                session.call("select", {"names": ["c.png"]})
+                session.call("ui_input", {"keys": ["ctrl+left"]})
+                fullscreen = session.idle()
+                checks.check(set(fullscreen.get("selection", [])) == {"b.png", "c.png"}
+                             and fullscreen.get("focused") == "b.png",
+                             "Ctrl+Left toggles the reached item in fullscreen instead of moving only focus")
+                session.call("ui_input", {"keys": ["escape"]})
+                checks.check(set(session.idle().get("selection", [])) == {"b.png", "c.png"},
+                             "leaving fullscreen carries its changed selection back into Items")
+                session.call("command_run", {"command": "view_thumbnails"})
+            session.call("select", {"names": ["b.png"]})
+            session.call("wait_until_idle", {"quiet_ms": 1000}, timeout=90)
+            shot, failed = session.call("screenshot", {"max_size": 800})
+            raw = next((base64.b64decode(c["data"]) for c in shot.get("content", []) if c.get("type") == "image"), b"")
+            checks.check(not failed and raw and "green" in picture_colours(raw, 0.06, 0.34),
+                         "the selected green photo is rendered in the preview pane")
+            checks.check(not failed and raw and picture_colours(raw, 0.45, 0.96) & {"red", "blue"},
+                         "the gallery renders unselected photo thumbnails")
+            if tree_visible:
+                session.call("command_run", {"command": "folder_tree"})
 
             options, _ = session.call("ui_act", {"id": "status/button/Options..."})
             dialogs = structured(options).get("dialogs", [])
             checks.check(len(dialogs) == 1 and dialogs[0].get("title") == "Options",
                          "the Options button, pressed, opens its dialog")
             session.call("dialog_respond", {"cancel": True})
+
+            original = structured(session.call("list_windows")[0])["windows"][0]
+            session.call("resize_window", {"width": 640, "height": 540})
+            session.idle()
+            compact_title = session.control_ids("title")
+            checks.check("title/crumb/Photos" in compact_title and "title/button/Settings and more" in compact_title and
+                         "title/button/Forward" not in compact_title,
+                         "the compact caption retains the breadcrumb and menu while folding auxiliary navigation")
+            session.call("command_run", {"command": "edit"})
+            session.idle()
+            task_title = session.control_ids("title")
+            task_status = session.control_ids("status")
+            checks.check("title/button/Close" in task_title and "title/button/Close ImageWalker" not in task_title
+                         and "title/button/Settings and more" not in task_title and
+                         not any(control.startswith("title/crumb/") for control in task_title),
+                         "an open task replaces the browsing caption and the application Close button")
+            checks.check("status/button/More task actions" in task_status and task_status[-1:] == ["status/button/Save"],
+                         f"compact Edit puts secondary actions in More and keeps Save last ({task_status})")
+            more, _ = session.call("ui_act", {"id": "status/button/More task actions"})
+            checks.check("Undo" in menu_rows(more) and "Save" not in menu_rows(more),
+                         f"More opens the overflow, not the visible Save action ({menu_rows(more)})")
+            session.call("menu_respond", {"cancel": True})
+            _, exit_failed = session.call("command_run", {"command": "exit"})
+            checks.check(exit_failed and "title/button/Close" in session.control_ids("title"),
+                         "the application Exit command is unavailable from a task")
+            session.call("ui_act", {"id": "title/button/Close"})
+            checks.check("title/button/Close ImageWalker" in session.control_ids("title"),
+                         "Close task returns to Items and restores application Close")
+            session.call("resize_window", {key: original[key] for key in ("width", "height")})
+            session.idle()
 
             session.call("select", {"names": ["c.png"]})
             session.call("ui_act", {"id": "mode/button/Convert"})
@@ -436,8 +1006,11 @@ def main():
             checks.check(bool(filtered_rows) and same_path(filtered_rows[0], holiday),
                          "typing 'hol' in Copy to folder narrows results with Holiday ranked first")
             copied_res, _ = session.call("dialog_respond", {"choose": filtered_rows[0] if filtered_rows else holiday})
-            # Dismiss the transfer results summary dialog if shown.
-            if structured(copied_res).get("dialogs"):
+            # The copy runs as a job, and its results dialog opens once the job has finished: wait for the job, then
+            # dismiss that dialog, so the next command is not answered with it.
+            if structured(copied_res).get("state") == "running":
+                copied_res, _ = session.call("job_wait", {"job": structured(copied_res)["job"], "wait_s": 120})
+            if structured(copied_res).get("dialogs") or session.idle().get("dialogs"):
                 session.call("dialog_respond", {"button": "Close"})
             session.idle()
             checks.check(os.path.exists(os.path.join(holiday, "b.png")),
@@ -454,12 +1027,12 @@ def main():
             session.idle()
 
             # Open with search dialog: lists apps & built-in tools, fuzzy-filters and invokes Convert
-            open_dlg, _ = session.call("command_run", {"command": "open_with"})
+            open_dlg, _ = session.call("ui_act", {"id": "canvas/button/Open with"})
             open_dialogs = structured(open_dlg).get("dialogs", [])
             open_rows = [r.get("text", "") for r in (open_dialogs[0].get("rows", []) if open_dialogs else [])]
             checks.check(len(open_dialogs) == 1 and open_dialogs[0].get("title") == "Open with app or tool" and
                          "Convert or Resize" in open_rows and "Photo Edit" in open_rows,
-                         "Open with opens Diffractor-style search dialog listing apps and built-in tools")
+                         "the photo's Open with button opens the search dialog listing apps and built-in tools")
             ow_filtered, _ = session.call("dialog_respond", {"fields": {"Search": "conv"}})
             ow_dialogs = structured(ow_filtered).get("dialogs", [])
             ow_rows = [r.get("text", "") for r in (ow_dialogs[0].get("rows", []) if ow_dialogs else [])]
@@ -551,6 +1124,13 @@ def main():
                 session.call("ui_input",
                              {"steps": f"point presentation 0.5 0.5\npoint presentation {at[0]} {at[1]}\nclick"})
                 checks.check(not session.idle().get("other_screen"), "Close, at its top right, turns it off")
+
+            session.call("command_run", {"command": "zoom_in"})
+            zoomed = (session.idle().get("zoom") or {}).get("zoomed_in")
+            _, denied = session.call("ui_input", {"keys": ["pageup"]})
+            stepped = session.idle().get("selection")
+            checks.check(zoomed and not denied and stepped == ["short.png"],
+                         f"Page Up in zoom steps to the previous media item ({stepped})")
         finally:
             checks.check(session.close() == 0, "the second session ends cleanly")
     finally:

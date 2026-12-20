@@ -18,12 +18,12 @@ LEGACY = {
     "res-extra/icon1.ico": "c2dae53bff95f142d0a4d3a6ad99cffa8809b3a0413c0946864db46ea1b7a430",
     "res-extra/idr_main.ico": "c4b04430a04116d17d91f6c1606c67c5ab17365482fbb8a89fd3a8f6f0097809",
     "src10/res/imagewalker.ico": "7c78323435016bbc6a17cf760f72d8aef262243d3953c37c5c8da0c160613c49",
-    "src20/res/default_file.ico": "8a90ba49f79b8c9a555b6097dba96aecee14811ef97c54b3f0141fca405d87cb",
-    "src20/res/folder.ico": "7679f904b1697db40248c57a66b9895912024f38efcc4db848b80d1b90cc953f",
-    "src22/Res/default_file.ico": "8a90ba49f79b8c9a555b6097dba96aecee14811ef97c54b3f0141fca405d87cb",
-    "src22/Res/folder.ico": "7679f904b1697db40248c57a66b9895912024f38efcc4db848b80d1b90cc953f",
-    "src23/Res/default_file.ico": "8a90ba49f79b8c9a555b6097dba96aecee14811ef97c54b3f0141fca405d87cb",
-    "src23/Res/folder.ico": "7679f904b1697db40248c57a66b9895912024f38efcc4db848b80d1b90cc953f",
+    "src2x/res/20/Res/default_file.ico": "8a90ba49f79b8c9a555b6097dba96aecee14811ef97c54b3f0141fca405d87cb",
+    "src2x/res/20/Res/folder.ico": "7679f904b1697db40248c57a66b9895912024f38efcc4db848b80d1b90cc953f",
+    "src2x/res/22/Res/default_file.ico": "8a90ba49f79b8c9a555b6097dba96aecee14811ef97c54b3f0141fca405d87cb",
+    "src2x/res/22/Res/folder.ico": "7679f904b1697db40248c57a66b9895912024f38efcc4db848b80d1b90cc953f",
+    "src2x/res/23/Res/default_file.ico": "8a90ba49f79b8c9a555b6097dba96aecee14811ef97c54b3f0141fca405d87cb",
+    "src2x/res/23/Res/folder.ico": "7679f904b1697db40248c57a66b9895912024f38efcc4db848b80d1b90cc953f",
 }
 
 

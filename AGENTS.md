@@ -1,82 +1,89 @@
-# ImageWalker agent notes
+# ImageWalker
 
-[README.md](README.md) introduces the five applications - ImageWalker 1.0 to
-2.3, which are preserved releases, and ImageWalker 3.0 - gives the build
-commands and indexes every document.
+C17 image browsers. The preserved Windows releases (1.0 in `src10`, 2.0/2.2/2.3 in `src2x`, `iw_`) use the Windows SDK
+and libfiles. 3.0 (`src30`, `iw3_`) is a reduced Diffractor on libdesktop for Windows, Linux and macOS, without an index
+or complex search. [dd's docs](../dd/README.md) own the shared rules.
 
-## Read before changing
+## Commands
 
-| Document | Read before |
-|---|---|
-| [docs/app-rules.md](docs/app-rules.md) | Any change to settings, logging, workers, resources or the 3.0 file tasks |
-| [docs/porting.md](docs/porting.md) | Any change to the 1.0 SDK or 2.x WTL releases |
-| [docs/architecture-2x.md](docs/architecture-2x.md) | Any change to ImageWalker 2.0, 2.2 or 2.3 |
-| [docs/reliability.md](docs/reliability.md) | Any change to file writes, pixels, metadata or threading |
-| [docs/imaging.md](docs/imaging.md) | Any change to shared image loading, codecs or manipulation |
-| [docs/workflows-3.0.md](docs/workflows-3.0.md) | Any change to the ImageWalker 3.0 task views |
-| [docs/build.md](docs/build.md) | Any change to CMake, presets, tests, help or dependencies |
-| [docs/deployment.md](docs/deployment.md) | Any change to packaging, setup, signing, releases or the site's downloads |
-| [docs/warnings.md](docs/warnings.md) | Fixing or suppressing a compiler warning or a clang-tidy finding |
-| [docs/known-issues.md](docs/known-issues.md) | Fixing or finding anything a user of a release would notice |
+From the repository root, use PowerShell on Windows. Linux and macOS build only 3.0 with `./dd build`, into
+`build/<preset>/exe`. [Build and validation](docs/build.md#commands) owns the other presets and switches.
+
+| Task | Windows command |
+| --- | --- |
+| Build 3.0 Debug and Release | `.\dd.ps1 build --target imagewalker30 imagewalker30_tests` |
+| One configuration | `.\dd.ps1 debug --target imagewalker30 imagewalker30_tests` (or `release`) |
+| One 3.0 case, before platform startup | Stage and run `.\imagewalker30-testsd.exe -test-isolated:items_f2_rename` as below |
+| Static 3.0 checks | `ctest --preset x64-debug -R '^(imagewalker30-dd-h\|alloc-sites-30)$'` |
+| Suite or CTest selection, only in an isolated environment | `.\dd.ps1 test-app iw30`; `.\dd.ps1 test-debug -R imagewalker30-mcp` |
+| Sanitizers, only in an isolated environment | `.\dd.ps1 asan` (3.0 only) |
+| Format 3.0 | `.\dd.ps1 fmt` (`clang-format` on `PATH`) |
+| Run a Release target | `.\dd.ps1 run` (3.0), or `.\dd.ps1 run iw23` (2.3) |
+| Help, packaging and IDE | `.\dd.ps1 check-help`; `.\dd.ps1 package`; `.\dd.ps1 publish`; `.\dd.ps1 vs` |
+
+- **Strict 3.0:** copy `build\x64-debug\exe\imagewalker30-testsd.exe` into private scratch, set cwd, `TEMP` and `TMP`
+  there, and run `.\imagewalker30-testsd.exe -test-isolated:items_f2_rename | Out-Host`. Pass only one argument, an exact
+  allowlisted name from [`iw3_test_run_isolated`](tests/iw30/test_runner.c), not a wildcard. On Linux set `TMPDIR`.
+- **Other tests are not isolated by their names.** `test-debug`, `test-app`, `asan`, `headless` and `-test-no-clipboard`
+  can start platform code; do not run them unattended against live settings, clipboard, or files. Legacy tests write
+  INIs and 2.x can use the live Recycle Bin. Run them only when that state is isolated too.
+- **In suitable isolation only:** choose `iw10`, `iw20`, `iw22` or `iw23` for `test-app`, or, for example,
+  `.\exe\imagewalker23.exe /test | Out-Host`. A normal Release 3.0 case is
+  `.\exe\imagewalker30-tests.exe -test:<pattern> | Out-Host`. PowerShell needs the pipeline to wait for Windows executables.
+  `.\dd.ps1 test-debug`, `.\dd.ps1 test-release` and `.\dd.ps1 test` (both) include legacy suites.
+
+## Layout
+
+- `src2x/release` holds one data file per release, `src2x/res` its resources; `tests/golden/iw2x` holds the golden fixtures.
+- Windows x64 Release and Visual Studio write to `exe\`; x86 Release writes to `exe\x86`. `exe\imagewalker30-tools.json`
+  is source, not generated output. See the [layout](docs/design.md#the-parts) for other directories and file owners.
 
 ## Rules
 
-- Describe each release by its name, year and feature additions, never as a
-  presentation of another version or as a snapshot of the code. Write
-  development guidance as instructions, not as a record of changes.
-- `dd.ps1` (Windows) and `./dd` (Linux/macOS) are thin local wrappers over
-  `CMakePresets.json` ([build.md](docs/build.md#the-dd-driver)); dependencies are
-  pinned in `cmake/dd-dependencies.json` and fetched by `cmake/dependencies.cmake`.
-- Format ImageWalker 3.0 and the modern shared code with `.clang-format`; never
-  reformat what `.clang-format-ignore` lists, the preserved releases among it
-  ([porting.md](docs/porting.md#formatting)).
-- Give each ImageWalker 3.0 UI object one owner - a member, a `std::unique_ptr`
-  or a local, never a `std::shared_ptr` or `enable_shared_from_this` - as
-  libdesktop's element tree has them (libdesktop's `docs/ui.md`). The window
-  owns its panes - the mode bar, the folder tree, the canvas and the task open -
-  as `ui::pane_of` elements of its tree, each owning the host that draws in it
-  and holds the pane by reference; the window reaches a host through its pane's
-  `host()`. Refer up to an owner by reference, keep an id (`ui::frame_id`,
-  `ui::element_id`) for what may go first, and bring back work that is queued,
-  handed to a worker or kept by a command through the owner's
-  `platform::ui_scope`. Serve background queues on libdesktop's pooled strands
-  (`platform::start_strand`) so disk I/O stays serialised without dedicated
-  per-queue OS threads.
-- Use `.\dd.ps1 run` for an interactive session.
-- `.\dd.ps1 clean` removes `build\x64-debug` and `build\x64-release` (`./dd clean`
-  removes the Linux/macOS build directories). Never delete `build/` wholesale.
+- **Preserved releases:** change 1.0 or 2.x only to fix a defect, follow a shared API, or move to C. Preserve features,
+  look, resources, menus, shortcuts, dialogs, formats, settings, logs and the x86 build.
+- **2.x is one codebase:** branch on `iw_release`, never on the release number. Release-only choices go in
+  `iw_release_ops` and the release data. See [design](docs/design.md#2x-one-code-three-releases).
+- **3.0 is reduced or minimal, never superseded or obsolete.** The [shared app rules](../dd/docs/apps.md#diffractor-and-imagewalker)
+  govern parity: leave out Diffractor-only features, and put shared widgets in libdesktop's `ui`.
+- **Async and allocation:** use `iw3_async.h` queues and [dd's thread rules](../dd/docs/threads.md#currency);
+  only each edition's base calls the C allocator, enforced by `cmake/alloc-sites.cmake`.
+- **File tasks and saving:** follow [review, Undo and transfer rules](docs/design.md#changing-files-in-30) and
+  [whole-file publishing and original preservation](docs/design.md#saving-without-loss).
+- **Version and help:** keep `IW30_VERSION` in `src30/CMakeLists.txt` and the version in `src30/app_version.c` in sync.
+  Change `include/iw/helpids.h` and `Help/ImageWalker.hhp` together, then run `.\dd.ps1 check-help`.
+- **OS code stays fenced** in `platform_win_*.c` and `platform_linux_*.c`; see [dd's C rules](../dd/docs/c.md#the-operating-system-and-fenced-files).
 
-## Diffractor parity (ImageWalker 3.0 only)
+## Boundaries
 
-ImageWalker 3.0 (`src30/`) is a minimal Diffractor (no indexing or complex
-search) with Light and Dark themes: the app to use when you don't want what
-Diffractor's index gives. Call it minimal in docs and copy, never superseded or
-obsolete. Never modify ImageWalker 1.x/2.x (`src10`,
-`src20`, `src22`, `src23`) or change shared `include/iw/imaging/` behavior for
-them. Keep general-purpose UI widgets in `libdesktop::ui` (`slider_row`,
-`property_tree_element`, `numeric_table_element`, `audio_spectrum`, theme-aware
-`panel_element`, `selectable_text`) so both apps share one implementation; when updating any
-parity surface below in `src30/` or in `..\diffractor\src\`, keep both repos in
-sync (respecting ImageWalker 3.0's deliberate light/dark theme support and
-absence of indexing/search) and verify with MCP harnesses.
+- **Always:** run the narrowest safe test first. When changing a shared 3.0 surface, update its Diffractor counterpart
+  in the same step and favor [Diffractor's experience](../diffractor/docs/product.md). Use the app
+  [source map](docs/design.md#the-parts) and [Diffractor's design](../diffractor/docs/design.md); most owners have
+  the same file name, but 3.0's `view_items_media.c` maps to Diffractor's `view_items.c`, and `media_edit.c` also
+  maps to `av_format_convert.c`. Check Diffractor's split codec and agent tool owners where applicable.
+  File pickers are shared; each app owns its `app_dialogs.c` file-operation dialogs.
+- **Ask first:** changing a legacy release's look or behavior, a file format, settings, or a pin in
+  `cmake/dd-dependencies.json`; see [workspace rules](../dd/docs/workspace.md) for shared-library boundaries.
+- **Never:** edit vendored `include/dd.h`, `tests/dd_test.h`, `cmake/dd-c.cmake` or `cmake/dd-h.cmake`.
+  Use [dd's master and sync](../dd/docs/dd-h.md#changing-it).
+- **Never:** delete `build\` wholesale; use `.\dd.ps1 clean` for its intended presets. Do not format paths listed
+  in `.clang-format-ignore`, including legacy resources and help IDs; `.\dd.ps1 fmt` formats only `src30`.
 
-| Feature / surface | ImageWalker 3.0 (`src30/`) | Diffractor (`..\diffractor\src\`) | Shared `libdesktop::ui` / libraries |
-|---|---|---|---|
-| Selection stack, Compare 2 items (Pin, A/B, split curtain, equality, video sync), description, verbose toggle | [SelectionStack.h](src30/SelectionStack.h), [SelectionStack.cpp](src30/SelectionStack.cpp), [ImageCanvasProperties.cpp](src30/ImageCanvasProperties.cpp), [ImageCanvasLayout.cpp](src30/ImageCanvasLayout.cpp), [ImageCanvasInput.cpp](src30/ImageCanvasInput.cpp) | `view_items.cpp`, `view_items.h`, `view_media.h` | `panel_element`, `table_element`, `property_tree_element`, `selectable_text`, `link_element` |
-| Verbose metadata blocks (EXIF/IPTC/XMP/ICC/Structure/Raw/Media) & FFmpeg streams | [VerboseMetadata.h](src30/VerboseMetadata.h), [VerboseMetadata.cpp](src30/VerboseMetadata.cpp), [Files.h](src30/Files.h), [Files.cpp](src30/Files.cpp) | `files.cpp`, `metadata.cpp`, `view_items.cpp` | `libfiles` (`scan`, `read_exif`, `read_xmp`, `read_iptc`, `read_icc`, `scan_raw`), `property_tree_element` |
-| SID, Tracker (MOD/XM/S3M/IT + bank table), MP3 spectrum & C64 monitors | [RetroView.h](src30/RetroView.h), [RetroView.cpp](src30/RetroView.cpp), [Tracker.h](src30/Tracker.h), [Tracker.cpp](src30/Tracker.cpp), [AudioScope.h](src30/AudioScope.h), [AudioScope.cpp](src30/AudioScope.cpp), [ImageCanvasMedia.cpp](src30/ImageCanvasMedia.cpp) | `ui_sid.cpp`, `ui_tracker.cpp`, `ui_c64.cpp`, `av_visualizer.h`, `av_tracker.cpp` | `audio_spectrum`, `lib64::host`, `libopenmpt`, `table_element` |
-| Photo Edit & Media Edit (JPEG, PNG, WebP, JPEG XL, AVIF; HDR notices; packet-copy trim/turn/repair) | [TaskEdit.h](src30/TaskEdit.h), [TaskEdit.cpp](src30/TaskEdit.cpp), [TaskMedia.h](src30/TaskMedia.h), [TaskMedia.cpp](src30/TaskMedia.cpp), [MediaEdit.h](src30/MediaEdit.h), [MediaEdit.cpp](src30/MediaEdit.cpp) | `view_edit.cpp`, `media_edit.cpp` | `slider_row`, `libfiles` encode/decode, FFmpeg |
-| Convert (exact 5 formats: JPEG, PNG, WebP, JPEG XL, AVIF; per-format options & HDR notices; review table) | [TaskConvert.h](src30/TaskConvert.h), [TaskConvert.cpp](src30/TaskConvert.cpp), [TaskView.h](src30/TaskView.h), [TaskView.cpp](src30/TaskView.cpp) | `view_batch.cpp`, `view_list.h` | `slider_row`, `table_header`, `libfiles` encode/decode |
-| Copy to / Move to folder, Open with, Rename, Delete dialogs & status bar controls | [MainWindowFiles.cpp](src30/MainWindowFiles.cpp), [MainWindow.cpp](src30/MainWindow.cpp), [CollectionState.h](src30/CollectionState.h) | `app_commands.cpp`, `view_items.cpp` | `ui::show_search_dialog`, `ui::show_modal_dialog`, `ui::status_bar` |
-| Combined splitter + scrollbar dividers (folder tree, media/items, task panel) & favorite star next to address bar | [MainWindow.cpp](src30/MainWindow.cpp), [FolderTree.cpp](src30/FolderTree.cpp), [ImageCanvasLayout.cpp](src30/ImageCanvasLayout.cpp), [ImageCanvasInput.cpp](src30/ImageCanvasInput.cpp), [TaskView.cpp](src30/TaskView.cpp) | `view_items.cpp`, `app.cpp`, `app_toolbar.cpp` | `ui::split_scroll_control`, `ui::splitter_controller`, `ui::scroller`, `ui::scroll_controller`, `ui::draw_splitter_handle` |
+## Before finishing
 
-## Validation
+1. Build the scoped Debug and Release targets above, warning-free. Run exact isolated cases and the two static CTests.
+2. Run `.\dd.ps1 fmt`. For help changes, run `.\dd.ps1 check-help`.
+3. Repeat 3.0's isolated checks on Linux. Run 3.0's `-mcp` window checks only in an isolated environment.
+4. Report the commands, failures, and platforms not checked.
 
-Validate a source edit with the narrowest relevant test, such as
-`.\dd.ps1 test-app iw23`, then run `.\dd.ps1 test -L headless`. Validate
-help edits with `.\dd.ps1 check-help`. Validate a change to ImageWalker
-3.0 or the shared imaging code on Linux and macOS too, with `./dd test`
-([build.md](docs/build.md#linux)).
-[build.md](docs/build.md#tests) describes the suites and the environment some of
-them need. To check what ImageWalker 3.0's window shows, drive it through its own
-MCP server, `-mcp`, which draws it out of sight ([docs/mcp.md](docs/mcp.md)).
+## Documents
+
+| Read | When |
+| --- | --- |
+| [Design](docs/design.md) and [dd's apps](../dd/docs/apps.md) | Changing views, commands, threads or file handling |
+| [Workflows](docs/workflows-3.0.md) | Changing a 3.0 task such as Convert or Rename |
+| [Features](docs/features.md), [versions](docs/versions.md), [known issues](docs/known-issues.md) | Changing visible behavior |
+| [Build](docs/build.md) and [dd's testing rules](../dd/docs/testing.md) | Changing a build, dependency, test or help |
+| [Deployment](docs/deployment.md) and [MCP](docs/mcp.md) | Packaging/signing/publishing, or running or changing agent mode |
+| [2.x golden fixtures](tests/golden/iw2x/README.md) | Changing what the golden tests compare |
+| [dd's memory rules](../dd/docs/memory.md), [threads](../dd/docs/threads.md) | Allocating memory or posting work |

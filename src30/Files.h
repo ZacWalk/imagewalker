@@ -1,309 +1,410 @@
-// ImageWalker by Zac Walker
-// Declares non-UI file enumeration, metadata, and image decoding services.
+// This file is part of ImageWalker 3.0, a minimal photo and video browser
+// Copyright 2026  Zac Walker
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-#pragma once
-#include <iw/imaging/Codec.h>
+// Purpose: Non-UI file enumeration, metadata extraction, image decoding/saving, sidecars, and atomic
+// file publication over libfiles and libdesktop.
 
-#include <array>
-#include <cstdint>
-#include <filesystem>
-#include <functional>
-#include <optional>
-#include <stop_token>
-#include <string>
-#include <string_view>
-#include <system_error>
-#include <vector>
+#ifndef IW3_FILES_H
+#define IW3_FILES_H
 
-namespace iw::files
+#include "iw3_base.h"
+#include "model_dates.h"
+#include "model_location.h"
+#include "model_property.h"
+
+#include "libdesktop/draw/surface.h"
+#include "libdesktop/sys/file.h"
+
+#include "libfiles/base.h"
+#include "libfiles/decode.h"
+#include "libfiles/encode.h"
+#include "libfiles/exif.h"
+#include "libfiles/hdr.h"
+#include "libfiles/identify.h"
+#include "libfiles/media.h"
+#include "libfiles/pixels.h"
+#include "libfiles/properties.h"
+#include "libfiles/scan.h"
+#include "libfiles/types.h"
+#include "libfiles/xmp.h"
+
+#ifdef __cplusplus
+extern "C"
 {
-	enum class ItemKind
-	{
-		folder,
-		image,
-		document,
-		video,
-		audio,
-		other
-	};
+#endif
 
-	enum class SortField
-	{
-		name,
-		modified,
-		type,
-		size,
-		dimensions,
-		duration
-	};
+/* ---- Classification, sorting, and save formats --------------------------------------------------------------- */
 
-	// ImageWalker 3.0's own output formats: matches Diffractor's JPEG, PNG, WebP, JPEG XL, and AVIF
-	// set (keeping historical numeric values for saved PasteImageFormat settings and internal BMP/TIFF).
-	enum class ImageSaveFormat
-	{
-		png = 0,
-		jpeg = 1,
-		bmp = 2,
-		tiff = 3,
-		webp = 4,
-		jxl = 5,
-		avif = 6
-	};
+typedef enum iw3_item_kind
+{
+	IW3_ITEM_FOLDER = 0,
+	IW3_ITEM_IMAGE,
+	IW3_ITEM_DOCUMENT,
+	IW3_ITEM_VIDEO,
+	IW3_ITEM_AUDIO,
+	IW3_ITEM_OTHER
+} iw3_item_kind;
 
-	struct Metadata
-	{
-		std::uintmax_t size{};
-		std::filesystem::file_time_type modified{};
-		std::wstring camera;
-		std::wstring cameraMake;
-		std::wstring cameraModel;
-		// The capture date as EXIF writes it, "2024:05:01 14:30:00", which rename tokens read.
-		std::wstring dateTaken;
-		std::wstring exposure;
-		std::wstring aperture;
-		std::wstring iso;
-		std::wstring focalLength;
-		std::wstring focalLength35mm;
-		// The colour profile's name, which read_metadata leaves to read_colour_profile: only a view shows it.
-		std::wstring colourProfile;
-		std::wstring colourMapping;
-		std::wstring pixelFormat;
-		int bitDepth{};
-		bool hdr{};
-		std::wstring hdrTransfer;
-		bool gainMap{};
-		bool animated{};
-		std::uint16_t orientation{1};
-		bool hasSize{};
-		bool hasModified{};
-		std::int64_t duration{}; // Media Foundation 100-nanosecond units.
-		int videoWidth{};
-		int videoHeight{};
-		double frameRate{};
-		std::wstring codec;
-		std::wstring videoCodec;
-		std::int64_t bitrate{};
-		std::wstring audioCodec;
-		int audioSampleRate{};
-		int audioChannels{};
-		std::wstring audioSampleType;
-		std::wstring mediaError;
-		bool hasDuration{};
-		bool hasVideo{};
-		bool hasAudio{};
-		// What the file says of what it holds, as libfiles reads it for photos and recordings alike.
-		std::wstring title;
-		// 1 to 5 stars, 0 for none and -1 for rejected; absent where the file keeps none.
-		std::optional<int> rating;
-		std::wstring label;
-		std::wstring lens;
-		// Where it was taken: the position, and the place's names, city first.
-		std::optional<double> latitude;
-		std::optional<double> longitude;
-		std::wstring place;
-		std::wstring city;
-		std::wstring state;
-		std::wstring country;
-		std::vector<std::wstring> keywords;
-		std::vector<std::wstring> people;
-		std::wstring description;
-		std::wstring comment;
-		std::wstring synopsis;
-		std::wstring artist;
-		std::wstring albumArtist;
-		std::wstring album;
-		std::wstring genre;
-		std::wstring composer;
-		std::wstring performer;
-		std::wstring publisher;
-		std::wstring encoder;
-		std::wstring show;
-		int season{};
-		int episode{};
-		int track{};
-		int disc{};
-		int year{};
-		std::wstring copyrightNotice;
-		std::wstring copyrightCreator;
-		std::wstring copyrightCredit;
-		std::wstring copyrightSource;
-		std::wstring copyrightUrl;
-		// What Windows' Explorer shows first of a photo's title, comment and subject: its own XP tags, else the EXIF
-		// ones it reads next.
-		std::wstring windowsTitle;
-		std::wstring windowsComment;
-		std::wstring windowsSubject;
-		std::wstring retroSystem;
-		std::wstring retroGame;
-		std::vector<std::wstring> retroContents;
-		// A photo's own pixels, upright; zero where they were not read.
-		int width{};
-		int height{};
-		// When it was taken, as the camera's clock read it: seconds from 1970, for ordering and ranges; zero unknown.
-		std::int64_t taken{};
-	};
+typedef enum iw3_sort_field
+{
+	IW3_SORT_NAME = 0,
+	IW3_SORT_MODIFIED,
+	IW3_SORT_TYPE,
+	IW3_SORT_SIZE,
+	IW3_SORT_DIMENSIONS,
+	IW3_SORT_DURATION
+} iw3_sort_field;
 
-	struct FolderItem
-	{
-		std::filesystem::path path;
-		ItemKind kind{ItemKind::other};
-		std::uintmax_t size{};
-		std::filesystem::file_time_type modified{};
-		int width{};
-		int height{};
-		bool hasSize{};
-		bool hasModified{};
-		std::int64_t duration{};
-		bool hasDuration{};
-	};
+/* ImageWalker 3.0's output formats (preserving historical numeric values for saved PasteImageFormat). */
+typedef enum iw3_image_save_format
+{
+	IW3_SAVE_PNG = 0,
+	IW3_SAVE_JPEG = 1,
+	IW3_SAVE_BMP = 2,
+	IW3_SAVE_TIFF = 3,
+	IW3_SAVE_WEBP = 4,
+	IW3_SAVE_JXL = 5,
+	IW3_SAVE_AVIF = 6
+} iw3_image_save_format;
 
-	using imaging::DecodedImage;
-	using imaging::CarryMetadata;
-	using imaging::SaveOptions;
-	struct FileSnapshot
-	{
-		bool exists{};
-		bool directory{};
-		bool readOnly{};
-		bool reparse{};
-		std::uint64_t volume{};
-		std::uint64_t identity{};
-		std::uint64_t size{};
-		std::uint64_t modified{};
-		// When the file was made, which a commit published over it holds it to as well. == leaves it out: a copy Undo
-		// restores is made anew, with the content, size and times the file had.
-		std::uint64_t created{};
-		bool operator==(const FileSnapshot& other) const
-		{
-			return exists == other.exists && directory == other.directory && readOnly == other.readOnly &&
-			       reparse == other.reparse && volume == other.volume && identity == other.identity &&
-			       size == other.size && modified == other.modified;
-		}
-	};
+typedef struct iw3_image_save_format_view
+{
+	const iw3_image_save_format* p;
+	size_t len;
+} iw3_image_save_format_view;
 
-	std::optional<FileSnapshot> snapshot_file(const std::filesystem::path& path);
-	bool matches_snapshot(const std::filesystem::path& path, const FileSnapshot& snapshot);
-	std::optional<std::array<unsigned char, 32>> file_digest(const std::filesystem::path& path,
-	                                                         const std::stop_token& stop = {});
+typedef enum iw3_image_format
+{
+	IW3_IMAGE_FORMAT_UNKNOWN = 0,
+	IW3_IMAGE_FORMAT_JPEG,
+	IW3_IMAGE_FORMAT_PNG,
+	IW3_IMAGE_FORMAT_WEBP,
+	IW3_IMAGE_FORMAT_JXL,
+	IW3_IMAGE_FORMAT_AVIF
+} iw3_image_format;
 
-	using imaging::native_path;
-	bool is_supported_image(const std::filesystem::path& path);
-	bool is_editable_image(const std::filesystem::path& path);
-	ItemKind classify(const std::filesystem::path& path, bool directory = false);
+enum
+{
+	IW3_SHARED_ENCODED_IMAGE = IW3_SHARED_FIRST_MODULE + 1,
+	IW3_MAX_IMAGE_DIMENSION = 65535
+};
 
-	// Enumeration policy for hidden and system entries. Defaults to false, matching Explorer.
-	void set_show_hidden(bool showHidden);
-	bool show_hidden();
+/* ---- Encoded image ------------------------------------------------------------------------------------------- */
 
-	std::vector<FolderItem> scan_folder_items(const std::filesystem::path& folder, const std::stop_token& stop,
-	                                          const std::function<void(size_t, size_t)>& progress = {},
-	                                          std::error_code* error = nullptr);
-	void sort_items(std::vector<FolderItem>& items, SortField field, bool ascending = true);
-	// The groups Browse lists a folder's items in, as Diffractor groups a folder by type: folders, photos, videos,
-	// sounds, documents, then everything else. sort_items orders items by their group before anything else.
-	int group_rank(ItemKind kind);
-	// A group's heading, as Diffractor names it, in UTF-8.
-	std::string_view group_name(ItemKind kind);
-	std::vector<std::filesystem::path> scan_folder(const std::filesystem::path& folder, const std::stop_token& stop,
-	                                               const std::function<void(size_t, size_t)>& progress = {});
-	Metadata read_metadata(const std::filesystem::path& path);
+typedef struct iw3_encoded_image
+{
+	iw3_shared shared; /* kind IW3_SHARED_ENCODED_IMAGE */
+	size_t len;
+	ld_size dimensions;
+	iw3_image_format format;
+	dd_orientation orientation;
+	/* len bytes follow */
+} iw3_encoded_image;
 
-	// One of Windows' texts that is not the photo's own, as the description section lists it beside the photo's.
-	struct WindowsDifference
-	{
-		std::string_view name;
-		std::string_view id;
-		std::wstring text;
-	};
+iw3_encoded_image* iw3_encoded_image_make(dd_view_u8 data, ld_size dimensions, iw3_image_format format,
+                                          dd_orientation orientation);
+const iw3_encoded_image* iw3_encoded_image_retain(const iw3_encoded_image* image);
+void iw3_encoded_image_release(const iw3_encoded_image* image);
+dd_view_u8 iw3_encoded_image_data(const iw3_encoded_image* image);
 
-	// Diffractor's prop::windows_differences: Windows' title, subject and comment where each is another text than the
-	// photo's own title, description and comment - not merely Windows' line breaks or the space around it.
-	std::vector<WindowsDifference> windows_differences(const Metadata& metadata);
-	std::wstring read_colour_profile(const std::filesystem::path& path);
-	// The upright dimensions: a photo stored on its side reports its height as its width.
-	bool read_dimensions(const std::filesystem::path& path, int& width, int& height);
-	// The EXIF orientation (1 to 8) the decoder leaves to the reader to apply; 1 when there is
-	// none. HEIF reports 1 because its decoder applies the container's rotation itself.
-	using imaging::read_orientation;
-	// Turns pixels stored with an EXIF orientation into their upright presentation, swapping the
-	// dimensions for orientations 5 to 8. Other values change nothing. False, leaving the image
-	// unchanged, when the turned copy cannot be allocated or the image is malformed.
-	using imaging::orient_upright;
-	// The pixels as the file holds them, for an editor or a converter that carries the photo's profile into what it
-	// writes.
-	DecodedImage load_image(const std::filesystem::path& path);
-	DecodedImage load_image_for_area(const std::filesystem::path& path, int maximumWidth, int maximumHeight);
-	// The photo as it is shown, within maximumWidth by maximumHeight, or whole where both are 0: its colours mapped to
-	// sRGB where its profile describes others. Thumbnails are shown the same way.
-	DecodedImage load_shown_image(const std::filesystem::path& path, int maximumWidth, int maximumHeight);
-	DecodedImage load_thumbnail(const std::filesystem::path& path, int maximumWidth, int maximumHeight);
-	using imaging::downsample_bgra_2x;
-	std::vector<ImageSaveFormat> writable_image_formats();
-	const wchar_t* image_save_format_name(ImageSaveFormat format);
-	const wchar_t* image_save_extension(ImageSaveFormat format);
-	bool is_raw_extension(std::wstring_view extension);
-
-	std::wstring in_place_edit_block_reason(const std::filesystem::path& path, ImageSaveFormat outputFormat);
-	// Rotates a photo 90 degrees clockwise or anti-clockwise (losslessly for JPEG when MCU-aligned).
-	bool rotate_image_file(const std::filesystem::path& path, bool clockwise, bool keepBackup = true,
-	                       std::wstring* errorOut = nullptr);
-	// Fast CRC32C of a file's bytes for comparison equality checks; 0 on read failure.
-	std::uint32_t file_crc32c(const std::filesystem::path& path, const std::stop_token& stop = {});
-
-	// Returns an empty path when the bounded search finds no unused name.
-	std::filesystem::path next_image_path(const std::filesystem::path& folder, ImageSaveFormat format);
-	bool save_image(const DecodedImage& image, const std::filesystem::path& path, ImageSaveFormat format,
-	                const SaveOptions& options = {}, bool overwrite = false,
-	                const std::function<bool()>& beforeCommit = {}, const std::optional<FileSnapshot>& expected = {},
-	                std::filesystem::path* originalLocation = nullptr);
-
-	struct StagedStream
-	{
-		std::function<std::int64_t()> size;
-		std::function<bool(std::int64_t, std::span<std::uint8_t>)> read;
-		std::function<bool(std::int64_t, std::span<const std::uint8_t>)> write;
-	};
-
-	std::error_code write_staged_file(const std::filesystem::path& path, const FileSnapshot& expected,
-	                                 const std::function<bool(const StagedStream&)>& writer,
-	                                 const std::function<bool()>& beforeCommit,
-	                                 std::filesystem::path* originalLocation = nullptr);
-
-	// Companion files that must move, copy, and rename with their primary. Only existing ones.
-	std::vector<std::filesystem::path> sidecar_paths(const std::filesystem::path& primary);
-
-	// The Auto-rename generator: the proposed path when it is free, otherwise "stem (2).ext" and
-	// upwards. Bounded, and returns an empty path rather than an occupied one.
-	std::filesystem::path unique_destination(const std::filesystem::path& proposed,
-	                                         const std::function<bool(const std::filesystem::path&)>& alsoTaken = {});
-
-	// Never overwrite unless asked to. Both create the destination folder when it is missing.
-	std::error_code copy_file_to(const std::filesystem::path& source, const std::filesystem::path& destination,
-	                             bool overwrite, const std::function<bool()>& beforeCommit = {});
-	std::error_code move_file_to(const std::filesystem::path& source, const std::filesystem::path& destination,
-	                             bool overwrite, const std::function<bool()>& beforeCommit = {});
-
-	// Expands a rename template into a bare name, without an extension. A run of '#' is the
-	// zero-padded sequence number; "{token}" is a metadata substitution and an unknown token is empty.
-	std::wstring expand_tokens(std::wstring_view templateText, const Metadata& metadata,
-	                           const std::filesystem::path& path, int sequence);
-
-	// What the file system says of a name itself, not of what a link points at: whether it is hidden, a folder,
-	// or a link or other reparse point. known is false where nothing could be read.
-	struct Attributes
-	{
-		bool known{};
-		bool hidden{};
-		bool directory{};
-		bool reparse{};
-	};
-
-	Attributes read_attributes(const std::filesystem::path& path);
-
-	// A name no concurrently running instance will pick: 32 random hexadecimal digits.
-	std::wstring unique_suffix();
-
-	// A 32-bit BMP the executable embeds, by its file name, as straight-alpha BGRA rows from the top; empty where
-	// it is not there or not such a bitmap.
-	DecodedImage embedded_bitmap(std::string_view name, bool* hasAlpha = nullptr);
+static inline bool iw3_encoded_image_is_empty(const iw3_encoded_image* i)
+{
+	return i == NULL || i->format == IW3_IMAGE_FORMAT_UNKNOWN || i->len == 0 || i->dimensions.width == 0 ||
+	       i->dimensions.height == 0;
 }
+
+static inline bool iw3_encoded_image_is_valid(const iw3_encoded_image* i)
+{
+	return !iw3_encoded_image_is_empty(i);
+}
+
+/* ---- Folder items, snapshots, and attributes ----------------------------------------------------------------- */
+
+typedef struct iw3_folder_item
+{
+	dd_string path; /* interned */
+	iw3_item_kind kind;
+	uint64_t size;
+	int64_t modified; /* sys time (UTC 100ns since 1601) */
+	int32_t width;
+	int32_t height;
+	bool has_size;
+	bool has_modified;
+	int64_t duration; /* 100ns units */
+	bool has_duration;
+} iw3_folder_item;
+
+typedef struct iw3_file_snapshot
+{
+	bool exists;
+	bool directory;
+	bool read_only;
+	bool reparse;
+	uint64_t volume;
+	uint64_t identity;
+	uint64_t size;
+	uint64_t modified;
+	uint64_t created;
+} iw3_file_snapshot;
+
+static inline bool iw3_file_snapshot_eq(const iw3_file_snapshot* a, const iw3_file_snapshot* b)
+{
+	return a->exists == b->exists && a->directory == b->directory && a->read_only == b->read_only &&
+	       a->reparse == b->reparse && a->volume == b->volume && a->identity == b->identity && a->size == b->size &&
+	       a->modified == b->modified;
+}
+
+typedef struct iw3_file_attributes
+{
+	bool known;
+	bool hidden;
+	bool directory;
+	bool reparse;
+} iw3_file_attributes;
+
+/* ---- Decode intent, signal, gain map, load result ------------------------------------------------------------ */
+
+typedef enum iw3_decode_intent
+{
+	IW3_DECODE_INTENT_DISPLAY = 0,
+	IW3_DECODE_INTENT_THUMBNAIL,
+	IW3_DECODE_INTENT_EDIT
+} iw3_decode_intent;
+
+typedef struct iw3_picture_signal
+{
+	bool has_hdr;
+	lf_hdr_description hdr;
+	bool narrowed;
+	bool tone_mapped;
+	bool gain_map;
+	iw3_array profile; /* uint8_t */
+} iw3_picture_signal;
+
+void iw3_picture_signal_init(iw3_picture_signal* s);
+void iw3_picture_signal_free(iw3_picture_signal* s);
+
+typedef struct iw3_gain_map_surface
+{
+	const iw3_image* pixels; /* retained */
+	lf_gain_map_metadata metadata;
+} iw3_gain_map_surface;
+
+void iw3_gain_map_surface_init(iw3_gain_map_surface* g);
+void iw3_gain_map_surface_free(iw3_gain_map_surface* g);
+
+typedef enum iw3_file_load_failure
+{
+	IW3_LOAD_FAILURE_NONE = 0,
+	IW3_LOAD_FAILURE_UNREADABLE,
+	IW3_LOAD_FAILURE_TOO_LARGE
+} iw3_file_load_failure;
+
+typedef struct iw3_file_load_result
+{
+	bool success;
+	bool is_preview;
+	iw3_file_load_failure reason;
+	ld_size source_dimensions;
+	const iw3_image* s;         /* retained */
+	const iw3_encoded_image* i; /* retained */
+	iw3_picture_signal signal;
+} iw3_file_load_result;
+
+void iw3_file_load_result_init(iw3_file_load_result* r);
+void iw3_file_load_result_free(iw3_file_load_result* r);
+
+typedef struct iw3_load_diagnostic
+{
+	ld_size source_dimensions;
+	bool over_budget;
+} iw3_load_diagnostic;
+
+bool iw3_reject_over_budget_source(iw3_load_diagnostic* diagnostic, ld_size source_dimensions, dd_string format,
+                                   int32_t bytes_per_pixel);
+
+/* ---- Encode & save options ----------------------------------------------------------------------------------- */
+
+typedef enum iw3_carry_metadata
+{
+	IW3_CARRY_NONE = 0,
+	IW3_CARRY_COLOR_PROFILE_ONLY,
+	IW3_CARRY_ALL
+} iw3_carry_metadata;
+
+typedef struct iw3_file_encode_params
+{
+	int32_t quality;
+	bool lossless;
+	iw3_carry_metadata carry;
+	dd_string metadata_source; /* path to source file for metadata carry */
+	bool has_hdr;
+	lf_hdr_description hdr;
+	bool has_gain_map;
+	iw3_gain_map_surface gain_map;
+	dd_view_u8 jpeg_source;
+} iw3_file_encode_params;
+
+iw3_file_encode_params iw3_file_encode_params_default(void);
+
+typedef bool iw3_before_commit_fn(void* ctx);
+typedef bool iw3_file_taken_fn(void* ctx, dd_string candidate);
+typedef void iw3_scan_progress_fn(void* ctx, size_t entries, size_t images);
+
+typedef struct iw3_staged_stream
+{
+	void* ctx;
+	int64_t (*size)(void* ctx);
+	bool (*read)(void* ctx, int64_t offset, dd_slice_u8 out);
+	bool (*write)(void* ctx, int64_t offset, dd_view_u8 data);
+} iw3_staged_stream;
+
+typedef bool iw3_staged_writer_fn(void* ctx, const iw3_staged_stream* stream);
+
+/* ---- Signatures ---------------------------------------------------------------------------------------------- */
+
+extern const uint8_t IW3_XMP_SIGNATURE[29];
+extern const uint8_t IW3_ICC_SIGNATURE[12];
+extern const uint8_t IW3_EXIF_SIGNATURE[6];
+
+bool iw3_is_exif_signature(dd_view_u8 block);
+
+/* ---- Classification & enumeration ---------------------------------------------------------------------------- */
+
+void iw3_set_show_hidden(bool show_hidden);
+bool iw3_show_hidden(void);
+
+bool iw3_is_raw_extension(dd_string extension);
+bool iw3_is_supported_image(dd_string path);
+bool iw3_is_editable_image(dd_string path);
+iw3_item_kind iw3_classify(dd_string path, bool directory);
+
+int32_t iw3_group_rank(iw3_item_kind kind);
+dd_string iw3_group_name(iw3_item_kind kind);
+
+/* Scans folder into out (initialized iw3_array of iw3_folder_item). progress may be NULL. */
+dd_status iw3_scan_folder_items(dd_string folder, const iw3_cancel* cancel, uint32_t cancel_gen,
+                                iw3_scan_progress_fn* progress, void* progress_ctx, iw3_array* out, dd_error* error);
+
+/* Scans folder for supported images into out (initialized iw3_array of interned dd_string). */
+dd_status iw3_scan_folder(dd_string folder, const iw3_cancel* cancel, uint32_t cancel_gen,
+                          iw3_scan_progress_fn* progress, void* progress_ctx, iw3_array* out);
+
+/* Sorts an iw3_array of iw3_folder_item by group_rank then field. */
+void iw3_sort_items(iw3_array* items, iw3_sort_field field, bool ascending);
+
+/* ---- Snapshots, attributes, digests -------------------------------------------------------------------------- */
+
+bool iw3_snapshot_file(dd_string path, iw3_file_snapshot* out);
+bool iw3_matches_snapshot(dd_string path, const iw3_file_snapshot* snapshot);
+iw3_file_attributes iw3_read_attributes(dd_string path);
+bool iw3_file_digest(dd_string path, const iw3_cancel* cancel, uint32_t cancel_gen, uint8_t out_sha256[32]);
+uint32_t iw3_file_crc32c(dd_string path, const iw3_cancel* cancel, uint32_t cancel_gen);
+
+/* ---- Metadata & dimensions ----------------------------------------------------------------------------------- */
+
+iw3_item_metadata iw3_read_metadata(dd_string path);
+dd_string iw3_read_colour_profile(dd_string path, dd_slice_u8 out);
+bool iw3_read_dimensions(dd_string path, int32_t* width, int32_t* height);
+dd_orientation iw3_read_orientation(dd_string path);
+
+/* ---- Image decoding & surface operations --------------------------------------------------------------------- */
+
+/* Turns image upright according to orientation; returns a new retained iw3_image* (or retains image if already upright). */
+const iw3_image* iw3_orient_upright(const iw3_image* image, dd_orientation orientation);
+
+/* Downsamples a BGRA8/BGRX8 image by 2x into a new iw3_image* (refs 1), or NULL. */
+iw3_image* iw3_downsample_bgra_2x(const iw3_image* image);
+
+/* Decodes image at path into a new retained iw3_image* (refs 1), or NULL. */
+iw3_image* iw3_load_image(dd_string path);
+iw3_image* iw3_load_image_for_area(dd_string path, int32_t max_width, int32_t max_height);
+iw3_image* iw3_load_shown_image(dd_string path, int32_t max_width, int32_t max_height);
+/* Fits within positive bounds after decoding, preserving aspect ratio and never enlarging. */
+iw3_image* iw3_load_thumbnail(dd_string path, int32_t max_width, int32_t max_height);
+
+/* Loads an embedded 32-bit BMP resource by name into a new iw3_image* (refs 1), or NULL. */
+iw3_image* iw3_embedded_bitmap(dd_string name, bool* has_alpha);
+
+/* Individual codec loaders. */
+iw3_file_load_result iw3_load_raw(dd_string path, bool can_load_preview, bool wide);
+iw3_image* iw3_load_heif(dd_view_u8 data, iw3_load_diagnostic* diagnostic, iw3_picture_signal* edit, bool map_to_srgb);
+iw3_image* iw3_load_jxl(dd_view_u8 data, iw3_load_diagnostic* diagnostic, iw3_picture_signal* edit);
+iw3_image* iw3_load_png(dd_view_u8 data, bool wide, iw3_picture_signal* edit, bool map_to_srgb);
+iw3_image* iw3_load_webp(dd_view_u8 data, bool can_use_yuv, ld_size target_extent, bool map_to_srgb);
+iw3_image* iw3_load_psd(dd_view_u8 data, iw3_load_diagnostic* diagnostic, bool map_to_srgb);
+
+/* ---- Saving, rotating, and atomic file operations ------------------------------------------------------------ */
+
+iw3_image_save_format_view iw3_writable_image_formats(void);
+dd_string iw3_image_save_format_name(iw3_image_save_format format);
+dd_string iw3_image_save_extension(iw3_image_save_format format);
+
+/* Returns empty string if in-place edit is allowed, or a static/buffered reason string in out. */
+dd_string iw3_in_place_edit_block_reason(dd_string path, iw3_image_save_format output_format, dd_slice_u8 out);
+
+const iw3_encoded_image* iw3_save_surface(iw3_image_save_format format, const iw3_image* surface,
+                                          const lf_embedded_metadata* metadata, const iw3_file_encode_params* params,
+                                          dd_error* error);
+
+bool iw3_save_image(const iw3_image* image, dd_string path, iw3_image_save_format format,
+                    const iw3_file_encode_params* params, bool overwrite, iw3_before_commit_fn* before_commit,
+                    void* before_ctx, const iw3_file_snapshot* expected, dd_slice_u8 original_location_out);
+
+dd_status iw3_turn_jpeg_losslessly(lf_jpeg_transformer* transformer, lf_jpeg_encoder* encoder, dd_view_u8 src,
+                                   draw_simple_transform transform, iw3_array* out_bytes, bool* over_budget,
+                                   dd_error* error);
+
+bool iw3_rotate_image_file(dd_string path, bool clockwise, bool keep_backup, dd_slice_u8 error_out);
+
+dd_string iw3_next_image_path(dd_string folder, iw3_image_save_format format, dd_slice_u8 out);
+
+/* Replaces out (an initialized iw3_array of dd_string) with primary's existing sidecar paths, interned. Any other
+   status than DD_OK leaves out empty: a sidecar list made in part would part a file from its companions. */
+dd_status iw3_sidecar_paths(dd_string primary, iw3_array* out);
+
+dd_string iw3_unique_destination(dd_string proposed, iw3_file_taken_fn* also_taken, void* taken_ctx, dd_slice_u8 out);
+
+dd_status iw3_copy_file_to(dd_string source, dd_string destination, bool overwrite, iw3_before_commit_fn* before_commit,
+                           void* before_ctx, dd_error* error);
+
+dd_status iw3_move_file_to(dd_string source, dd_string destination, bool overwrite, iw3_before_commit_fn* before_commit,
+                           void* before_ctx, dd_error* error);
+
+dd_status iw3_write_staged_file(dd_string path, const iw3_file_snapshot* expected, iw3_staged_writer_fn* writer,
+                                void* writer_ctx, iw3_before_commit_fn* before_commit, void* before_ctx,
+                                dd_slice_u8 original_location_out, dd_error* error);
+
+/* Writes 32 random hex digits into out and returns a view. */
+dd_string iw3_unique_suffix(dd_slice_u8 out);
+
+/* Converts libfiles structure rows into iw3_metadata_kv_list. */
+dd_status iw3_to_metadata_kv(const dd_block* block, lf_structure_row_list rows, iw3_metadata_kv_list* out);
+
+/* ---- Media & decode helpers ---------------------------------------------------------------------------------- */
+
+struct iw3_av_media_info;
+
+int64_t iw3_render_max_decode_bytes(void);
+const iw3_image* iw3_load_image_file_bytes(dd_view_u8 data);
+const lf_media_scan_result* iw3_scan_media_reader(dd_file_reader reader, lf_scan_intent intent, bool inspect_structure);
+void iw3_overlay_media_scan(const lf_media_scan_result* scan, struct iw3_av_media_info* info, dd_view_u64 stream_ids);
+bool iw3_has_media_header_rule(dd_string extension);
+bool iw3_media_header_matches(dd_string extension, dd_view_u8 header);
+bool iw3_is_cover_art_picture_type(int32_t id3_type);
+
+/* ---- External hooks from WP4 (av_format.c / av_sid.c / av_tracker.c) ----------------------------------------- */
+
+bool iw3_retro_is_rendered(dd_string path);
+void iw3_retro_describe(dd_string path, iw3_item_metadata* md);
+void iw3_files_scan_sid_to_info(dd_view_u8 data, struct iw3_av_media_info* out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

@@ -5,7 +5,7 @@ Resize, Batch Rename, and Photo and Media Edit. Convert, Rename and Edit are
 task views sharing the model below, and Convert and Rename also share its
 planning and safety rules. Copy and Move use a dialog, and Open with acts
 directly. [features.md](features.md) describes the rest of the application, and
-[app-rules.md](app-rules.md) the development rules.
+[design.md](design.md#changing-files-in-30) the code that keeps these rules.
 
 ## 1. Shared model
 
@@ -21,12 +21,29 @@ not an editable photo — and states the refusal rather than doing nothing.
 
 ### Task views
 
-Convert, Rename and Edit replace the Items surface with a task view in a pane of
-its own, laid out as Diffractor's. The title bar names the task, with **Close
-task** at its right, separate from the window's Close button. While a task is
-open, the browsing sidebars are hidden. Close or Escape returns to Items, after
-resolving any active work or unsaved draft. The review list, comparison or photo
-is on the left; its tools are in a panel on the right, on the dialogs' shade.
+The title bar centres the folder breadcrumb between the navigation buttons and
+the folder actions. The status bar holds the browsing controls and the status
+text; at narrow widths it drops its Playback, Tools and Open with buttons, which
+the main menu also holds. The selection panel puts Edit, Open with and Tools
+beside the selection's properties.
+
+On a fitted photo, press and hold to see it at 100% around the pointer, and move
+to look around. While the button is held the wheel changes the magnification,
+Space keeps the zoomed view, and releasing the button or pressing Escape returns
+to the fitted view. Once zoomed, dragging pans the photo. Shift-click zooms in a
+step at the pointer and Shift-right-click zooms out, as Ctrl with the wheel does;
+Ctrl-drag zooms in a step on the centre of the region drawn, and a double-click
+switches fit on and off.
+
+Convert, Rename and Edit replace Items with a task view laid out like
+Diffractor's. The title bar names the task and keeps one fully labeled back-arrow
+**Close** on the right, in place of the application Close. A system close request
+also closes only the task, after resolving active work or an unsaved draft; quit
+from Items. The status bar shows an icon before each task action label. At narrow
+widths, **More task actions** holds the actions that do not fit and the final
+action stays visible.
+The review list, comparison or photo is on the left, and its tools are on the
+right.
 
 The panel opens with the task's card: its symbol on a tinted square, its name in
 the title font - Convert, Rename files, Edit - and what it does. Convert and
@@ -96,60 +113,62 @@ A destination claimed by two rows of the same plan is also a collision, and no
 plan silently merges two sources into one destination. A destination that
 appears between Review and Run is never silently overwritten: Convert and Rename
 skip the row when it is the primary destination, and Rename fails it when a
-sidecar companion was taken.
+sidecar companion's name is taken.
 
 ## 2. Open with
 
-The Open menu lists Windows applications registered for the selected extension,
-then external tools discovered from `exe\imagewalker30-tools.json`, then a
-general **Open with** entry that opens a Diffractor-style searchable chooser,
-also on `Ctrl+Enter`. Type at the top to filter results across the dialog body;
-registered programs carry an **App** badge and configured or internal commands
-carry a **Tool** badge, with frequently used entries ranked first.
+**Open with...** (`Ctrl+Enter`) opens a searchable chooser for the selected
+files, with up to six available selection thumbnails. It lists the configured tools that apply to the selection and
+ImageWalker's own commands for it - Edit, Convert or Resize, Batch Rename, Copy
+to and Move to folder, Rotate left and right, and Show in file browser - each
+badged **Tool**, the most used first and configured tools ahead of commands used
+as often. Type at the top to filter by name and description, use Up or Down to
+choose a result, and press Enter to open it after the chooser closes. Escape
+cancels without opening anything. The selection must be local files; a folder
+is refused.
 
-A registered application receives every selected file when the selection is all
-files of one extension; registered Windows applications are offered only for a
-uniform extension. A configured tool using `{item-paths}` receives the complete
-selection; one using `{item-path}` receives only the first item, and its menu
-entries and chooser rows say so. Configured batch tools may receive mixed file
-types when the executable and template declarations accept every selected item.
+The tools offered are those for the focused item's type. A tool taking
+`{item-paths}` stays only when it accepts every selected item, so such a batch
+tool may receive a mix of file types; a tool taking `{item-path}` receives only
+the first item, the focused one, and its row says "First item only".
 
 ### Configuration
 
-Configure tools in `imagewalker30-tools.json` before starting ImageWalker. The
-`tools` object holds `folders`, the roots to search, and `apps`, the tool
-declarations:
+Tools are declared in `imagewalker30-tools.json`, read once at startup from the
+application's data folder, which is beside the program where that is writable.
+Its `tools` object holds `folders`, the roots to search, and `apps`, the tool
+declarations; keys are matched case-insensitively:
 
 | Value | Purpose |
 |---|---|
 | `exe` | Executable base name, without a full path |
 | `invoke` | Command template used to launch it |
-| `extensions` | Comma-separated extensions the tool accepts |
-| `group` | Optional media group, such as photo, video or audio |
+| `extensions` | Extensions the tool accepts, separated by commas, semicolons or spaces |
+| `group` | Optional media group: photo (or image), video, audio or document |
 | `text` | Name shown to the user |
 
 A declaration needs an `exe` and an `invoke` template that begins with
-`{exe-path}`. On Windows `exe` names an `.exe` image, the extension optional; on
-Linux it names a program file as it is, and a program reached through a link is
-taken, as most in `/usr/bin` are. The roots are scanned four folders deep,
-matching the executable base name case-insensitively; a tool whose executable is
-not found is omitted, as is a root this computer lacks. **Help > Tool
-configuration** lists the file's problems - a relative root, an entry it cannot
-use, an unknown group - then the tools found and those not found; only a problem
-puts a note in the status bar. Extension-specific tools are ordered before group
-tools and are never listed twice for one file type. A Linux build writes
+`{exe-path}`, quoted or not. On Windows `exe` names an `.exe` image, the
+extension optional; on Linux it names a program file as it is, and a program
+reached through a link is taken. The roots are scanned four folders deep,
+matching the executable base name case-insensitively and skipping linked
+folders; a root this computer lacks is skipped. **Help > Tool configuration...**
+lists the file's problems - a missing, empty, unreadable or invalid file, one
+larger than 256 KiB, a relative root, an entry it cannot use, an unknown group -
+then the tools found and those not found on this computer. Only the problems are
+written to the run's log, and only a problem puts a note in the status bar.
+Extension-specific tools are ordered before group tools and are never listed
+twice for one file type. A Linux build copies
 `src30/Res/imagewalker30-tools-linux.json` beside its executable as
 `imagewalker30-tools.json`, searching `/usr/bin`, `/usr/local/bin` and
 `/snap/bin`.
 
-The template expands `{exe-path}` to the discovered executable, `{item-path}` to
-one selected file, and `{item-paths}` to individually quoted selected paths,
-quoted as each system's command line is read: Windows' rules on Windows, the
-shell's double quotes on Linux. The path handed to the operating system is
-always the one found on disk, never text from the configuration file. Missing
-files, invalid declarations, unavailable search roots and executables that could
-not be found are kept as configuration issues and written to the latest-run
-diagnostic log.
+The template is split into words, double quotes grouping a word with spaces.
+`{exe-path}` becomes the discovered executable and `{item-path}` one selected
+file wherever they appear in a word, and a word holding `{item-paths}` becomes
+one argument for each selected file. The arguments reach the tool as they are -
+no shell reads them - and the program started is always the one found on disk,
+never text from the configuration file.
 
 Launching an external application is not itself a modification. Whatever that
 application then does is outside ImageWalker's control and its results.
@@ -158,23 +177,32 @@ application then does is outside ImageWalker's control and its results.
 
 Copy and Move are not task views. `Ctrl+Shift+C` and `Ctrl+Shift+X` open a
 Diffractor-style search-and-results dialog with selection thumbnails, count and
-total size, a search box at the top, an inline folder-browse button, and
-predicted destinations filling the body — recent transfers, favourite folders,
-nearby subfolders and siblings, visited folders, places and drives. Type a
-folder name or path to filter results, press `Tab` to step into a folder's
-subfolders, or type a new full path to create it. Sidecar companions — `.xmp`,
-`.thm`, `.aae` — travel with their file and are surveyed for collisions together
-with it, so a decision is never made for half a set.
+total size, a search box at the top, a Browse button, and predicted destinations
+filling the body — recent transfers, favourite folders, nearby subfolders,
+siblings and the parent, visited folders, places and drives. Type a folder name
+or path to filter results, then use Up or Down to pick a result and Enter to
+accept it. A valid full path in the edit takes precedence over the highlighted
+result, and can name a new folder. Browse fills the destination without
+accepting it. Tab moves focus without accepting; Escape
+cancels. Sidecar companions — `.xmp`, `.thm`, `.aae` —
+travel with their file and are surveyed for collisions together with it, so a
+decision is never made for half a set.
 
-Where a collision is found, choose Auto-rename (default), Replace (when all
-colliding targets are regular files, recoverable with Session Undo) or Cancel.
+Where a collision is found, choose Auto-rename (the default), Replace or Cancel.
 Auto-rename keeps existing items and chooses unused names for incoming files.
-The destination folder is created only after this decision.
+Replace is offered only when no colliding part is a folder, no destination is
+claimed twice and none is its own source, and Session Undo can reverse it. The
+destination folder is created only after this decision.
 
-The run itself is not cancellable: a status window pumps messages so the
-application stays responsive, but there is no Cancel. Per-item results are kept
-afterwards, and the last report can be reopened from the menu. The selection is
-refreshed once the run finishes.
+The transfer runs on a worker behind a status dialog and cannot be cancelled.
+Its per-item report shows afterwards when the dialog started the transfer or an
+item failed. The source folder reopens with the items selected or, with **Open
+the destination folder afterwards** ticked, the destination does.
+
+Items dropped on a folder, in the folder tree or among the items, take the same
+course, collision choice and Session Undo included. When a dropped transfer
+succeeds, the status bar names how many items it copied or moved, and where, and
+offers Undo while it is the latest file task.
 
 Move keeps no copy of a source once that row has succeeded.
 
@@ -207,23 +235,29 @@ date. Templates, sequences and the resulting names are validated before Run is
 enabled. Review lists each old name, an arrow, and the new name in the accent
 colour.
 
-The snapshot covers each file and its sidecars. Create copies copies them under
-the reviewed new names without moving the originals; if stopped, completed
-copies remain. To rename one file or folder in place, use Rename (`F2`) instead.
+The snapshot covers each file and its sidecars. A file is never renamed without
+its companions: where a companion's new name cannot be formed, as when it would
+be too long, the file's row is marked invalid and Run stays off. Create copies
+copies them under the reviewed new names without moving the originals; if
+stopped, completed copies remain. In Items, press `F2` on a single selected
+file or folder to edit its name inline, `Enter` to apply, or `Esc` to cancel.
+With several selected items, `F2` opens the Batch Rename task.
 
 ## 6. Photo Edit
 
 `E`. Rotation, straightening and nine colour adjustments are applied as a live
 draft over a scaled preview, with auto straighten and auto colour. A filmstrip
-under the photo offers the folder's photos, each its picture with its name under
-it; the wheel scrolls it.
+under the photo offers the folder's photos, each with a thumbnail and name. Use
+the wheel or the scrollbar below to browse, and drag the divider above to resize
+the strip.
 
 Auto straighten levels a tilted photo. Auto colour adjusts its brightness range
 and white balance.
 
-Drag the blue comparison handle to see the original on the left and the finished
-result on the right. Compare keeps the divider visible; Preview shows the result
-side by side with the original. Neither writes to disk.
+Hold and drag the blue handle to reveal the original on the left and the edited
+photo on the right; release to return to the edited photo. Compare keeps the
+divider visible. Preview stays checked while it shows the original and edited
+photo side by side, without the handle. None of these writes to disk.
 
 The panel opens with Edit's card, then Straighten, Colour and Save options. A row
 of symbols under the straighten sliders holds rotate left and right, auto
@@ -237,9 +271,11 @@ it goes above its slider on a narrow pane.
 The status bar ends with Undo, Redo and Compare, then Preview, Save and open
 previous, Save and open next, Save as and Save. Save and open previous and next
 save a changed draft before moving on; Left and Right, and the filmstrip, ask
-first.
+first. **Save & close** is the last action under **More task actions**. It returns
+to Items only after the current photo is saved, including when the format
+requires saving a copy. Cancelling or failing a save leaves Edit open.
 
-Straightening turns the picture inside the frame it was given, and the save
+Straightening turns the picture inside its own frame, and the save
 crops away the emptied corners. Nothing is written until Save, which re-renders
 at full resolution.
 
@@ -253,20 +289,20 @@ camera, date and GPS fields among them - and an RGB colour profile wherever the
 destination format can hold them. A BMP holds none, and a WebP save writes none;
 see [known-issues.md](known-issues.md).
 
-An in-place Save always keeps the original at an unused `-original` name. Save
-options cover JPEG, WebP, JPEG XL and AVIF quality and lossless settings, and
-surface an HDR/gain-map notice when the source photo carries HDR, a gain map, or
-more than 8 bits per channel. A format that cannot hold the result asks for an
-explicit save as JPEG (or AVIF for HDR/wide-depth sources) rather than silently
-changing the extension. In-place Save refuses multi-page TIFFs, animations, HDR
-and higher bit depth images, and files whose content does not match their
-extension. Save as writes the edited visible frame to a separate file (`.jpg`,
-`.png`, `.webp`, `.jxl` or `.avif`), proposing `-edit`, then `-edit 2`, and
-never an existing name. Leaving or changing photo with a changed draft offers
-Save, Don't Save or Cancel - Save and open previous and next save it without
-asking - and the target changes only after a successful write. A failed save
-keeps the draft. Saved pixels are refreshed in the item and image caches on
-return to Items.
+An in-place Save always keeps the original at an unused `-original` name, and
+secures it in Session Undo. Save options cover JPEG, WebP, JPEG XL and AVIF
+quality and lossless settings, and surface an HDR/gain-map notice when the
+source photo carries HDR, a gain map, or more than 8 bits per channel. In place,
+Save writes JPEG, PNG, WebP, JPEG XL and AVIF; for any other format it asks for
+an explicit save as JPEG (or AVIF for HDR/wide-depth sources) rather than
+silently changing the extension. In-place Save refuses multi-page TIFFs,
+animations, HDR and higher bit depth images, and files whose content does not
+match their extension. Save as writes the edited photo to a separate file
+(`.jpg`, `.png`, `.webp`, `.jxl` or `.avif`), proposing `-edit`, then `-edit 2`,
+and never an existing name; Edit then goes on with the new file. Leaving or
+changing photo with a changed draft offers Save, Don't Save or Cancel - Save and
+open previous and next save it without asking - and the target changes only
+after a successful write. A failed save keeps the draft.
 
 Horizontal and Vertical correct perspective with sliders. Corners places four
 normalized points on the original photo and rectifies their quadrilateral before
@@ -290,65 +326,83 @@ which are rendered as they play, are not edited. The panel opens with Edit's
 card, then Trim, Rotate and Save options, as Diffractor's. Drag the trim handles
 under the preview, or press `I` and `O` or Start here and End here to mark the
 playhead; Space plays or pauses, and Left and Right, or `,` and `.` as in
-Diffractor, jump five seconds back or on. Keep all restores the whole recording. Remove
-the sound omits audio tracks from a video; Rotate left and Rotate right set a
-quarter turn on supported MP4 and QuickTime outputs. **Write MP4s with their
-index at the front** enables progressive playback, and **Attempt to fix damaged
-files (don't fail on file errors)** skips corrupt packets during copy and
-reports any dropped parts or truncation afterwards.
+Diffractor, jump five seconds back or on. Keep all restores the whole recording.
+Remove the sound omits audio tracks from a video; Rotate left and Rotate right
+set a quarter turn on supported MP4 and QuickTime outputs. **Write MP4s with
+their index at the front** enables progressive playback, and **Attempt to fix
+damaged files (don't fail on file errors)** skips corrupt packets during copy
+and reports any dropped parts or truncation afterwards.
 
 FFmpeg copies compressed packets rather than re-encoding: the export can start
 at an earlier keyframe, and the end uses packet boundaries. Edit saves in the
-source container where it can, or offers an MP4 copy when compatible. Save As
+source container where it can, or offers an MP4 copy when compatible. Save as
 can rebuild a readable file without edits. If the staged result does not keep
 the expected tracks, the save fails; track count and codec checks do not
 guarantee preservation of all private container metadata.
 
-Before publication, Cancel save leaves the source and destination unchanged.
-Save As requires an unused name, and in-place Save verifies and keeps the
-original under `-original`. The preview uses the same bundled decoding as
-ordinary playback, with Windows codecs as a compatibility fallback. Packet copy
-and playback support are distinct.
+Cancelling a save before publication leaves the source and destination
+unchanged. Save as requires an unused name. An in-place Save checks that the
+file still matches what Edit opened, secures the original in Session Undo,
+writes a temporary file beside it and replaces the original in one step; it
+keeps no `-original` copy. The preview plays through the same player as Items.
 
 ## 7. Recovery
 
 | Workflow | Source retained | Existing-destination risk | After a partial run |
 |---|---|---|---|
 | Open with | Yes | Controlled by the external application | No write, and no rollback for external edits |
-| Copy | Yes | Uses new names only | Not cancellable; per-item results retained |
-| Move | No, once a transfer succeeds | Uses new names only | Not cancellable; moved items stay moved |
+| Copy | Yes | Auto-rename, or Replace (recoverable with Undo) | Not cancellable; a per-item report |
+| Move | No, once a transfer succeeds | Auto-rename, or Replace (recoverable with Undo) | Not cancellable; moved items stay moved |
 | Convert | Yes | Block, Skip or Auto-rename | Completed outputs remain |
 | Batch Rename | Yes | Block, Skip or Auto-rename | Completed copies remain |
-| Edit Save | Kept beside the edited photo and in session Undo | Acts only on the verified original | A failed save leaves the draft |
+| Photo Edit Save | Kept beside the edited photo and in session Undo | Acts only on the verified original | A failed save leaves the draft |
+| Media Edit Save | Kept in session Undo | Acts only on the verified original | Cancelled before publication, nothing changes |
 | Edit Save as | Yes | Uses a new name only | A failed save leaves the draft |
 
 ### Session Undo
 
-Edit > Undo (`Ctrl+Z`) undoes the active Photo Edit draft or, after closing the
-task, the latest completed file task. File Undo asks for confirmation and
-reports restored paths, conflicts and failures. It covers Convert, batch and
-direct Rename, the Copy/Move dialog and Photo Edit saves. Partial runs keep
-history for the parts that actually completed, including partially transferred
-sidecars.
+Undo (`Ctrl+Z`, in the Organize and Items menus) undoes the active Edit draft
+or, outside a task, the latest completed file task; Convert and Rename are
+undone once they close. File Undo asks for confirmation, naming the recorded
+task so it cannot be mistaken for undoing an untracked action, and reports the
+paths restored, the conflicts and the failures. It covers Convert, batch and
+direct Rename, Copy and Move - from the dialog or a drop on a folder - and Photo
+and Media Edit saves. Partial runs keep history for the parts that actually
+completed, including partially transferred sidecars.
 
 Recovery copies are secured before destructive changes. Undo checks file
 identity, contents, parent identity and bundle relationships; later external
 edits and newly appeared destinations are refused rather than overwritten. A
-file or folder whose file system gives no usable identity - a share that reports
-none, or a ReFS volume whose file IDs are wider than 64 bits - cannot be
-checked, so Undo refuses it rather than proceeding unverified. Directory merges
-record only the nodes and files actually changed, and an unrelated child
-prevents removal of a created directory.
+path whose file system reports no file identity cannot be checked, so it is
+refused rather than changed unverified. Directory merges record only the nodes
+and files actually changed, and an unrelated child prevents removal of a created
+directory.
 
-Automatic Undo is current-session only. Flushed manifests and original bytes
-remain in `exe\imagewalker30.undo\` after exit or a crash for manual recovery.
-They are neither replayed nor evicted automatically, and a failed or conflicting
-operation reports where its recovery copies are. Cross-volume recovery can also
-leave a `.iw30-undo-*` staging item beside the original path, named in the
-recovery record.
+Automatic Undo is current-session only. Its records and the original bytes stay
+in `imagewalker30.undo` - beside the program, or in the `-profile:` folder -
+after exit or a crash, for recovery by hand, and are neither replayed nor
+deleted automatically.
 
-Clipboard and drop operations managed by the system's file manager, and
-deletions to the Recycle Bin or, on Linux, the Trash, use the system's recovery,
-not this history. Changes made by external applications, and settings and
-navigation, are not tracked. The file Undo confirmation names the recorded task,
-so it cannot be mistaken for undoing an untracked action.
+Paste, and files dropped elsewhere on the window, copy into the current folder
+under unused names and are not in this history; nor are Rotate left and Rotate
+right. The Delete confirmation shows available thumbnails of the selected items.
+Delete moves items to the Recycle Bin or, on Linux, the Trash, which is their
+recovery. Changes made by external applications, and settings and
+navigation, are not tracked.
+
+## Where this lives
+
+- `src30/app_files.c`: Open with, Copy and Move to folder (`plan_transfer`,
+  `start_transfer_execution`, `on_xfer_worker`), drops, Paste, Delete and Rename.
+- `src30/app_dialogs.c`: the Copy and Move dialog (`iw3_dialog_folder_search`),
+  the Open with chooser (`iw3_dialog_open_with_chooser`) and the transfer report.
+- `src30/app_tools.c`, `app_tools.h`: the tools file (`iw3_tool_table_load`,
+  `iw3_tools_discover`, `iw3_tools_for_targets`, `iw3_tools_build_arguments`).
+- `src30/view_list.c`: the review list Convert and Rename bind.
+- `src30/view_batch.c`: Convert or Resize. `src30/view_rename.c`: Batch Rename.
+- `src30/model_property.c`: the rename tokens (`iw3_expand_tokens`).
+- `src30/view_edit.c`, `src30/media_edit.c`: Photo Edit and Media Edit.
+- `src30/files_update.c`: sidecars (`iw3_sidecar_paths`) and publishing a staged
+  file (`publish_stage_over`).
+- `src30/app_undo.c`, `app_undo.h`: Session Undo; `src30/app.c` runs it
+  (`iw3_frame_undo_last_action`).

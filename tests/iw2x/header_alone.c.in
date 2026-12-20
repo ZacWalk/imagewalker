@@ -1,0 +1,6 @@
+/* Compiled alone by CMake (src2x\CMakeLists.txt): the header must include everything it uses. Generated, one per
+   header. */
+#include "@IW2X_HEADER@"
+
+/* A header of macros alone would leave the unit empty, which MSVC warns about (C4206) and /WX makes an error. */
+typedef int iw2x_header_alone_unit;

@@ -33,7 +33,7 @@ def main() -> int:
 
     used = collections.defaultdict(set)
     for path in ROOT.glob("src*/**/*"):
-        if path.suffix.lower() not in (".cpp", ".h", ".rc"):
+        if path.suffix.lower() not in (".c", ".cpp", ".h", ".rc"):
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
         for m in re.finditer(r"\bHELP_[A-Z0-9_]+\b", text):

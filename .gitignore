@@ -8,10 +8,9 @@ CMakeUserPresets.json
 # Python tool caches
 __pycache__/
 
-# Built executables land in exe/ (IW_OUTPUT_DIR), but exe/dic holds the
-# spell-check dictionaries and is tracked.
+# Built executables land in exe/ (IW_OUTPUT_DIR); the one tracked file there is
+# 3.0's Open with table.
 /exe/*
-!/exe/dic/
 !/exe/imagewalker30-tools.json
 
 # Visual Studio / MSVC artefacts
@@ -30,4 +29,5 @@ __pycache__/
 *.dmp
 Debug/
 Release/
+!/src2x/release/
 intermediate/

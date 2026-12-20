@@ -22,9 +22,9 @@ chevron (&gt;) to choose a subfolder. When the path is too wide, the ellipsis
 opens the earlier folders. Fit and Zoom are in the status bar alongside the
 thumbnail size slider.</p>
 <p>Select one photo to see it, one video or sound to open it in the player,
-two photos or two videos to compare them side by side, or more to see a
-summary of the selection. Two videos compared start together at their first
-frames, and the timeline under them moves both. The panel under the picture
+or two photos or two videos to compare them side by side. Other pairs and
+larger selections show a collage and summary. Two videos compared start
+together at their first frames, and the timeline under them moves both. The panel under a single picture
 gives the name and rating, size, dates, dimensions, camera and exposure, place
 and tags.</p>
 <p>The items are listed in groups by type - folders, photos, videos, audio,
@@ -36,6 +36,18 @@ scroll bar beside the list is a small map of it, drawn to scale: each item is
 a grey block where it lies, a line and the group's symbol mark where each group
 starts, the part on screen is framed, and blue lines mark the selected
 items. Point at it to see which item is there, and press it to scroll there.</p>
+<p>Click to select one item on release. Ctrl-click (Cmd-click on macOS) toggles
+it. Checkboxes only appear when two or more items are selected and toggle
+items on press. Shift-click selects a range and Ctrl/Cmd+Shift-click adds
+a range. Ctrl/Cmd with an arrow, Home or End moves focus only; Ctrl+Space toggles
+the focused item. Click blank space or press Escape in the items pane to clear
+the selection.</p>
+<p>Drag an already selected item without holding a modifier to drag the whole
+selection. Other drags start a selection box: Shift adds, Ctrl/Cmd alone
+toggles, and neither replaces. Escape cancels the box and restores the previous
+selection. Drop on a folder to copy, or hold Shift after the drag starts to
+move within the same window. Use Undo in the transfer message or Ctrl/Cmd+Z to
+undo the transfer.</p>
 <p>With a second monitor, the first button of the status bar - its arrow
 pointing to that monitor - shows the selection full screen on the other
 screen, a video with its subtitles, while the window keeps the list and the
@@ -45,11 +57,13 @@ what that screen shows, and dragging the frame moves it; that screen frames
 what the window shows when you zoom the window. Move the pointer over the
 other screen to show its Close button, at the top right. Full screen hides
 it.</p>
-<p>Enter opens a selected folder, shows photos, videos and sounds full screen,
-and opens any other file in its own application; with nothing selected it
-selects the next item. F11 or Ctrl+Shift+Space toggles full screen; once there,
-Enter moves on to the next item. Shift+Enter shows the item in the file browser;
-Ctrl+Enter opens it with another application. Drag the size
+<p>Enter opens a selected folder, shows a selection of photos, videos or sounds
+full screen, or opens the Open with chooser for other file selections.
+With nothing selected it selects the next item and acts on it if it is a file.
+F11 or Ctrl+Shift+Space toggles full screen without replacing the selection.
+Double-click a selected photo, video or sound to show the selection full screen.
+In full screen, Enter moves from media to the next listed item. Shift+Enter
+shows the item in the file browser; Ctrl+Enter opens the Open with chooser. Drag the size
 slider above the filmstrip to resize thumbnails. The arrow shows or hides
 the filmstrip. Blue ticks on its scrollbar show where the selected photos
 are in the folder. Alt+Left and Alt+Right go Back and Forward; Alt+Up opens the
@@ -91,8 +105,9 @@ SubRip, WebVTT, SubStation, SAMI, MPL2 or MicroDVD - named as the video is, or
 with a language or "forced" after its name, such as Movie.en.srt. English
 subtitles show by themselves when the speech is in another language, and
 forced English ones always. A long file resumes where you left it while Resume
-playing media from last position is on. Shift+Space plays a slideshow of
-the photos, videos and sounds from the one selected; Space, Escape or selecting
+playing media from last position is on. On a still photo, Space does not move
+to the next item. Shift+Space toggles a slideshow of the photos, videos and
+sounds from the one selected; Space, Escape or selecting
 another item stops it. Escape pauses what plays. If Photos Only is on, turn it
 off to browse for audio and video.</p>
 <p>The Playback Options button in the status bar, after Options, sets the volume

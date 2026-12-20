@@ -1,0 +1,229 @@
+# wp7 legacy frame dump: command bar menu, accelerators, toolbars
+# exe imagewalker23.exe
+# menu: CBRM_GETMENU of the frame's CommandBar, depth first; kind item, sep or popup; flags = fType|fState
+# accel: LoadAccelerators of IDR_MAINFRAME (100), table order
+# toolbar: ToolbarWindow32 windows below the frame by control id; caption from TB_GETBUTTONTEXTW, - when none
+# hex fields are lowercase; text escapes: \\ \t \r \n and \uxxxx (lowercase) below 0x20 or above 0x7e
+menu 0 popup 0 0 &File
+menu 0.0 popup 0 0 &Open
+menu 0.0.0 item 57601 0 O&pen...\tCtrl+O
+menu 0.0.1 item 40384 0 Op&en With...\tCtrl+Num Enter
+menu 0.0.2 item 40336 0 Ope&n containing folder\tCtrl+Shift+O
+menu 0.0.3 item 40476 0 Open &in Windows Explorer
+menu 0.1 sep 0 803 
+menu 0.2 item 40041 0 &Save\tCtrl+S
+menu 0.3 item 40247 0 S&ave and Move Next
+menu 0.4 item 40043 0 Sa&ve As...\tCtrl+Shift+S
+menu 0.5 sep 0 803 
+menu 0.6 item 40012 0 &Browse Parent\tAlt+Up
+menu 0.7 item 40006 0 &Previous Folder\t\u0008 OR Alt+Left
+menu 0.8 item 40008 0 &Next Folder\tAlt+Right
+menu 0.9 sep 0 803 
+menu 0.10 item 40227 0 &Move To\tCtrl+Shift+X
+menu 0.11 item 40228 0 &Copy To\tCtrl+Shift+C
+menu 0.12 sep 0 803 
+menu 0.13 item 40010 0 Ne&w Folder\tCtrl+N
+menu 0.14 item 40013 0 &Rename\tF2
+menu 0.15 item 40059 0 P&roperties...\tCtrl+Shift+Num Enter
+menu 0.16 sep 0 803 
+menu 0.17 popup 0 0 Sear&ch
+menu 0.17.0 item 40340 0 Searc&h Current Folder
+menu 0.17.1 item 40339 0 Search M&y Pictures
+menu 0.17.2 item 40341 0 Search C&lear
+menu 0.17.3 item 40419 0 &Images in sub folders
+menu 0.18 sep 0 803 
+menu 0.19 item 57665 0 &Exit
+menu 1 popup 0 0 &Edit
+menu 1.0 item 40047 0 &Undo Image Edit\tCtrl+Z
+menu 1.1 sep 0 803 
+menu 1.2 item 57635 0 &Cut\tShift+Delete OR Ctrl+X
+menu 1.3 item 57634 0 C&opy\tCtrl+C OR Ctrl+Insert
+menu 1.4 item 40475 0 Co&py File Paths
+menu 1.5 item 57637 0 &Paste\tCtrl+V OR Shift+Insert
+menu 1.6 sep 0 803 
+menu 1.7 popup 0 0 &Select
+menu 1.7.0 item 57642 0 S&elect All\tCtrl+A
+menu 1.7.1 item 40035 0 &Invert Selection\tCtrl+D
+menu 1.7.2 item 40046 0 Se&lect All Images\tCtrl+I
+menu 1.8 sep 0 803 
+menu 1.9 item 40033 0 &Delete\tDelete
+menu 2 popup 0 0 &View
+menu 2.0 item 40176 0 &Normal\tCtrl+Shift+N
+menu 2.1 item 40185 0 &Folders\tCtrl+Shift+F OR Shift+F4
+menu 2.2 item 40331 0 &Search\tCtrl+F OR F3
+menu 2.3 item 40470 0 &Edit\tCtrl+Shift+E OR F12
+menu 2.4 item 40179 0 &Print\tCtrl+Shift+P
+menu 2.5 sep 0 803 
+menu 2.6 item 40184 0 F&ull Screen\tF11 OR Ctrl+Shift+Space
+menu 2.7 sep 0 803 
+menu 2.8 popup 0 0 &Thumbnails
+menu 2.8.0 item 40255 0 T&humbnail
+menu 2.8.1 item 40256 0 &Detail
+menu 2.8.2 item 40300 0 &Matrix
+menu 2.9 popup 0 0 &Arrange Icons
+menu 2.9.0 item 40303 0 N&ame
+menu 2.9.1 item 40304 0 S&ize
+menu 2.9.2 item 40305 0 T&ype
+menu 2.9.3 item 40306 0 M&odified
+menu 2.9.4 item 40378 0 Da&te Taken
+menu 2.9.5 item 40307 0 Mo&re...
+menu 2.10 sep 0 803 
+menu 2.11 popup 0 0 Sho&w
+menu 2.11.0 item 40168 0 M&etadata\tCtrl+Shift+D
+menu 2.11.1 item 40402 0 More &Image Details
+menu 2.11.2 item 40403 0 Fewer I&mage Details
+menu 2.12 sep 0 803 
+menu 2.13 item 40180 0 &Refresh\tF5
+menu 3 popup 0 0 &Image
+menu 3.0 item 40147 0 &Previous Image
+menu 3.1 item 40142 0 &Next Image\tSpace
+menu 3.2 sep 0 803 
+menu 3.3 popup 0 0 &Scale
+menu 3.3.0 item 40128 0 S&cale to Fit
+menu 3.3.1 item 40366 0 Sc&ale to Fill
+menu 3.3.2 item 40129 0 Sca&le image Up
+menu 3.3.3 item 40127 0 Scal&e down
+menu 3.3.4 item 40124 0 Scale &to actual size (100%)
+menu 3.3.5 item 40126 0 Scale t&o half size
+menu 3.3.6 item 40125 0 Scale to &double
+menu 3.3.7 item 40418 0 &Toggle Scale
+menu 3.4 sep 0 803 
+menu 3.5 item 40470 0 &Edit\tCtrl+Shift+E OR F12
+menu 3.6 item 40032 0 &Reset Crop\tCtrl+K
+menu 3.7 item 40357 0 Rotate &Left\tCtrl+L
+menu 3.8 item 40359 0 Rotate R&ight\tCtrl+R
+menu 3.9 item 40474 0 &Compare Before and After\tCtrl+B
+menu 3.10 item 40472 0 &Discard Changes
+menu 3.11 sep 0 803 
+menu 3.12 item 40324 0 &Metadata
+menu 3.13 item 40082 0 Co&py Image
+menu 4 popup 0 0 &Print
+menu 4.0 item 40179 0 &Print\tCtrl+Shift+P
+menu 4.1 sep 0 803 
+menu 4.2 item 57607 0 P&rint...\tCtrl+P
+menu 4.3 item 57605 0 P&age Setup...
+menu 4.4 item 40058 0 &Save Contact Sheet
+menu 4.5 sep 0 803 
+menu 4.6 item 40117 0 Pr&evious Print Page
+menu 4.7 item 40118 0 &Next Print Page
+menu 5 popup 0 0 &Tools
+menu 5.0 item 40317 0 &Convert Images\tCtrl+F8
+menu 5.1 item 40321 0 &Loss-Less Jpeg
+menu 5.2 item 40462 0 &Resize Images
+menu 5.3 sep 0 803 
+menu 5.4 item 40157 0 &Options\tF6
+menu 6 popup 0 0 &Help
+menu 6.0 item 57667 0 &Help Topics\tF1
+menu 6.1 item 40080 0 &ImageWalker Home Page...
+menu 6.2 sep 0 803 
+menu 6.3 item 57664 0 &About ImageWalker...
+accel 0 b 41 57642
+accel 1 b 43 57634
+accel 2 f 43 40228
+accel 3 b 44 40035
+accel 4 f 44 40168
+accel 5 f 46 40185
+accel 6 b 49 40046
+accel 7 b 4c 40357
+accel 8 b 4b 40032
+accel 9 b 42 40474
+accel 10 b 4e 40010
+accel 11 f 4e 40176
+accel 12 f 45 40470
+accel 13 b 46 40331
+accel 14 b 4f 57601
+accel 15 f 4f 40336
+accel 16 b 50 57607
+accel 17 f 50 40179
+accel 18 b 52 40359
+accel 19 b 53 40041
+accel 20 f 53 40043
+accel 21 b 56 57637
+accel 22 3 8 40006
+accel 23 3 2e 40033
+accel 24 7 2e 57635
+accel 25 3 70 57667
+accel 26 3 7a 40184
+accel 27 3 7b 40470
+accel 28 3 71 40013
+accel 29 3 72 40331
+accel 30 7 73 40185
+accel 31 3 74 40180
+accel 32 3 75 40157
+accel 33 b 77 40317
+accel 34 b 2d 57634
+accel 35 7 2d 57637
+accel 36 13 25 40006
+accel 37 b d 40384
+accel 38 f d 40059
+accel 39 13 27 40008
+accel 40 3 20 40142
+accel 41 f 20 40184
+accel 42 13 26 40012
+accel 43 b 58 57635
+accel 44 f 58 40227
+accel 45 b 5a 40047
+toolbar 100 5600994d 0 1 71x30 26
+button 100 0 40185 21 4 12 0 Folders
+button 100 1 40331 50 4 12 1 Search
+button 100 2 40470 91 0 12 2 Edit
+button 100 3 40179 101 4 12 3 Print
+button 100 4 0 8 0 1 -1 -
+button 100 5 40006 6 0 18 -1 -
+button 100 6 40008 31 0 18 -1 -
+button 100 7 40012 37 4 10 -1 -
+button 100 8 0 8 0 1 -1 -
+button 100 9 40168 12 5 10 -1 -
+button 100 10 0 8 0 1 -1 -
+button 100 11 40047 60 0 10 -1 -
+button 100 12 40041 43 0 10 4 Save
+button 100 13 0 8 0 1 -1 -
+button 100 14 40147 26 4 10 -1 -
+button 100 15 40184 51 4 10 -1 -
+button 100 16 40142 27 4 10 -1 -
+button 100 17 0 8 0 1 -1 -
+button 100 18 40033 11 0 10 -1 -
+button 100 19 40180 40 4 10 -1 -
+button 100 20 0 8 0 1 -1 -
+button 100 21 40054 23 4 90 -1 -
+button 100 22 40053 8 0 90 -1 -
+button 100 23 40055 28 0 90 -1 -
+button 100 24 0 8 0 1 -1 -
+button 100 25 57667 25 4 10 -1 -
+toolbar 30006 4600994d 0 1 126x22 14
+button 30006 0 40185 21 4 12 0 Folders
+button 30006 1 40331 50 4 12 1 Search
+button 30006 2 40470 91 0 12 2 Edit
+button 30006 3 40179 101 4 12 3 Print
+button 30006 4 0 8 0 1 -1 -
+button 30006 5 57607 99 4 10 4 Print...
+button 30006 6 57605 35 0 10 -1 -
+button 30006 7 0 8 0 1 -1 -
+button 30006 8 40117 61 0 10 -1 -
+button 30006 9 40118 15 0 10 -1 -
+button 30006 10 0 8 0 1 -1 -
+button 30006 11 40058 75 0 10 5 Save Contact Sheet
+button 30006 12 0 8 0 1 -1 -
+button 30006 13 57667 25 4 10 -1 -
+toolbar 30011 4600994d 0 1 92x22 15
+button 30011 0 40185 21 4 12 0 Folders
+button 30011 1 40331 50 4 12 1 Search
+button 30011 2 40470 91 0 12 2 Edit
+button 30011 3 40179 101 4 12 3 Print
+button 30011 4 0 8 0 1 -1 -
+button 30011 5 40357 86 0 10 4 Rotate Left
+button 30011 6 40359 87 0 10 5 Rotate Right
+button 30011 7 0 8 0 1 -1 -
+button 30011 8 40474 19 0 12 6 Compare
+button 30011 9 0 8 0 1 -1 -
+button 30011 10 40041 43 0 10 7 Save
+button 30011 11 40043 71 0 10 8 Save As...
+button 30011 12 40472 60 0 10 9 Discard
+button 30011 13 0 8 0 1 -1 -
+button 30011 14 57667 25 4 10 -1 -
+toolbar 30023 5600894d 0 0 15x14 4
+button 30023 0 40300 0 4 0 0 -
+button 30023 1 40255 1 4 0 0 -
+button 30023 2 40256 2 4 0 0 -
+button 30023 3 40164 3 4 8 0 -
+# end
