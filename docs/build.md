@@ -283,14 +283,15 @@ To bypass platform startup entirely, run a writable scratch copy of the test exe
 as its only argument. The supported cases are `async_ownership`, `details_picture_fallback`, `dialog_chooser_input`,
 `dialog_picker_results`, `dialog_preview_strip`, `dialog_view_definitions`, `edit_command_preview`,
 `frame_keyboard_routing`, `frame_view_definitions`, `items_details_headers`, `items_f2_rename`, `items_fullscreen_monitor`,
-`items_minimap_tooltip`, `presentation_audio`, `presentation_video`, `scheduler_disposal`, `subtitle_sidecar_offers`,
-`title_path_completions`, and `view_list_completion`.
+`items_minimap_tooltip`, `audio_visualizer`, `presentation_audio`, `presentation_video`, `scheduler_disposal`, `subtitle_sidecar_offers`,
+`title_path_completions`, `view_list_completion`, and `window_bars`. The last mounts both bars on a synthetic
+window, offers an update in memory and checks the visible shortcuts across resize and fullscreen changes.
 The first-show cases mount frame, dialog and standalone document blocks without application callbacks. The chooser input case
 exercises the real Copy/Move and Open With callbacks on a synthetic
 host without launching a tool, transferring files, or opening a native picker. The picker results case posts synthetic
 Browse, Open File and Open Folder results to the real handlers and intercepts navigation and transfers. The preview
 case records real thumbnail draws in Copy/Move, Open With and the Delete confirmation, and checks texture cleanup
-on the synthetic host without approving Delete. The keyboard case sends Ctrl+F4 and Enter to the live task and Items
+on the synthetic host without approving Delete. The keyboard case sends Escape, Ctrl+F4 and Enter to the live task and Items
 callbacks on a detached window, intercepting window close and bypassing native clipboard, monitor and power calls.
 The Edit case sends E to the real Items view, decodes scratch PNGs, and checks the painted original and rotated pixels
 as selection changes and an older decode completes. It also checks that a refused filmstrip allocation leaves no partial

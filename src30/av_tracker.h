@@ -127,7 +127,7 @@ typedef struct iw3_tracker_tune_render iw3_tracker_tune_render;
    If non-NULL, optional_file is borrowed during load() (caller must keep it valid until load() completes).
    Returns NULL on allocation failure. Caller holds 1 reference; release with iw3_tracker_tune_render_release. */
 iw3_tracker_tune_render* iw3_tracker_tune_render_create(dd_string path, const dd_file_reader* optional_file);
-const iw3_tracker_tune_render* iw3_tracker_tune_render_retain(const iw3_tracker_tune_render* render);
+iw3_tracker_tune_render* iw3_tracker_tune_render_retain(iw3_tracker_tune_render* render);
 void iw3_tracker_tune_render_release(const iw3_tracker_tune_render* render);
 
 bool iw3_tracker_tune_render_load(iw3_tracker_tune_render* render);

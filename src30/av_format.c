@@ -2540,19 +2540,19 @@ bool iw3_av_format_decoder_open_reader(iw3_av_format_decoder* self, dd_file_read
 	}
 
 	const dd_string ext = sys_path_extension(path);
-	if (!iw3_is_rendered_audio_stream(reader.ctx) && iw3_is_tracker_extension(ext))
+	if (!iw3_is_rendered_audio_stream(reader.ctx) && (iw3_retro_is_rendered(path) || iw3_is_tracker_extension(ext)))
 	{
-		iw3_tracker_tune_render* tr = iw3_tracker_tune_render_create(path, &reader);
-		if (tr == NULL)
+		iw3_rendered_audio_stream* stream = iw3_retro_is_rendered(path) ? iw3_retro_rendered_stream(path, NULL, 0)
+		                                                                : NULL;
+		if (stream == NULL && iw3_is_tracker_extension(ext))
 		{
-			if (rendered_stream != NULL)
+			iw3_tracker_tune_render* tr = iw3_tracker_tune_render_create(path, &reader);
+			if (tr != NULL)
 			{
-				iw3_rendered_audio_stream_destroy(rendered_stream);
+				stream = iw3_open_tracker_audio_stream(tr);
+				iw3_tracker_tune_render_release(tr);
 			}
-			return false;
 		}
-		iw3_rendered_audio_stream* stream = iw3_open_tracker_audio_stream(tr);
-		iw3_tracker_tune_render_release(tr);
 		if (stream == NULL)
 		{
 			if (rendered_stream != NULL)
@@ -5635,13 +5635,10 @@ static int media_ffmpeg_input_open(media_ffmpeg_input* self, dd_string path, con
 		return AVERROR(EIO);
 	}
 
-	enum
-	{
-		BUF_SIZE = 128 * 1024
-	};
-	uint8_t* io_buf = (uint8_t*)av_malloc(BUF_SIZE);
+	const int buf_size = self->rendered != NULL ? (int)IW3_RENDERED_AUDIO_MAX_READ_BYTES : (128 * 1024);
+	uint8_t* io_buf = (uint8_t*)av_malloc((size_t)buf_size);
 	self->format = avformat_alloc_context();
-	self->buffer = io_buf != NULL ? avio_alloc_context(io_buf, BUF_SIZE, 0, self, media_io_read, NULL, media_io_seek)
+	self->buffer = io_buf != NULL ? avio_alloc_context(io_buf, buf_size, 0, self, media_io_read, NULL, media_io_seek)
 	                              : NULL;
 	if (self->buffer == NULL || self->format == NULL)
 	{
@@ -5664,7 +5661,16 @@ static int media_ffmpeg_input_open(media_ffmpeg_input* self, dd_string path, con
 		return AVERROR(ENOMEM);
 	}
 
-	const int opened = avformat_open_input(&self->format, NULL, NULL, NULL);
+	const AVInputFormat* fmt = self->rendered != NULL ? av_find_input_format("wav") : NULL;
+	AVDictionary* open_opts = NULL;
+	if (self->rendered != NULL)
+	{
+		(void)av_dict_set_int(&open_opts, "max_size", IW3_RENDERED_AUDIO_PACKET_BYTES, 0);
+		self->format->probesize = IW3_RENDERED_AUDIO_MAX_READ_BYTES;
+		self->format->max_analyze_duration = AV_TIME_BASE / 20;
+	}
+	const int opened = avformat_open_input(&self->format, NULL, fmt, &open_opts);
+	av_dict_free(&open_opts);
 	if (opened < 0)
 	{
 		return opened;

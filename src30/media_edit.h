@@ -399,10 +399,9 @@ typedef struct iw3_av_remux_result
 	char error[IW3_LINE_CAP];
 } iw3_av_remux_result;
 
-/* Copies compressed packets from source to destination applying edits without re-encoding.
-   cancel may be NULL. Safe from worker threads. */
-iw3_av_remux_result iw3_av_remux(dd_string source, dd_string destination, const iw3_av_edits* edits,
-                                 const iw3_cancel* cancel, uint32_t cancel_gen);
+/* On success the caller owns a new staged file beside destination, named in stage. */
+iw3_av_remux_result iw3_av_remux_stage(dd_string source, dd_string destination, dd_slice_u8 stage,
+                                       const iw3_av_edits* edits, const iw3_cancel* cancel, uint32_t cancel_gen);
 
 typedef enum iw3_av_index_move
 {

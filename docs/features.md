@@ -68,28 +68,39 @@ Linux and macOS; [known-issues.md](known-issues.md#imagewalker-30-on-linux) list
 
 ### The window
 
-- **The title bar**: ImageWalker's icon and name, the name hidden in a window narrower than 540 pixels; Back,
+- **The title bar**: ImageWalker's icon and name; Back,
   Forward, Parent folder and Refresh; the folder's path as breadcrumbs, each part opening its folder and each chevron
   listing its subfolders, with a path typed in their place; the Favorite star, which adds the folder to the side bar
   or removes it; Open folder; and "..." (**Settings and more**, Alt+F). While a task is open, the title names it
-  beside a **Close** button.
+  beside a **Close** button. As the bar narrows the name gives way first, leaving the icon. The update notice,
+  Favorite, Refresh, Forward, Open folder and Parent then give way in order, keeping Back, the path, the menu
+  and the window buttons available.
 - **The side bar** down the left edge, each icon named in a tooltip: Folders, which shows or hides the folder tree;
   Edit, Convert, Rename and Full screen; then the places - Pictures, Videos, Music, Documents, Desktop and Downloads
-  among them - and the starred folders, which overflow into a menu when the window is short.
+  among them - and the starred folders, which overflow into a menu when the window is short. A subtle tint and a
+  short line on the left mark active buttons.
 - **The folder tree** lists the drives, or on Linux the home folder, the volumes and the file system. Selecting a
   folder shows it; Left, Right, + and - close and open folders; its context menu holds Open folder, Refresh, Copy to
   folder and Move to folder; F5 in the tree lists the drives again.
+- **Pane dividers** beside the folder tree and media preview have a three-dot resize grip. When a pane overflows,
+  the top 40% of the divider resizes it and the bottom 60% scrolls it. Otherwise the whole divider resizes it.
+- **Verbose metadata** shows values beside their names. Use the chevron or Right to expand long text, a picture
+  or hexadecimal data in place. Left collapses it. Copy includes the full text even when the row is closed.
 - **The status bar**: Show on another screen, when there is a second screen, then Options, Playback options, Tools
   and Open with; the status, with Undo after a drop, and the progress; Zoom out, Fit and Zoom in; filters that show
   only photos, videos or audio; Sort; Details and Thumbnails; and the item size, from 64 to 256 pixels. While a task
-  is   open, it holds the task's commands and Cancel. Zoom out returns to Fit and restores the surrounding panes when the
+  is open, it holds the task's commands and Cancel. A short bar gives up labels and shortcuts before Playback,
+  Undo or progress. Zoom out returns to Fit and restores the surrounding panes when the
   picture reaches its fitted size.
-- **Settings and more**, the main menu: Open folder, Open file, Forward, Parent folder and Refresh; Cut, Copy and
+- **Settings and more**, the main menu: Open folder, Open file, Forward, Parent folder, Refresh and Favorite; Cut, Copy and
   Paste in one row, and Zoom out, the zoom, Zoom in and Full screen in another; Play, Slideshow and Mute; Edit image,
   Convert or resize and Batch rename; the Tools and Organize menus; Settings, Open with, Playback options and Help;
   and Exit. Settings holds the theme, the layout - the folder tree, the side bar, verbose metadata, full screen file
-  properties, the full screen filmstrip and Show on another screen - and Options. Help holds the user guide,
-  **Tool configuration...**, **Check for updates...** and About. A dimmed item says why.
+  properties, the full screen filmstrip and Show on another screen - Details, Thumbnails, Fit, Sort, media filters
+  and Options. Help holds the user guide, **Tool configuration...**, any update notice, **Check for updates...**
+  and About. A dimmed item says why.
+- **Check for updates...** uses the daily check if it is still running. A newer version offers the download page
+  or **Not now** to hide the notice for a week. A failed check leaves the last known version intact.
 - **Options**: the appearance - Follow the system, Light or Dark; the format a pasted image is saved as - PNG, JPEG,
   WebP, JPEG XL or AVIF; checking for updates; and sending crash reports.
 - **The theme** is Light or Dark, following the system's unless Options or Settings chooses one; a Windows contrast
@@ -104,6 +115,8 @@ Linux and macOS; [known-issues.md](known-issues.md#imagewalker-30-on-linux) list
   the list's width, or as detail rows, and pressing its heading switches it. K and the status bar's Details turn
   every group to details, or all back; Shift+K switches the focused item's group; Thumbnails turns every group to
   thumbnails. Detail rows show the item's type icon until a thumbnail is available.
+- Names and the overview use yellow for folders, green for images, blue for video, purple for audio and grey for
+  documents. Blue marks in the overview locate selected items.
 - Sort by name, date modified, type, size, dimensions or duration. In Details, click a column heading to sort
   all groups or reverse the current sort. Narrow lists keep the most useful columns for each group.
 - When the items overflow the list, its scroll bar is an overview of them. Hover over a group in the overview to see
@@ -128,7 +141,7 @@ Linux and macOS; [known-issues.md](known-issues.md#imagewalker-30-on-linux) list
 - **Two photos, two videos or two sounds** are compared as A and B - size, dates, dimensions, duration, rating,
   camera, lens, exposure, codec, location, tags, the sound, album, artist, copyright, people, description, comment and
   synopsis - with = where B's value equals A's. Each side can be pinned, unselected or deleted, and Flip swaps them.
-  Hover over the gap between two fitted photos to reveal the divider. Hold and drag it to compare both photos fitted
+  A three-dot divider separates two fitted photos. Hold and drag it to compare both photos fitted
   across the view; release or press Escape to return to side by side without changing the selection.
   **Split compare** (C) separately toggles the split layout, and two videos play frame against frame.
 - **Pin item for comparison** (P) holds the focused item, so that selecting another compares the two; clicking its pin
@@ -138,14 +151,22 @@ Linux and macOS; [known-issues.md](known-issues.md#imagewalker-30-on-linux) list
 ### Full screen and another screen
 
 - F11 or Ctrl+Shift+Space shows the selection full screen; so does double-clicking a photo, video or sound, which also
-  ends a slideshow. One fitted photo or video uses the whole client area. Its description, if present, sits in a
-  padded panel on the left. The center uses the same selection heading and inline property styling as Items, with
-  **Zoom presets** for photos, **Slideshow**, and **Exit full screen** in place of editing and file tools. Videos keep
-  their playback controls. A single row of thumbnails in the bottom-right third keeps the current item centered.
-  Drag the top rail up for fewer, larger thumbnails, or click a thumbnail to select that item. The controls fade after
+  ends a slideshow. A fitted photo, video or audio monitor uses the client area. Its description, if present, sits in a
+  padded panel in the left 30%. The panel backgrounds are translucent. The center 40% uses the same selection
+  heading and inline property styling as Items, with
+  **Zoom presets** and rotation for photos, **Slideshow**, and **Exit full screen**. The buttons wrap in groups
+  when the heading runs out of space. Videos and sounds keep
+  their playback controls above the heading. A single row of whole thumbnails in the right 30% keeps the current item centered.
+  Drag the top rail up for fewer, larger thumbnails, or click a thumbnail to select that item. Photo and video controls fade after
   five seconds without pointer motion and return on movement without resizing the picture.
-- The sound visualizer and SID and tracker monitors grow when there is room and shrink as the window narrows or gets
-  shorter. Zoom and comparisons use their own layouts.
+- The sound visualizer colours each stereo pair by frequency and level. The bars follow playback rather than
+  decoded sound waiting to play, and stay low during quiet passages. The band sits centred with margins and
+  grows in whole steps up to 768 by 288 pixels. The visualizer, SID and tracker monitors share video's full-screen
+  title, properties, playback controls and filmstrip. Below 720 DIP the playback row moves to a separate strip,
+  hiding the clocks only below 320 DIP. File properties switches between the monitor and its details.
+  Audio controls stay visible. The SID monitor is centred in the space above them.
+  Compact previews keep complete tracker rows or SID voices; click Full screen if
+  the preview is too small. Zoom and comparisons use their own layouts.
 - **Show on another screen** shows the selection full screen on a second screen: a photo, a video with its subtitles,
   a comparison or a collage, a running Commodore 64, a SID tune's or a tracker module's monitor, or a sound's
   visualizer. A photo zooms there apart from the window, and each screen frames on the picture what the other shows of
@@ -159,8 +180,10 @@ Linux and macOS; [known-issues.md](known-issues.md#imagewalker-30-on-linux) list
 
 - Videos and sounds play in the selection panel, full screen and the slideshow, with play and pause, the time, a
   scrubber that shows a video's picture under the pointer, the volume, and a menu of the video tracks, audio tracks and
-  subtitles. In the selection panel, the timeline fills the space between elapsed and total time, and Playback
-  options is an icon button. Sounds show their visualizer or music monitor in the same preview area as photos.
+  subtitles. The scrubber reserves a compact frame while the preview loads so the time stays in place.
+  Audio shows the time alone. In Items, **Edit**, **Open with** and **Tools** align right across from the title when they fit. Properties
+  and any description follow. Sounds use the same preview area as photos. When comparing videos the preview
+  keeps its height as new frames arrive, so the timeline stays under the pointer.
 - **Playback options**: the volume - Mute, 25%, 50%, 75%, 100% or 200%; **Autoplay selected media**; **Continue with
   the next item**; **Resume playing media from last position**; repeating all, one or none; and the audio output.
 - When a video or sound ends, the next photo, video or sound follows if Continue is on or a slideshow runs, and
@@ -174,15 +197,21 @@ Linux and macOS; [known-issues.md](known-issues.md#imagewalker-30-on-linux) list
 ### Commodore 64, SID tunes, tracker modules and documents
 
 - **A Commodore 64 disk, tape, cartridge or program** (`.d64`, `.d71`, `.d81`, `.t64`, `.crt`, `.prg`, `.p00`) is
-  listed as the C64 lists it, in its blue; a cartridge is drawn as one, with its title on its label. Pressing an entry
-  that runs, or **Start**, runs it on lib64's emulator, its picture scaled to a whole multiple where that keeps at
-  least 0.8 of the fit. The arrows and Space are the joystick, in the port its button names; Page Up is RESTORE and
+  listed as the C64 lists it, in its blue; a cartridge is drawn as one, with its title on its label. Scroll to a
+  program, select it and press **Start** to run it on lib64's emulator. The picture fills the space above the centred
+  Back and joystick buttons without stretching. The arrows and Space are the joystick, in the port its button names; Page Up is RESTORE and
   Pause or F9 RUN/STOP; Escape stops it.
 - **A SID tune** plays as a sound does, with a chip for each of its tunes ("Tune N of M"), each voice's waveform,
   note, envelope and ADSR with Mute and Solo, and the output, the filter, the volume and the register writes.
 - **A tracker module**, in any format libopenmpt reads, plays as a sound does, with its pattern grid, each channel's
   level with Mute and Solo, Follow, and its samples and instruments.
-- **Any other file** shows its first 256 KB: Markdown laid out, CSV in columns, code coloured, or a hex dump.
+- **Documents** show the first 256 KiB above properties. **Full screen** expands the reader; Escape leaves it. Switch between
+  Markdown or CSV **Preview**, **Text** and **Hex**. Code has line numbers; **Wrap** changes line wrapping.
+  CSV with multiline fields, over 16 columns, over 4096 lines or lines longer than 16 KiB opens as text.
+- **ZIP** lets you browse folders, sizes and dates without decompressing members. Open an unencrypted stored
+  or deflated entry to preview its first 256 KiB in memory. **Back** returns to the containing folder or moves
+  up one level. Split archives, ZIP64 and central directories
+  larger than 4 MiB are not supported. Commodore previews read complete images up to 1 MiB.
 
 ### Keys
 
@@ -191,9 +220,9 @@ Linux and macOS; [known-issues.md](known-issues.md#imagewalker-30-on-linux) list
 | Alt+Left, Alt+Right, Alt+Up | Back, Forward, Parent folder |
 | Backspace | Back |
 | F5, Ctrl+O | Refresh, Open file |
-| Enter | Open a folder; show photos, videos or sounds full screen, or advance one item when already full screen; Open with for other files; with nothing selected, select the next item without opening a folder or skipping an item |
+| Enter | With no selection, select the next item for preview only. Otherwise open a folder, show media full screen, advance one item in full screen, or use Open with for other files |
 | Ctrl+Enter, Shift+Enter | Open with, Show in file browser |
-| Space, Shift+Space | Play or pause, or stop a slideshow; Slideshow |
+| Space, Shift+Space | Play or pause, or stop a slideshow. Space alone does nothing on a still photo at rest. Shift+Space toggles Slideshow |
 | F11, Ctrl+Shift+Space | Full screen |
 | Escape | Dismiss the active control, return focus from the bars or folder tree to the main view, or back out one step |
 | Ctrl+F4 | Back out; if there is no step left, close the active task or exit from Items |
@@ -239,9 +268,10 @@ side.
 
 ### Reports and agents
 
-- After a crash, the next start sends a report - the crashed run's log, and on Windows a minidump - to diffractor.com,
+- After a crash, the next desktop start sends a report and, on Windows when available and small enough, a minidump
+  to diffractor.com. Logs stay local and record the outcome. Reports are sent by default
   unless Options' **Send crash reports to help fix them** is cleared. The self-test, a `-profile:` run, a screenshot and
-  an agent session without the `network` permission send none. No photo, video or other file is uploaded;
+  an agent session send none. The Store build leaves reporting to Windows. No media file is uploaded;
   [imagewalker.com/legal](https://imagewalker.com/legal) says what a report holds.
 - An agent session (`-mcp`) drives the window over the Model Context Protocol, as Diffractor's does; [mcp.md](mcp.md)
   lists its tools.

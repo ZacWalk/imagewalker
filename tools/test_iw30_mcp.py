@@ -425,6 +425,36 @@ def check_playback(exe, work, checks):
             if not good:
                 log, _ = session.call("log_read", {"lines": 20})
                 print(text_of(log))
+
+        def wait_for_recording():
+            # Media inspection can outlast window idleness. Save As becomes available
+            # once the recording is editable; Save stays disabled until a trim is made.
+            deadline = time.monotonic() + 15
+            while True:
+                task = structured(session.call("task_state")[0])
+                enabled = {c["name"] for c in task.get("commands", []) if c["enabled"]}
+                no_output = not has_audio and task.get("status", "").startswith("No usable audio output.")
+                if (not task.get("busy") and "edit_save_as" in enabled and "edit_save" not in enabled and
+                        (task.get("status") == "tone.wav" or no_output)):
+                    return True
+                if time.monotonic() >= deadline:
+                    print("Recording not ready:", task.get("status"), enabled)
+                    return False
+                time.sleep(0.1)
+
+        # Leave Edit's reopened audio output live until application shutdown.
+        session.call("ui_input", {"keys": ["f11"]})
+        session.call("select", {"names": ["tone.wav"]})
+        session.call("command_run", {"command": "edit"})
+        checks.check(wait_for_recording(), "Edit has inspected the recording before trimming")
+        session.call("ui_input", {"keys": ["right", "o"]})
+        result, failed = session.call("command_run", {"command": "edit_save"})
+        if failed:
+            print(text_of(result))
+        checks.check(not failed and wait_for_recording(), "Edit reopens the saved recording")
+        with wave.open(os.path.join(media, "tone.wav"), "rb") as saved:
+            seconds = saved.getnframes() / saved.getframerate()
+        checks.check(4.9 < seconds < 5.1, f"Edit saved the marked audio before exit ({seconds}s)")
     finally:
         checks.check(session.close() == 0, "the playback session closes cleanly")
 
@@ -526,9 +556,10 @@ def main():
             session.idle()
             nodes = structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
             names = [n.get("name") for n in nodes]
-            prop = "xmp:CreatorTool: Panel fixture"
-            checks.check(any(n.get("role") == "tree_item" and n.get("name") == prop for n in nodes) and
-                         "Raw data" not in names, "the XMP block opens to its parsed properties instead of raw bytes")
+            prop = "xmp:CreatorTool"
+            checks.check(any(n.get("role") == "tree_item" and n.get("name") == prop and
+                             n.get("text") == "Panel fixture" for n in nodes),
+                         "the XMP block opens to its parsed properties")
             panel = ("Metadata", "Copy to clipboard", prop, "Hide detailed metadata")
             checks.check(all(name in names for name in panel) and sorted(panel, key=names.index) == list(panel),
                          "the metadata title and Copy precede the properties, and the Hide link follows them")
@@ -538,7 +569,8 @@ def main():
                 session.call("act", {"view": "items", "id": ifd["id"], "key": ifd["key"], "action": "expand"})
                 nodes = structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
                 names = {n["name"] for n in nodes if n.get("role") == "tree_item"}
-                checks.check({"XMLPacket", "xmp:CreatorTool: EXIF fixture"} <= names,
+                checks.check("XMLPacket" in names and any(n.get("name") == prop and n.get("text") == "EXIF fixture"
+                                                         for n in nodes),
                              "the EXIF XMLPacket expands into its own properties")
             session.call("select", {"names": ["malformed.png"]})
             session.idle()
@@ -546,15 +578,12 @@ def main():
             raw = next((n for n in nodes if n.get("role") == "tree_item" and n.get("name") == "Raw data"), None)
             checks.check(raw is not None, "malformed XMP still offers its raw bytes")
             if raw:
-                session.call("act", {"view": "items", "id": raw["id"], "key": raw["key"], "action": "select"})
+                _, failed = session.call("act", {"view": "items", "id": raw["id"], "key": raw["key"], "action": "expand"})
                 nodes = structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
-                detail = next((n for n in nodes if n.get("role") == "document"), None)
-                if detail:
-                    session.call("act", {"view": "items", "id": detail["id"], "key": 1, "action": "scroll"})
-                    nodes = structured(session.call("snapshot", {"view": "items"})[0]).get("nodes", [])
-                checks.check(detail is not None and any(n["id"] == detail["id"] and
-                             "3C 69 6E" in n.get("text", "").upper() for n in nodes),
-                             "the raw bytes are revealed in the selection pane's scroll area")
+                expanded = 0x0100  # UI_STATE_EXPANDED
+                checks.check(not failed and any(n["id"] == raw["id"] and n.get("key") == raw["key"] and
+                             n.get("text") == "11 bytes" and n["state"] & expanded for n in nodes),
+                             "the raw XMP row expands inline with the fixture's byte count")
             footer = next((n for n in nodes if n.get("name") == "Hide detailed metadata"), None)
             if footer:
                 session.call("act", {"view": "items", "id": footer["id"], "action": "press"})
@@ -931,8 +960,8 @@ def main():
             session.idle()
             compact_title = session.control_ids("title")
             checks.check("title/crumb/Photos" in compact_title and "title/button/Settings and more" in compact_title and
-                         "title/button/Forward" not in compact_title,
-                         "the compact caption retains the breadcrumb and menu while folding auxiliary navigation")
+                         "title/button/Parent folder" in compact_title,
+                         f"the compact caption retains the breadcrumb, parent and menu ({compact_title})")
             session.call("command_run", {"command": "edit"})
             session.idle()
             task_title = session.control_ids("title")
@@ -997,7 +1026,7 @@ def main():
             copy_dlg, _ = session.call("command_run", {"command": "copy_to_folder"})
             copy_dialogs = structured(copy_dlg).get("dialogs", [])
             copy_rows = [r.get("text", "") for r in (copy_dialogs[0].get("rows", []) if copy_dialogs else [])]
-            checks.check(len(copy_dialogs) == 1 and copy_dialogs[0].get("title") == "Copy to folder" and
+            checks.check(len(copy_dialogs) == 1 and copy_dialogs[0].get("title") == "Copy to" and
                          any(same_path(r, holiday) for r in copy_rows),
                          "Copy to folder opens Diffractor-style search dialog predicting the Holiday subfolder")
             filtered, _ = session.call("dialog_respond", {"fields": {"Search": "hol"}})
@@ -1020,7 +1049,7 @@ def main():
             move_dlg, _ = session.call("command_run", {"command": "move_to_folder"})
             move_dialogs = structured(move_dlg).get("dialogs", [])
             move_rows = [r.get("text", "") for r in (move_dialogs[0].get("rows", []) if move_dialogs else [])]
-            checks.check(len(move_dialogs) == 1 and move_dialogs[0].get("title") == "Move to folder" and
+            checks.check(len(move_dialogs) == 1 and move_dialogs[0].get("title") == "Move to" and
                          bool(move_rows) and same_path(move_rows[0], holiday),
                          "Move to folder opens with Holiday predicted first from recent destinations")
             session.call("dialog_respond", {"cancel": True})
@@ -1030,7 +1059,7 @@ def main():
             open_dlg, _ = session.call("ui_act", {"id": "canvas/button/Open with"})
             open_dialogs = structured(open_dlg).get("dialogs", [])
             open_rows = [r.get("text", "") for r in (open_dialogs[0].get("rows", []) if open_dialogs else [])]
-            checks.check(len(open_dialogs) == 1 and open_dialogs[0].get("title") == "Open with app or tool" and
+            checks.check(len(open_dialogs) == 1 and open_dialogs[0].get("title") == "Open with" and
                          "Convert or Resize" in open_rows and "Photo Edit" in open_rows,
                          "the photo's Open with button opens the search dialog listing apps and built-in tools")
             ow_filtered, _ = session.call("dialog_respond", {"fields": {"Search": "conv"}})

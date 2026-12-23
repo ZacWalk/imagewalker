@@ -13,15 +13,16 @@
 #include "app_version.h"
 #include "libdesktop/sys/crash.h"
 #include "libdesktop/sys/info.h"
-#include "libdesktop/sys/sync.h"
 #include "libdesktop/web/client.h"
 
 #include <stdio.h>
 #include <zlib.h>
 
-static sys_mutex g_collected_mutex;
-static web_crash_reports g_collected_reports;
-static web_crash_policy g_collected_policy;
+static void crash_log(void* ctx, dd_string line)
+{
+	(void)ctx;
+	iw3_log(iw3_cs("crash reports"), line);
+}
 
 static uint32_t crc32c_bytes(dd_view_u8 data)
 {
@@ -87,7 +88,9 @@ web_crash_destination iw3_crash_report_destination(void)
 	memset(&dest, 0, sizeof dest);
 	dest.host = iw3_cs("diffractor.com");
 	dest.product = iw3_cs("ImageWalker");
-	dest.app_stem = iw3_cs("imagewalker30");
+	dest.app_stem = iw3_cs("imagewalker 3.0");
+	dest.log.write = crash_log;
+	dest.release_field = iw3_cs("diffractor");
 	dest.deflate.compress = iw3_deflate_raw;
 	dest.alloc = iw3_alloc();
 	return dest;
@@ -137,49 +140,32 @@ void iw3_keep_crash_report_text(bool reports)
 	sys_crash_set_text(text);
 }
 
-void iw3_collect_crash_reports(web_crash_reports* reports, const web_crash_policy* policy)
+dd_status iw3_send_pending_crash_reports(dd_string folder, web_crash_policy policy,
+                                         const web_crash_transport* transport)
 {
-	LD_CHECK(reports != NULL);
-	LD_CHECK(policy != NULL);
-
-	if (iw3_store_build() || reports->len == 0)
+	if (iw3_store_build() || !policy.run_may_report)
 	{
-		return;
+		return DD_OK;
 	}
 
-	sys_mutex_lock_exclusive(&g_collected_mutex);
-	web_crash_reports_free(&g_collected_reports);
-	g_collected_reports = *reports;
-	memset(reports, 0, sizeof *reports);
-	g_collected_policy = *policy;
-	sys_mutex_unlock_exclusive(&g_collected_mutex);
-}
-
-size_t iw3_send_collected_crash_reports(void)
-{
-	if (iw3_store_build())
+	web_crash_destination dest = iw3_crash_report_destination();
+	dd_arena scratch;
+	dd_arena_init_growable(&scratch, dest.alloc, 16384);
+	web_crash_reports reports = {0};
+	dd_status status = web_crash_read_pending(folder, dest.app_stem, &scratch, dest.alloc, &reports, NULL);
+	dd_arena_free(&scratch);
+	if (status == DD_OK && reports.len != 0)
 	{
-		return 0;
+		if (transport != NULL)
+		{
+			dest.transport = *transport;
+		}
+		else
+		{
+			policy.online = policy.user_allows && web_is_online();
+		}
+		status = web_crash_send(&reports, &policy, &dest, NULL, NULL);
 	}
-
-	web_crash_reports reports;
-	web_crash_policy policy;
-
-	sys_mutex_lock_exclusive(&g_collected_mutex);
-	reports = g_collected_reports;
-	memset(&g_collected_reports, 0, sizeof g_collected_reports);
-	policy = g_collected_policy;
-	sys_mutex_unlock_exclusive(&g_collected_mutex);
-
-	if (reports.len == 0)
-	{
-		return 0;
-	}
-
-	policy.online = web_is_online();
-	const web_crash_destination dest = iw3_crash_report_destination();
-	size_t sent = 0;
-	(void)web_crash_send(&reports, &policy, &dest, &sent, NULL);
 	web_crash_reports_free(&reports);
-	return sent;
+	return status;
 }

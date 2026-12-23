@@ -29,7 +29,7 @@
 enum
 {
 	IW3_TRACKER_NATURAL_ROWS = 21,
-	IW3_TRACKER_LEAST_ROWS = 5
+	IW3_TRACKER_MAX_ROWS = 126
 };
 
 static const float IW3_TRACKER_SILENCED_ALPHA = 0.45f;
@@ -55,11 +55,11 @@ static ld_rect trk_rect_inflate(ld_rect r, int32_t dx, int32_t dy)
 	return (ld_rect){r.left - dx, r.top - dy, r.right + dx, r.bottom + dy};
 }
 
-static ld_rectf trk_rect_to_dips(ld_rect r, float scale)
+static ld_rectf trk_rect_to_dips(const iw3_tracker_monitor_state* s, ld_rect r)
 {
-	const float s = scale > 0.0f ? scale : 1.0f;
-	return (ld_rectf){(float)r.left / s, (float)r.top / s, (float)(r.right - r.left) / s,
-	                  (float)(r.bottom - r.top) / s};
+	const float scale = s->layout_scale > 0.0f ? s->layout_scale : 1.0f;
+	return (ld_rectf){(float)(r.left - s->bounds.left) / scale, (float)(r.top - s->bounds.top) / scale,
+	                  (float)(r.right - r.left) / scale, (float)(r.bottom - r.top) / scale};
 }
 
 static bool trk_part_eq(iw3_tracker_part a, iw3_tracker_part b)
@@ -206,7 +206,7 @@ iw3_tracker_grid_fit iw3_tracker_fit_grid(dd_string cell, int32_t channels, doub
 	fit.detail = IW3_TRACKER_CELL_FULL;
 	fit.cell_chars = 0;
 	fit.visible_channels = 0;
-	if (channels <= 0 || char_width <= 0.0)
+	if (channels <= 0 || char_width <= 0.0 || width <= 0.0)
 	{
 		return fit;
 	}
@@ -220,9 +220,10 @@ iw3_tracker_grid_fit iw3_tracker_fit_grid(dd_string cell, int32_t channels, doub
 		fit.detail = order[i];
 		fit.cell_chars = (int32_t)s.len;
 
-		const int32_t shown = (int32_t)((width + char_width) / ((double)(fit.cell_chars + 1) * char_width));
-		fit.visible_channels = iw3_clamp_i32(shown, 1, channels);
-		if (shown >= channels)
+		const double shown = (width + char_width) / ((double)(fit.cell_chars + 1) * char_width);
+		const int32_t limit = iw3_min_i32(channels, IW3_TRACKER_MAX_VISIBLE_CHANNELS);
+		fit.visible_channels = shown >= (double)limit ? limit : (int32_t)shown;
+		if (fit.visible_channels == limit)
 		{
 			break;
 		}
@@ -301,21 +302,25 @@ typedef struct tracker_frame_heights
 	int32_t status;
 	int32_t header;
 	int32_t gap;
+	int32_t follow;
+	int32_t arrow;
+	int32_t toggle;
 	bool stacked_toggles;
 } tracker_frame_heights;
 
-static int32_t toggle_size(const iw3_tracker_monitor_state* s, float scale)
+static int32_t frame_height(tracker_frame_heights f)
 {
-	return iw3_min_i32(iw3_px(16.0, (double)scale), s->line_height + iw3_px(4.0, (double)scale));
+	return f.pad * 2 + f.status + f.gap * 3 + f.header;
 }
 
 static tracker_frame_heights measure_frame(iw3_tracker_monitor_state* s, draw_text_cache* text, float scale,
-                                           int32_t width)
+                                           int32_t width, bool compact)
 {
 	tracker_frame_heights f;
 	memset(&f, 0, sizeof f);
-	f.pad = iw3_px((double)IW3_MONITOR_PANEL_PADDING, (double)scale);
-	f.gap = iw3_max_i32(2, iw3_px(4.0, (double)scale));
+	s->font_scale = scale;
+	f.pad = iw3_px(compact ? 2.0 : (double)IW3_MONITOR_PANEL_PADDING, (double)scale);
+	f.gap = iw3_max_i32(1, iw3_px(compact ? 2.0 : 4.0, (double)scale));
 
 	const draw_font code_font = iw3_monitor_font_code(text, scale);
 	s->line_height = iw3_monitor_line_height(text, code_font);
@@ -330,7 +335,7 @@ static tracker_frame_heights measure_frame(iw3_tracker_monitor_state* s, draw_te
 	f.status = s->line_height + iw3_px(6.0, (double)scale);
 
 	const int32_t digits = pattern_rows(s) > 256 ? 3 : 2;
-	s->numbers_width = iw3_round_i32(s->char_width * (double)(digits + 1));
+	s->numbers_width = (int32_t)ceil(s->char_width * (double)(digits + 1));
 	const int32_t channels_width = iw3_max_i32(0, width - f.pad * 2 - s->numbers_width);
 	s->fit = iw3_tracker_fit_grid(tracker_cell_sample(s), s->channel_count, (double)channels_width, s->char_width);
 
@@ -340,52 +345,98 @@ static tracker_frame_heights measure_frame(iw3_tracker_monitor_state* s, draw_te
 		return f;
 	}
 
-	const int32_t tog = toggle_size(s, scale);
-	f.stacked_toggles = (double)s->fit.cell_chars * s->char_width < (double)(tog * 2 + f.gap);
-	f.header = s->line_height + f.gap + tog + (f.stacked_toggles ? f.gap + tog : 0);
+	const draw_font dlg_font = iw3_monitor_font_dialog(text, scale);
+	f.status = iw3_max_i32(f.status, iw3_monitor_line_height(text, dlg_font) + f.gap);
+	f.follow = iw3_monitor_measure_text(text, dlg_font, DRAW_TEXT_SINGLE_LINE, iw3_cs("Follow"), 10000).width +
+	           f.gap * 2;
+	if (s->fit.visible_channels < s->channel_count)
+	{
+		f.arrow = f.status + f.gap;
+	}
+	f.toggle = iw3_max_i32(iw3_px(16.0, (double)scale),
+	                       iw3_monitor_line_height(text, iw3_monitor_font_icon(text, scale)));
+	f.stacked_toggles = (double)s->fit.cell_chars * s->char_width < (double)(f.toggle * 2 + f.gap);
+	f.header = s->line_height + (f.gap + f.toggle) * (f.stacked_toggles ? 2 : 1);
 	return f;
+}
+
+static bool frame_fits(const iw3_tracker_monitor_state* s, tracker_frame_heights f, int32_t width, int32_t height)
+{
+	const int32_t controls = f.follow + (f.arrow > 0 ? f.arrow * 2 + f.gap * 2 : 0);
+	return height >= frame_height(f) + s->row_height && width >= f.pad * 2 + controls &&
+	       (s->channel_count == 0 || s->fit.visible_channels > 0);
 }
 
 static void arrange_tracker(iw3_tracker_monitor_state* s, draw_text_cache* text, float scale, ld_rect r)
 {
 	s->bounds = r;
 	s->layout_scale = scale;
-	const tracker_frame_heights f = measure_frame(s, text, scale, r.right - r.left);
-	const ld_rect inner = trk_rect_inflate(r, -f.pad, -f.pad);
-	const int32_t pad2 = iw3_px(4.0, (double)scale);
-
-	s->status = (ld_rect){inner.left, inner.top, inner.right, inner.top + f.status};
+	const int32_t width = r.right - r.left;
+	const int32_t height = r.bottom - r.top;
+	tracker_frame_heights f = measure_frame(s, text, scale, width, false);
+	if (!frame_fits(s, f, width, height))
+	{
+		f = measure_frame(s, text, scale, width, true);
+	}
+	else
+	{
+		/* Use discrete sizes to avoid creating a new font at every pixel of a resize. */
+		const int32_t visible = s->fit.visible_channels;
+		const int32_t natural = frame_height(f) + IW3_TRACKER_NATURAL_ROWS * s->row_height;
+		for (int32_t step = 8; step > 4; --step)
+		{
+			const float enlarged = scale * (float)step / 4.0f;
+			if (height < natural * step / 4 || width < iw3_px(640.0, (double)enlarged))
+			{
+				continue;
+			}
+			f = measure_frame(s, text, enlarged, width, false);
+			if (s->fit.visible_channels >= visible && frame_fits(s, f, width, height) &&
+			    height >= frame_height(f) + IW3_TRACKER_NATURAL_ROWS * s->row_height)
+			{
+				break;
+			}
+			f = measure_frame(s, text, scale, width, false);
+		}
+	}
 	s->follow = (ld_rect){0, 0, 0, 0};
 	s->previous_channels = (ld_rect){0, 0, 0, 0};
 	s->next_channels = (ld_rect){0, 0, 0, 0};
+	s->too_small = !frame_fits(s, f, width, height);
+	if (s->too_small)
+	{
+		s->status = s->header = s->grid = (ld_rect){0};
+		s->visible_header_count = s->visible_toggle_count = s->rows_visible = 0;
+		s->pressed = false;
+		s->canvas.cursor = UI_CURSOR_ARROW;
+		return;
+	}
+	const ld_rect inner = trk_rect_inflate(r, -f.pad, -f.pad);
+	s->status = (ld_rect){inner.left, inner.top, inner.right, inner.top + f.status};
 
 	if (s->has_controls)
 	{
-		const draw_font dlg_font = iw3_monitor_font_dialog(text, scale);
-		const int32_t follow_w =
-			iw3_monitor_measure_text(text, dlg_font, DRAW_TEXT_SINGLE_LINE, iw3_cs("Follow"), 10000).width + pad2 * 2;
-		s->follow = (ld_rect){s->status.right - follow_w, s->status.top, s->status.right, s->status.bottom};
+		s->follow = (ld_rect){s->status.right - f.follow, s->status.top, s->status.right, s->status.bottom};
 
-		if (s->fit.visible_channels < s->channel_count)
+		if (f.arrow > 0)
 		{
-			const int32_t arrow = (s->status.bottom - s->status.top) + pad2;
-			s->next_channels = (ld_rect){s->follow.left - f.gap * 2 - arrow, s->status.top, s->follow.left - f.gap * 2,
+			s->next_channels = (ld_rect){s->follow.left - f.gap - f.arrow, s->status.top, s->follow.left - f.gap,
 			                             s->status.bottom};
-			s->previous_channels = trk_rect_offset(s->next_channels, -(arrow + f.gap), 0);
+			s->previous_channels = trk_rect_offset(s->next_channels, -(f.arrow + f.gap), 0);
 		}
 	}
 
 	s->header = (ld_rect){inner.left, s->status.bottom + f.gap * 2, inner.right,
 	                      s->status.bottom + f.gap * 2 + f.header};
 	const int32_t grid_top = s->header.bottom + f.gap;
-	s->rows_visible = iw3_max_i32(IW3_TRACKER_LEAST_ROWS, (inner.bottom - grid_top) / iw3_max_i32(1, s->row_height));
+	s->rows_visible = iw3_min_i32(IW3_TRACKER_MAX_ROWS, (inner.bottom - grid_top) / s->row_height);
 	s->grid = (ld_rect){inner.left, grid_top, inner.right, grid_top + s->rows_visible * s->row_height};
 
 	const double column = (double)(s->fit.cell_chars + 1) * s->char_width;
 	const int32_t inner_w = inner.right - inner.left;
 	const int32_t table_w = iw3_min_i32(inner_w,
 	                                    s->numbers_width +
-	                                        iw3_round_i32((double)s->fit.visible_channels * column - s->char_width));
+	                                        (int32_t)ceil((double)s->fit.visible_channels * column - s->char_width));
 	const int32_t table_left = inner.left + iw3_max_i32(0, (inner_w - table_w) / 2);
 	s->header.left = table_left;
 	s->grid.left = table_left;
@@ -393,11 +444,11 @@ static void arrange_tracker(iw3_tracker_monitor_state* s, draw_text_cache* text,
 	s->grid.right = table_left + table_w;
 	s->band_pad = iw3_min_i32(iw3_round_i32(s->char_width / 2.0), table_left - inner.left);
 
-	const int32_t vis = iw3_min_i32(s->fit.visible_channels, IW3_TRACKER_MAX_VISIBLE_CHANNELS);
+	const int32_t vis = s->fit.visible_channels;
 	s->visible_header_count = vis;
 	s->visible_toggle_count = s->has_controls ? vis : 0;
 
-	const int32_t tog = toggle_size(s, scale);
+	const int32_t tog = f.toggle;
 	const int32_t left = table_left + s->numbers_width;
 
 	for (int32_t c = 0; c < vis; ++c)
@@ -508,8 +559,8 @@ int32_t iw3_tracker_monitor_measure_height(iw3_tracker_monitor_state* s, draw_te
 	{
 		return 0;
 	}
-	const tracker_frame_heights f = measure_frame(s, text, scale, width_limit);
-	return f.pad + f.status + f.gap * 2 + f.header + f.gap + IW3_TRACKER_NATURAL_ROWS * s->row_height + f.pad;
+	const tracker_frame_heights f = measure_frame(s, text, scale, width_limit, false);
+	return frame_height(f) + IW3_TRACKER_NATURAL_ROWS * s->row_height;
 }
 
 void iw3_tracker_monitor_paint(iw3_tracker_monitor_state* s, ui_view* view, const ui_paint_event* p)
@@ -545,14 +596,19 @@ void iw3_tracker_monitor_paint(iw3_tracker_monitor_state* s, ui_view* view, cons
 	iw3_monitor_colors colors;
 	iw3_monitor_colors_resolve(iw3_ui_app() != NULL ? iw3_ui_app()->theme : NULL, &colors);
 	iw3_monitor_draw_panel(p, p->pixels, &colors, 1.0f);
+	if (s->too_small)
+	{
+		iw3_tracker_frame_state_free(&frame);
+		return;
+	}
 
 	draw_list_clip_push(p->rec, p->pixels);
 
-	const draw_font code_font = iw3_monitor_font_code(p->text, scale);
-	const draw_font dlg_font = iw3_monitor_font_dialog(p->text, scale);
-	const draw_font icon_font = iw3_monitor_font_icon(p->text, scale);
-	const int32_t radius = iw3_px(3.0, (double)scale);
-	const int32_t pad2 = iw3_px(4.0, (double)scale);
+	const draw_font code_font = iw3_monitor_font_code(p->text, s->font_scale);
+	const draw_font dlg_font = iw3_monitor_font_dialog(p->text, s->font_scale);
+	const draw_font icon_font = iw3_monitor_font_icon(p->text, s->font_scale);
+	const int32_t radius = iw3_px(3.0, (double)s->font_scale);
+	const int32_t pad2 = iw3_px(4.0, (double)s->font_scale);
 	const draw_highlight_view no_hl = {NULL, 0};
 
 	const iw3_tracker_channel_mix* mix = s->display != NULL ? &s->display->tracker_mix : NULL;
@@ -581,9 +637,9 @@ void iw3_tracker_monitor_paint(iw3_tracker_monitor_state* s, ui_view* view, cons
 			snprintf(parts[4], sizeof parts[4], "Speed %" PRId32, frame.speed);
 
 			bool shown[5] = {true, true, true, true, true};
-			const int drop_order[3] = {4, 0, 3};
+			const int drop_order[4] = {4, 0, 3, 1};
 
-			for (int step = 0; step < 4; ++step)
+			for (int step = 0; step < 5; ++step)
 			{
 				status_buf[0] = 0;
 				const dd_slice_u8 sslice = dd_slice_u8_make((uint8_t*)status_buf, sizeof status_buf);
@@ -599,9 +655,9 @@ void iw3_tracker_monitor_paint(iw3_tracker_monitor_state* s, ui_view* view, cons
 					}
 					status_str = iw3_text_append(sslice, dd_string_cstr(parts[i]));
 				}
-				if (iw3_monitor_measure_text(p->text, code_font, DRAW_TEXT_SINGLE_LINE, status_str, 100000).width <=
-				        room ||
-				    step == 3)
+				if (step == 4 ||
+				    iw3_monitor_measure_text(p->text, code_font, DRAW_TEXT_SINGLE_LINE, status_str, 100000).width <=
+				        room)
 				{
 					break;
 				}
@@ -616,9 +672,13 @@ void iw3_tracker_monitor_paint(iw3_tracker_monitor_state* s, ui_view* view, cons
 			status_str = dd_string_cstr(status_buf);
 		}
 
-		iw3_monitor_draw_text(p, code_font, DRAW_TEXT_SINGLE_LINE, status_str,
-		                      (ld_rect){s->status.left, s->status.top, text_right - pad2, s->status.bottom},
-		                      colors.text, no_hl);
+		if (room > 0 &&
+		    iw3_monitor_measure_text(p->text, code_font, DRAW_TEXT_SINGLE_LINE, status_str, 100000).width <= room)
+		{
+			iw3_monitor_draw_text(p, code_font, DRAW_TEXT_SINGLE_LINE, status_str,
+			                      (ld_rect){s->status.left, s->status.top, text_right - pad2, s->status.bottom},
+			                      colors.text, no_hl);
+		}
 
 		if (!trk_rect_empty(s->previous_channels))
 		{
@@ -627,11 +687,11 @@ void iw3_tracker_monitor_paint(iw3_tracker_monitor_state* s, ui_view* view, cons
 			draw_list_fill_rounded_rect(p->rec, s->previous_channels, radius,
 			                            iw3_monitor_shade_color(colors.raised, hot_prev ? 1.8f : 1.0f));
 			iw3_monitor_draw_text(p, code_font, DRAW_TEXT_SINGLE_LINE_CENTRE, iw3_cs("<"), s->previous_channels,
-			                      colors.text_muted, no_hl);
+			                      first > 0 ? colors.text : colors.text_faint, no_hl);
 			draw_list_fill_rounded_rect(p->rec, s->next_channels, radius,
 			                            iw3_monitor_shade_color(colors.raised, hot_next ? 1.8f : 1.0f));
 			iw3_monitor_draw_text(p, code_font, DRAW_TEXT_SINGLE_LINE_CENTRE, iw3_cs(">"), s->next_channels,
-			                      colors.text_muted, no_hl);
+			                      first + s->fit.visible_channels < channels ? colors.text : colors.text_faint, no_hl);
 		}
 
 		if (!trk_rect_empty(s->follow))
@@ -727,7 +787,7 @@ void iw3_tracker_monitor_paint(iw3_tracker_monitor_state* s, ui_view* view, cons
 	}
 
 	const bool following = follow && playing >= 0;
-	const double glide = (following &&
+	const double glide = (following && s->rows_visible >= 3 &&
 	                      (!s->has_controls || s->display == NULL || iw3_display_state_is_playing_media(s->display)))
 	                         ? frame.row_progress - 0.5
 	                         : 0.0;
@@ -742,7 +802,7 @@ void iw3_tracker_monitor_paint(iw3_tracker_monitor_state* s, ui_view* view, cons
 		ld_rect bounds;
 	} shown_row;
 
-	shown_row shown[128];
+	shown_row shown[IW3_TRACKER_MAX_ROWS + 2];
 	size_t shown_count = 0;
 
 	for (int32_t i = -1; i <= s->rows_visible && shown_count < sizeof shown / sizeof shown[0]; ++i)
@@ -1016,7 +1076,7 @@ static void tracker_invoke_part(iw3_tracker_monitor_state* s, ui_view* view, iw3
 
 uint32_t iw3_tracker_monitor_pointer(iw3_tracker_monitor_state* s, ui_view* view, const ui_input* in)
 {
-	if (s == NULL || in == NULL || !s->has_controls)
+	if (s == NULL || in == NULL || !s->has_controls || s->too_small)
 	{
 		return UI_DEFAULT;
 	}
@@ -1031,6 +1091,13 @@ uint32_t iw3_tracker_monitor_pointer(iw3_tracker_monitor_state* s, ui_view* view
 		if (!trk_rect_contains(area, pt))
 		{
 			return UI_DEFAULT;
+		}
+		if (!trk_rect_empty(s->next_channels) && fabsf(in->delta.x) > fabsf(in->delta.y))
+		{
+			const iw3_tracker_part_kind kind = in->delta.x > 0.0f ? IW3_TRACKER_PART_NEXT_CHANNELS
+			                                                      : IW3_TRACKER_PART_PREV_CHANNELS;
+			tracker_invoke_part(s, view, (iw3_tracker_part){kind, 0});
+			return UI_DONE;
 		}
 		if (in->delta.y == 0.0f || s->pattern == NULL || s->display == NULL)
 		{
@@ -1103,11 +1170,18 @@ uint32_t iw3_tracker_monitor_pointer(iw3_tracker_monitor_state* s, ui_view* view
 
 uint32_t iw3_tracker_monitor_key(iw3_tracker_monitor_state* s, ui_view* view, const ui_input* in)
 {
-	if (s == NULL || in == NULL || !s->has_controls)
+	if (s == NULL || in == NULL || !s->has_controls || s->too_small || in->kind != (uint16_t)UI_IN_KEY_DOWN)
 	{
 		return UI_DEFAULT;
 	}
-	if (in->kind == (uint16_t)UI_IN_KEY_DOWN && in->key == ' ')
+	if (in->mods == 0 && !trk_rect_empty(s->next_channels) && (in->key == UI_KEY_LEFT || in->key == UI_KEY_RIGHT))
+	{
+		const iw3_tracker_part_kind kind = in->key == UI_KEY_RIGHT ? IW3_TRACKER_PART_NEXT_CHANNELS
+		                                                           : IW3_TRACKER_PART_PREV_CHANNELS;
+		tracker_invoke_part(s, view, (iw3_tracker_part){kind, 0});
+		return UI_DONE;
+	}
+	if (in->key == ' ')
 	{
 		iw3_frame_invoke(IW3_CMD_PLAY);
 		if (view != NULL && s->canvas.control.row != 0)
@@ -1160,9 +1234,9 @@ uint32_t iw3_tracker_monitor_tooltip(const iw3_tracker_monitor_state* s, float s
 	case IW3_TRACKER_PART_FOLLOW: (void)ui_reply_text(reply, iw3_cs("Follow")); return UI_ANSWERED;
 	case IW3_TRACKER_PART_MUTE: (void)ui_reply_text(reply, iw3_cs("Mute")); return UI_ANSWERED;
 	case IW3_TRACKER_PART_SOLO: (void)ui_reply_text(reply, iw3_cs("Solo")); return UI_ANSWERED;
-	case IW3_TRACKER_PART_NONE:
-	case IW3_TRACKER_PART_PREV_CHANNELS:
-	case IW3_TRACKER_PART_NEXT_CHANNELS: return UI_DEFAULT;
+	case IW3_TRACKER_PART_PREV_CHANNELS: (void)ui_reply_text(reply, iw3_cs("Previous channels")); return UI_ANSWERED;
+	case IW3_TRACKER_PART_NEXT_CHANNELS: (void)ui_reply_text(reply, iw3_cs("Next channels")); return UI_ANSWERED;
+	case IW3_TRACKER_PART_NONE: return UI_DEFAULT;
 	}
 	return UI_DEFAULT;
 }
@@ -1173,8 +1247,7 @@ uint32_t iw3_tracker_monitor_snapshot(const iw3_tracker_monitor_state* s, ui_rep
 	{
 		return UI_DEFAULT;
 	}
-	const float scale = s->layout_scale > 0.0f ? s->layout_scale : 1.0f;
-	uint64_t next_key = 1;
+	const int32_t first = first_channel(s);
 
 	const iw3_tracker_tune_details* details = s->details;
 	const iw3_tracker_tune_details* owned_details = NULL;
@@ -1192,7 +1265,7 @@ uint32_t iw3_tracker_monitor_snapshot(const iw3_tracker_monitor_state* s, ui_rep
 	{
 		ui_access_node tn;
 		memset(&tn, 0, sizeof tn);
-		tn.key = next_key++;
+		tn.key = 4u + 2u * IW3_TRACKER_MAX_CHANNELS;
 		tn.name = details->title;
 		tn.role = UI_ROLE_TEXT;
 		tn.parent = UINT32_MAX;
@@ -1207,9 +1280,10 @@ uint32_t iw3_tracker_monitor_snapshot(const iw3_tracker_monitor_state* s, ui_rep
 	{
 		ui_access_node n;
 		memset(&n, 0, sizeof n);
-		n.key = next_key++;
+		n.key = 1;
+		n.state = first == 0 ? UI_STATE_DISABLED : 0u;
 		n.name = iw3_cs("Previous channels");
-		n.bounds = trk_rect_to_dips(s->previous_channels, scale);
+		n.bounds = trk_rect_to_dips(s, s->previous_channels);
 		n.role = UI_ROLE_BUTTON;
 		n.parent = UINT32_MAX;
 		(void)ui_reply_node(reply, &n);
@@ -1218,9 +1292,10 @@ uint32_t iw3_tracker_monitor_snapshot(const iw3_tracker_monitor_state* s, ui_rep
 	{
 		ui_access_node n;
 		memset(&n, 0, sizeof n);
-		n.key = next_key++;
+		n.key = 2;
+		n.state = first + s->fit.visible_channels >= s->channel_count ? UI_STATE_DISABLED : 0u;
 		n.name = iw3_cs("Next channels");
-		n.bounds = trk_rect_to_dips(s->next_channels, scale);
+		n.bounds = trk_rect_to_dips(s, s->next_channels);
 		n.role = UI_ROLE_BUTTON;
 		n.parent = UINT32_MAX;
 		(void)ui_reply_node(reply, &n);
@@ -1230,16 +1305,15 @@ uint32_t iw3_tracker_monitor_snapshot(const iw3_tracker_monitor_state* s, ui_rep
 		const bool lit = s->display == NULL || s->display->tracker_follow;
 		ui_access_node n;
 		memset(&n, 0, sizeof n);
-		n.key = next_key++;
+		n.key = 3;
 		n.state = UI_STATE_CHECKABLE | (lit ? UI_STATE_CHECKED : 0u);
 		n.name = iw3_cs("Follow");
-		n.bounds = trk_rect_to_dips(s->follow, scale);
+		n.bounds = trk_rect_to_dips(s, s->follow);
 		n.role = UI_ROLE_TOGGLE_BUTTON;
 		n.parent = UINT32_MAX;
 		(void)ui_reply_node(reply, &n);
 	}
 
-	const int32_t first = first_channel(s);
 	const iw3_tracker_channel_mix* mix = s->display != NULL ? &s->display->tracker_mix : NULL;
 	for (int32_t i = 0; i < s->visible_toggle_count; ++i)
 	{
@@ -1256,10 +1330,10 @@ uint32_t iw3_tracker_monitor_snapshot(const iw3_tracker_monitor_state* s, ui_rep
 		snprintf(mname, sizeof mname, "Mute channel %" PRId32, ch + 1);
 		ui_access_node mn;
 		memset(&mn, 0, sizeof mn);
-		mn.key = next_key++;
+		mn.key = 4u + 2u * (uint32_t)ch;
 		mn.state = UI_STATE_CHECKABLE | (muted ? UI_STATE_CHECKED : 0u);
 		mn.name = dd_string_cstr(mname);
-		mn.bounds = trk_rect_to_dips(s->mutes[i], scale);
+		mn.bounds = trk_rect_to_dips(s, s->mutes[i]);
 		mn.role = UI_ROLE_TOGGLE_BUTTON;
 		mn.parent = UINT32_MAX;
 		(void)ui_reply_node(reply, &mn);
@@ -1268,10 +1342,10 @@ uint32_t iw3_tracker_monitor_snapshot(const iw3_tracker_monitor_state* s, ui_rep
 		snprintf(sname, sizeof sname, "Solo channel %" PRId32, ch + 1);
 		ui_access_node sn;
 		memset(&sn, 0, sizeof sn);
-		sn.key = next_key++;
+		sn.key = mn.key + 1u;
 		sn.state = UI_STATE_CHECKABLE | (soloed ? UI_STATE_CHECKED : 0u);
 		sn.name = dd_string_cstr(sname);
-		sn.bounds = trk_rect_to_dips(s->solos[i], scale);
+		sn.bounds = trk_rect_to_dips(s, s->solos[i]);
 		sn.role = UI_ROLE_TOGGLE_BUTTON;
 		sn.parent = UINT32_MAX;
 		(void)ui_reply_node(reply, &sn);

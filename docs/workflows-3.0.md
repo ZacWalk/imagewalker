@@ -23,9 +23,9 @@ not an editable photo — and states the refusal rather than doing nothing.
 
 The title bar centres the folder breadcrumb between the navigation buttons and
 the folder actions. The status bar holds the browsing controls and the status
-text; at narrow widths it drops its Playback, Tools and Open with buttons, which
-the main menu also holds. The selection panel puts Edit, Open with and Tools
-beside the selection's properties.
+text; at narrow widths Tools and Open with give way before Playback. The
+main menu also holds these commands. The selection panel puts Edit, Open with and Tools
+beside the title when they fit and below it otherwise.
 
 On a fitted photo, press and hold to see it at 100% around the pointer, and move
 to look around. While the button is held the wheel changes the magnification,
@@ -36,17 +36,19 @@ Ctrl-drag zooms in a step on the centre of the region drawn, and a double-click
 switches fit on and off.
 
 Convert, Rename and Edit replace Items with a task view laid out like
-Diffractor's. The title bar names the task and keeps one fully labeled back-arrow
+Diffractor's. The title bar names the task and keeps one back-arrow
 **Close** on the right, in place of the application Close. A system close request
 also closes only the task, after resolving active work or an unsaved draft; quit
 from Items. The status bar shows an icon before each task action label. At narrow
 widths, **More task actions** holds the actions that do not fit and the final
 action stays visible.
 The review list, comparison or photo is on the left, and its tools are on the
-right.
+right. Drag the divider to change the tools' width. Each task remembers its
+own width across sessions. A narrow window can temporarily limit it.
 
-The panel opens with the task's card: its symbol on a tinted square, its name in
-the title font - Convert, Rename files, Edit - and what it does. Convert and
+The tools start at the top and scroll when needed. A shaded header puts a
+large symbol beside the task's name - Convert, Rename files, Edit - with
+the explanation across the width below it. Convert and
 Rename then show the selection's thumbnails, up to seven and how many more, and
 what the run will do to it, such as "2 items will be converted and copied to a
 folder", then a divider and the settings. A section of Edit's panel is titled in
@@ -117,6 +119,10 @@ sidecar companion's name is taken.
 
 ## 2. Open with
 
+Open with, Copy to and Move to put the title and Close on one row, the selection
+below it and the action and Cancel at bottom right. Search has focus on opening;
+typing replaces any prefilled path. Close and Escape both cancel.
+
 **Open with...** (`Ctrl+Enter`) opens a searchable chooser for the selected
 files, with up to six available selection thumbnails. It lists the configured tools that apply to the selection and
 ImageWalker's own commands for it - Edit, Convert or Resize, Batch Rename, Copy
@@ -177,7 +183,7 @@ application then does is outside ImageWalker's control and its results.
 
 Copy and Move are not task views. `Ctrl+Shift+C` and `Ctrl+Shift+X` open a
 Diffractor-style search-and-results dialog with selection thumbnails, count and
-total size, a search box at the top, a Browse button, and predicted destinations
+total size, a search box with a folder icon for Browse, and predicted destinations
 filling the body — recent transfers, favourite folders, nearby subfolders,
 siblings and the parent, visited folders, places and drives. Type a folder name
 or path to filter results, then use Up or Down to pick a result and Enter to
@@ -216,7 +222,8 @@ options and HDR/gain-map note alone. A maximum dimension scales down only; it
 never enlarges. Press `Ctrl+C` in the review list to copy the table as
 tab-separated text.
 
-Originals are kept, and a source file is never used as its own output. Outputs
+Originals are kept, and a source file is never used as its own output. Convert
+checks the source before and after decoding and refuses a changed photo. Outputs
 are encoded to a temporary sibling and published only after the encode
 completes, so a failed or refused write leaves existing bytes untouched.
 
@@ -340,10 +347,17 @@ can rebuild a readable file without edits. If the staged result does not keep
 the expected tracks, the save fails; track count and codec checks do not
 guarantee preservation of all private container metadata.
 
+Undo restores the previous trim, rotation or sound choice. If a save fails or
+is cancelled, playback uses the draft's rotation and sound settings. If you
+change the draft during Save As, Edit keeps the newer draft on the source
+instead of switching to the copy.
+
 Cancelling a save before publication leaves the source and destination
-unchanged. Save as requires an unused name. An in-place Save checks that the
+unchanged. Save as requires an unused name and is available even when Session
+Undo is unavailable. In that case Edit refuses to replace the original.
+An in-place Save checks that the
 file still matches what Edit opened, secures the original in Session Undo,
-writes a temporary file beside it and replaces the original in one step; it
+writes a new, uniquely named file in the chosen format beside it and replaces the original in one step; it
 keeps no `-original` copy. The preview plays through the same player as Items.
 
 ## 7. Recovery

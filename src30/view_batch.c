@@ -77,6 +77,7 @@ enum
 	BATCH_ID_AVIF_QUALITY_SLIDER,
 	BATCH_ID_AVIF_LOSSLESS,
 	BATCH_ID_AVIF_NOTE,
+	BATCH_ID_SPLIT,
 	IW3_BATCH_BROWSE_TOKEN = 0x42415431
 };
 
@@ -97,7 +98,9 @@ typedef struct iw3_view_batch_state
 	ui_view view;
 	ui_table_state table;
 	ui_scroll_state panel_scroll;
-	ui_icon_state info_icon;
+	ui_split_state split;
+	ui_box_state header;
+	ui_canvas_state info_icon;
 	ui_label_state info_title;
 	ui_label_state info_desc;
 	ui_repeat_state thumbs_repeat;
@@ -168,27 +171,42 @@ typedef struct iw3_view_batch_state
 static uint32_t batch_view_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply);
 
 static const ui_def batch_def[] = {
-	{.kind = UI_ROW, .children = 2, .gap = 0},
-	{.kind = UI_TABLE, .id = BATCH_ID_TABLE, .grow = 1, .state = offsetof(iw3_view_batch_state, table)},
+	{.kind = UI_SPLIT,
+     .children = 2,
+     .id = BATCH_ID_SPLIT,
+     .state = offsetof(iw3_view_batch_state, split),
+     .style = UI_SPLIT_ROW,
+     .flags = UI_SPLIT_RATIO,
+     .min = 260.0},
+	{.kind = UI_TABLE,
+     .id = BATCH_ID_TABLE,
+     .flags = UI_SCROLL_SPLIT_RAIL,
+     .state = offsetof(iw3_view_batch_state, table)},
 	{.kind = UI_SCROLL,
      .id = BATCH_ID_PANEL,
-     .width = 380,
      .pad = 12,
-     .flags = UI_PANEL,
      .state = offsetof(iw3_view_batch_state, panel_scroll),
      .children = 1},
 	{.kind = UI_COLUMN, .children = 30, .gap = 6},
 	/* Header card */
-	{.kind = UI_ROW, .children = 2, .gap = 8, .align = UI_ALIGN_CENTRE},
-	{.kind = UI_ICON,
+	{.kind = UI_COLUMN,
+     .children = 2,
+     .pad = 8,
+     .gap = 4,
+     .flags = UI_PANEL,
+     .state = offsetof(iw3_view_batch_state, header)},
+	{.kind = UI_ROW, .children = 2, .gap = 8},
+	{.kind = UI_CANVAS,
      .id = BATCH_ID_INFO_ICON,
-     .width = 24,
-     .height = 24,
+     .width = 36,
+     .height = 36,
      .icon = IW3_ICON_CONVERT,
      .state = offsetof(iw3_view_batch_state, info_icon)},
-	{.kind = UI_COLUMN, .children = 2, .grow = 1},
 	{.kind = UI_LABEL,
      .id = BATCH_ID_INFO_TITLE,
+     .grow = 1,
+     .style = UI_TEXT_HEADING,
+     .flags = UI_WRAP,
      .text = DD_STR("Convert"),
      .state = offsetof(iw3_view_batch_state, info_title)},
 	{.kind = UI_LABEL,
@@ -233,6 +251,7 @@ static const ui_def batch_def[] = {
 	{.kind = UI_ROW, .children = 2, .gap = 4, .align = UI_ALIGN_CENTRE},
 	{.kind = UI_EDIT,
      .id = BATCH_ID_DEST_EDIT,
+     .text = DD_STR("Destination folder"),
      .grow = 1,
      .flags = UI_READ_ONLY,
      .state = offsetof(iw3_view_batch_state, dest_edit),
@@ -269,6 +288,7 @@ static const ui_def batch_def[] = {
      .state = offsetof(iw3_view_batch_state, limit_label)},
 	{.kind = UI_EDIT,
      .id = BATCH_ID_LIMIT_EDIT,
+     .text = DD_STR("Longest side"),
      .width = 88,
      .state = offsetof(iw3_view_batch_state, limit_edit),
      .buffer = offsetof(iw3_view_batch_state, limit_buf),
@@ -1010,6 +1030,19 @@ static void on_batch_analyze_ui(dd_view_u8 payload)
 	batch_analyze_done_free(done);
 }
 
+static dd_string convert_destination(dd_string folder, dd_string source, dd_string ext, dd_slice_u8 out)
+{
+	const dd_string stem = iw3_path_stem(source);
+	char name[IW3_NAME_CAP];
+	const int n = snprintf(name, sizeof name, "%.*s%.*s", (int)stem.len, (const char*)stem.p, (int)ext.len,
+	                       (const char*)ext.p);
+	if (n <= 0 || (size_t)n >= sizeof name)
+	{
+		return iw3_string_empty();
+	}
+	return iw3_path_combine(folder, dd_string_cstr(name), out);
+}
+
 /* Plans a conversion for each source into done->rows. A plan the user must change is still a plan, its rows saying
    why, and DD_OK; any other status leaves no plan: DD_NO_MEMORY, or DD_CANCELLED when the app is closing. */
 static dd_status plan_conversions(const batch_analyze_work* work, batch_analyze_done* done)
@@ -1022,7 +1055,13 @@ static dd_status plan_conversions(const batch_analyze_work* work, batch_analyze_
 		return DD_OK;
 	}
 	sys_file_info pinfo;
-	if (sys_path_info(dst_folder, &pinfo, NULL) == DD_OK && pinfo.kind != SYS_KIND_DIRECTORY)
+	const dd_status folder_status = sys_path_info(dst_folder, &pinfo, NULL);
+	if (folder_status != DD_OK && folder_status != DD_NOT_FOUND)
+	{
+		iw3_text_copy(reason, iw3_cs("The destination folder cannot be accessed."));
+		return DD_OK;
+	}
+	if (folder_status == DD_OK && pinfo.kind != SYS_KIND_DIRECTORY)
 	{
 		iw3_text_copy(reason, iw3_cs("The destination must be a folder."));
 		return DD_OK;
@@ -1067,12 +1106,8 @@ static dd_status plan_conversions(const batch_analyze_work* work, batch_analyze_
 		row->parent = parent;
 		row->state = IW3_CONVERT_ROW_READY;
 
-		const dd_string stem = iw3_path_stem(srcs[i]);
-		char fname[IW3_NAME_CAP];
-		(void)snprintf(fname, sizeof fname, "%.*s%.*s", (int)stem.len, (const char*)stem.p, (int)ext.len,
-		               (const char*)ext.p);
 		char dpath[IW3_PATH_CAP];
-		const dd_string dstr = iw3_path_combine(dst_folder, dd_string_cstr(fname), dd_slice_of(dpath, sizeof dpath));
+		const dd_string dstr = convert_destination(dst_folder, srcs[i], ext, dd_slice_of(dpath, sizeof dpath));
 		if (dstr.len == 0)
 		{
 			row->state = IW3_CONVERT_ROW_BLOCKED;
@@ -1314,8 +1349,9 @@ static void on_batch_run_worker(void* block)
 	char first_error[IW3_LINE_CAP];
 	first_error[0] = '\0';
 
-	iw3_array created_paths;
-	iw3_array_init(&created_paths, sizeof(dd_string));
+	iw3_undo_history* const hist = iw3_undo_history_instance();
+	iw3_undo_batch* const batch = hist != NULL ? iw3_undo_history_begin(hist, iw3_cs("Convert or Resize")) : NULL;
+	bool any_created = false;
 
 	for (size_t i = 0; i < work->rows.count; ++i)
 	{
@@ -1430,6 +1466,40 @@ static void on_batch_run_worker(void* block)
 			}
 		}
 
+		if (!unchanged_source(row->source, row))
+		{
+			iw3_image_release(image);
+			const dd_string msg = iw3_cs("The source photo changed while it was being decoded. Analyze again.");
+			iw3_text_copy(dd_slice_of(row->detail, sizeof row->detail), msg);
+			row->state = IW3_CONVERT_ROW_FAILED;
+			if (first_error[0] == '\0')
+			{
+				iw3_text_copy(dd_slice_of(first_error, sizeof first_error), msg);
+			}
+			sink.end_item(sink.ctx, name, IW3_ITEM_FAIL);
+			continue;
+		}
+
+		if (batch != NULL)
+		{
+			char undo_err[IW3_LINE_CAP];
+			const dd_view_string dst_view = {&row->destination, 1};
+			if (!iw3_undo_batch_protect(batch, dst_view, dd_slice_of(undo_err, sizeof undo_err)))
+			{
+				iw3_image_release(image);
+				const dd_string msg = undo_err[0] != '\0' ? dd_string_cstr(undo_err)
+				                                          : iw3_cs("Could not prepare Undo recovery.");
+				iw3_text_copy(dd_slice_of(row->detail, sizeof row->detail), msg);
+				row->state = IW3_CONVERT_ROW_FAILED;
+				if (first_error[0] == '\0')
+				{
+					iw3_text_copy(dd_slice_of(first_error, sizeof first_error), msg);
+				}
+				sink.end_item(sink.ctx, name, IW3_ITEM_FAIL);
+				continue;
+			}
+		}
+
 		iw3_file_encode_params save_opts = iw3_file_encode_params_default();
 		save_opts.quality = work->settings.quality;
 		save_opts.lossless = work->settings.lossless;
@@ -1462,31 +1532,23 @@ static void on_batch_run_worker(void* block)
 		}
 
 		row->state = IW3_CONVERT_ROW_SUCCESS;
-		dd_string* cp = (dd_string*)iw3_array_push(&created_paths);
-		if (cp != NULL)
+		if (batch != NULL)
 		{
-			*cp = row->destination;
+			const dd_view_string dst_view = {&row->destination, 1};
+			(void)iw3_undo_batch_completed(batch, dst_view, dd_slice_u8_make(NULL, 0));
 		}
+		any_created = true;
 		sink.end_item(sink.ctx, name, IW3_ITEM_SUCCESS);
 	}
 
-	if (created_paths.count > 0)
+	if (batch != NULL)
 	{
-		iw3_undo_history* const hist = iw3_undo_history_instance();
-		if (hist != NULL)
+		if (any_created)
 		{
-			iw3_undo_batch* const batch = iw3_undo_history_begin(hist, iw3_cs("Convert or Resize"));
-			if (batch != NULL)
-			{
-				(void)iw3_undo_batch_completed(batch,
-				                               (dd_view_string){(const dd_string*)created_paths.p, created_paths.count},
-				                               dd_slice_u8_make(NULL, 0));
-				(void)iw3_undo_batch_finish(batch, dd_slice_u8_make(NULL, 0));
-				iw3_undo_batch_release(batch);
-			}
+			(void)iw3_undo_batch_finish(batch, dd_slice_u8_make(NULL, 0));
 		}
+		iw3_undo_batch_release(batch);
 	}
-	iw3_array_free(&created_paths);
 
 	sink.complete(sink.ctx, dd_string_cstr(first_error));
 
@@ -2334,6 +2396,10 @@ static const iw3_view_bars* batch_bars(iw3_view_state* s)
 
 static uint32_t batch_view_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply)
 {
+	if (iw3_frame_task_event(view, e, IW3_VIEW_TYPE_CONVERT))
+	{
+		return UI_DONE;
+	}
 	(void)app;
 
 	const uint32_t list_ans = iw3_view_list_handle_event(&state.list, e, reply);
@@ -2554,13 +2620,14 @@ void iw3_convert_analyze(dd_view_string sources, const iw3_convert_settings* set
 		row.context_kind = IW3_ROW_CTX_CONVERT;
 		iw3_array_init(&row.sidecars, sizeof(dd_string));
 
-		const dd_string stem = iw3_path_stem(src);
-		char fname[IW3_NAME_CAP];
-		(void)snprintf(fname, sizeof fname, "%.*s%.*s", (int)stem.len, (const char*)stem.p, (int)ext.len,
-		               (const char*)ext.p);
 		char dpath[IW3_PATH_CAP];
-		row.destination = iw3_intern(
-			iw3_path_combine(dst_folder, dd_string_cstr(fname), dd_slice_of(dpath, sizeof dpath)));
+		row.destination = iw3_intern(convert_destination(dst_folder, src, ext, dd_slice_of(dpath, sizeof dpath)));
+		if (row.destination.len == 0)
+		{
+			iw3_text_copy(dd_slice_of(out_plan->block_reason, sizeof out_plan->block_reason),
+			              iw3_cs("The destination path could not be prepared."));
+			return;
+		}
 
 		convert_reviewed* rev = (convert_reviewed*)iw3_shared_alloc(sizeof(convert_reviewed), IW3_SHARED_CONVERT_REVIEW,
 		                                                            NULL);
@@ -2597,10 +2664,14 @@ void iw3_convert_analyze(dd_view_string sources, const iw3_convert_settings* set
 		}
 
 		iw3_task_row* const row_slot = (iw3_task_row*)iw3_array_push(&out_plan->rows);
-		if (row_slot != NULL)
+		if (row_slot == NULL)
 		{
-			*row_slot = row;
+			iw3_shared_release(row.context);
+			iw3_text_copy(dd_slice_of(out_plan->block_reason, sizeof out_plan->block_reason),
+			              iw3_cs("The conversion plan could not be prepared."));
+			return;
 		}
+		*row_slot = row;
 	}
 
 	const iw3_collision_policy policy = (settings->policy == IW3_COLLISION_REPLACE) ? IW3_COLLISION_BLOCK

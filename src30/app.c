@@ -53,6 +53,8 @@
 #include "libdesktop/ui/agent.h"
 #include "libdesktop/ui/bind.h"
 #include "libdesktop/ui/command.h"
+#include "libdesktop/ui/controls.h"
+#include "libdesktop/ui/def.h"
 #include "libdesktop/ui/event.h"
 #include "libdesktop/ui/window.h"
 #include "libdesktop/web/client.h"
@@ -60,6 +62,7 @@
 #include "model.h"
 #include "model_items.h"
 #include "ui_dialog.h"
+#include "ui_elements.h"
 #include "ui_view.h"
 #include "view_batch.h"
 #include "view_edit.h"
@@ -1513,22 +1516,9 @@ bool iw3_frame_enter(void)
 		return false;
 	}
 	const iw3_item_set* sel = iw3_view_items_selected_items();
-	iw3_display_enter action = iw3_display_enter_action(sel, state.fullscreen);
-	if (action == IW3_DISPLAY_ENTER_SELECT_NEXT)
+	switch (iw3_display_enter_action(sel, state.fullscreen))
 	{
-		iw3_view_items_select_next(iw3_view_state_instance());
-		sel = iw3_view_items_selected_items();
-		action = iw3_display_enter_action(sel, state.fullscreen);
-		if (action == IW3_DISPLAY_ENTER_OPEN_FOLDER || action == IW3_DISPLAY_ENTER_SELECT_NEXT ||
-		    action == IW3_DISPLAY_ENTER_NEXT_ITEM)
-		{
-			return true;
-		}
-	}
-	switch (action)
-	{
-	case IW3_DISPLAY_ENTER_NOTHING:
-	case IW3_DISPLAY_ENTER_SELECT_NEXT: return false;
+	case IW3_DISPLAY_ENTER_NOTHING: return false;
 	case IW3_DISPLAY_ENTER_OPEN_FOLDER:
 		if (sel != NULL && !iw3_item_set_is_empty(sel))
 		{
@@ -1536,6 +1526,7 @@ bool iw3_frame_enter(void)
 		}
 		return true;
 	case IW3_DISPLAY_ENTER_FULLSCREEN: iw3_frame_set_fullscreen(true); return true;
+	case IW3_DISPLAY_ENTER_SELECT_NEXT:
 	case IW3_DISPLAY_ENTER_NEXT_ITEM: iw3_view_items_select_next(iw3_view_state_instance()); return true;
 	case IW3_DISPLAY_ENTER_OPEN_WITH: iw3_frame_open_with_chooser(); return true;
 	}
@@ -1555,15 +1546,9 @@ static uint32_t handle_window_key(const ui_input* in)
 	{
 		return UI_DONE;
 	}
-	if (in->key == UI_KEY_ESCAPE && plain)
-	{
-		if (iw3_frame_escape_active_view() || (!iw3_frame_task_active() && iw3_view_items_back_out()))
-		{
-			return UI_DONE;
-		}
-		return UI_DEFAULT;
-	}
-	if ((in->mods & UI_MOD_CTRL) != 0 && (in->mods & (UI_MOD_SHIFT | UI_MOD_ALT)) == 0 && in->key == (UI_KEY_F1 + 3))
+	const bool close = (in->mods & UI_MOD_CTRL) != 0 && (in->mods & (UI_MOD_SHIFT | UI_MOD_ALT)) == 0 &&
+	                   in->key == (UI_KEY_F1 + 3);
+	if ((in->key == UI_KEY_ESCAPE && plain) || close)
 	{
 		const bool task = iw3_frame_task_active();
 		if (iw3_frame_escape_active_view())
@@ -1577,6 +1562,10 @@ static uint32_t handle_window_key(const ui_input* in)
 		}
 		else if (!iw3_view_items_back_out())
 		{
+			if (!close)
+			{
+				return UI_DEFAULT;
+			}
 			iw3_frame_request_exit();
 		}
 		return UI_DONE;
@@ -1656,6 +1645,63 @@ static void tick(void)
 	}
 	/* The completions whose posts the mailbox refused. */
 	(void)iw3_ui_deliver_parked();
+}
+
+bool iw3_frame_task_event(ui_view* view, const ui_event* e, iw3_view_type type)
+{
+	if (e->type == UI_EV_PAINT)
+	{
+		const ui_def* d = ui_def_find(view, e->id);
+		if (d == NULL || d->kind != UI_CANVAS || d->icon == 0)
+		{
+			return false;
+		}
+		const ui_paint_event* p = &e->in.paint;
+		const draw_font_desc desc = {.family = DD_STR("FluentSystemIcons-Resizable"),
+		                             .size = 30.0f * p->scale,
+		                             .weight = 400};
+		draw_font font = 0;
+		if (p->text != NULL && draw_font_make(p->text, &desc, &font) == DD_OK)
+		{
+			const ui_theme* theme = iw3_theme_current();
+			iw3_draw_icon(p, theme, font, d->icon, (ld_rectf){0, 0, d->width, d->height}, ui_color_draw(theme->text),
+			              (draw_color){0});
+		}
+		return true;
+	}
+	if (e->type != UI_EV_OPENED && e->type != UI_EV_RESIZED && e->type != UI_EV_COMMIT)
+	{
+		return false;
+	}
+	if (e->type == UI_EV_COMMIT && e->id != view->def[0].id)
+	{
+		return false;
+	}
+	/* The split stores a leading fraction; remember the trailing width in dips, even across window resizes. */
+	int32_t* saved = type == IW3_VIEW_TYPE_EDIT     ? &state.edit_tools_width
+	                 : type == IW3_VIEW_TYPE_RENAME ? &state.rename_tools_width
+	                                                : &state.convert_tools_width;
+	const ui_theme* theme = iw3_theme_current();
+	const float rail = (float)((view->def[1].flags & UI_SCROLL_SPLIT_RAIL) ? theme->metrics.scroll_bar
+	                                                                       : theme->metrics.splitter);
+	const float room = view->bounds.width - rail;
+	if (e->type == UI_EV_COMMIT)
+	{
+		if (room > 0.0f)
+		{
+			*saved = (int32_t)lround((double)room * (1.0 - e->in.number));
+		}
+		return true;
+	}
+	ui_split_state* split = ui_state(view, view->def[0].id);
+	if (room > 0.0f && split->dragging == 0)
+	{
+		const float width = *saved > 0 ? (float)*saved : 380.0f;
+		const float least = fminf((float)view->def[0].min, room * 0.5f);
+		split->position = 1.0f - iw3_clamp_f32(width, least, room - least) / room;
+		ui_update(view, view->def[0].id);
+	}
+	return false;
 }
 
 uint32_t iw3_frame_common_event(ui_view* view, const ui_event* e, ui_reply* reply)
@@ -1769,6 +1815,18 @@ uint32_t iw3_frame_common_event(ui_view* view, const ui_event* e, ui_reply* repl
 			return UI_DONE;
 		}
 		return UI_DEFAULT;
+
+	case UI_EV_CANCEL:
+	{
+		/* Entries consume Escape. A cancelled drag or inline rename must not close the task. */
+		const ui_def* field = view != NULL ? ui_def_find(view, e->id) : NULL;
+		if (field != NULL && (field->kind == UI_EDIT || field->kind == UI_TEXT_AREA || field->kind == UI_NUMBER) &&
+		    iw3_frame_task_active() && view->window != NULL && view == ui_window_view(view->window, IW3_SLOT_CLIENT))
+		{
+			return handle_window_key(&(ui_input){.kind = UI_IN_KEY_DOWN, .key = UI_KEY_ESCAPE});
+		}
+		return UI_DEFAULT;
+	}
 
 	case UI_EV_KEY:
 		if (e->in.input.kind == UI_IN_KEY_DOWN)
@@ -2083,12 +2141,14 @@ bool iw3_frame_new_version_available(void)
 	return today >= state.min_show_update_day;
 }
 
-/* A check's answer for the UI. The result outgrows a payload, so it comes as a block the UI frees; null when the check
-   could not be made. */
+/* The UI can join a daily check while the worker owns this block. Only the UI decides whether to show the result. */
 typedef struct iw3_update_msg
 {
-	iw3_update_check_result* result;
-	bool interactive;
+	iw3_ui_parcel parcel;
+	iw3_update_fetch* fetch;
+	bool first_run_ever;
+	bool include_environment;
+	iw3_update_check_result result;
 } iw3_update_msg;
 
 static void on_update_choice(void* ctx, uint32_t button)
@@ -2102,21 +2162,24 @@ static void on_update_choice(void* ctx, uint32_t button)
 	}
 	else if (button == IW3_DIALOG_CUSTOM2)
 	{
-		(void)sys_open_url(IW3_UPDATES_DOWNLOADS_URL, NULL);
+		if (sys_open_url(IW3_UPDATES_DOWNLOADS_URL, NULL) != DD_OK)
+		{
+			iw3_frame_show_error(iw3_cs("Updates"), iw3_cs("Could not open https://imagewalker.com/#downloads"));
+		}
 	}
 }
 
-static void on_update_check_ui(dd_view_u8 payload)
+static void update_msg_release(void* block)
 {
-	if (payload.len != sizeof(iw3_update_msg))
-	{
-		return;
-	}
-	iw3_update_msg message;
-	memcpy(&message, payload.p, sizeof message);
-	const iw3_update_check_result failed = {0};
-	const iw3_update_check_result* const result = message.result != NULL ? message.result : &failed;
-	const bool interactive = message.interactive;
+	dd_free(iw3_alloc(), block, sizeof(iw3_update_msg));
+}
+
+static void on_update_check_ui(iw3_ui_parcel* parcel)
+{
+	const iw3_update_msg* message = (iw3_update_msg*)parcel;
+	const iw3_update_check_result* result = &message->result;
+	const bool interactive = state.checking_for_updates;
+	state.update_pending = false;
 	state.checking_for_updates = false;
 	if (interactive)
 	{
@@ -2128,7 +2191,6 @@ static void on_update_check_ui(dd_view_u8 payload)
 		              iw3_cs(result->current_version));
 		state.first_run_ever = false;
 		iw3_frame_save_settings();
-		iw3_commands_update_state();
 		if (interactive)
 		{
 			const dd_string cur = iw3_app_version_text();
@@ -2164,44 +2226,31 @@ static void on_update_check_ui(dd_view_u8 payload)
 		                     iw3_cs("Could not check for updates. Check your internet connection and try again."));
 	}
 	iw3_commands_update_state();
-	if (message.result != NULL)
-	{
-		dd_free(iw3_alloc(), message.result, sizeof *message.result);
-	}
+	update_msg_release(parcel);
 }
 
-/* A check's request, taken on the UI thread: the worker reads no state of the frame. */
-typedef struct iw3_update_request
+static void on_update_worker(void* block)
 {
-	bool interactive;
-	bool first_run_ever;
-} iw3_update_request;
+	iw3_update_msg* msg = block;
+	if (!iw3_async_exiting())
+	{
+		msg->result = msg->fetch(iw3_app_version_text(), true, msg->first_run_ever, msg->include_environment);
+	}
+	iw3_ui_post_parcel(&msg->parcel, on_update_check_ui);
+}
 
-static void on_update_worker(dd_view_u8 payload)
+dd_status iw3_frame_queue_update_check(iw3_update_fetch* fetch)
 {
-	if (payload.len != sizeof(iw3_update_request))
-	{
-		return;
-	}
-	iw3_update_request request;
-	memcpy(&request, payload.p, sizeof request);
-	if (iw3_async_exiting())
-	{
-		return;
-	}
-	iw3_update_msg msg = {
-		.result = (iw3_update_check_result*)dd_alloc(iw3_alloc(), sizeof(iw3_update_check_result)),
-		.interactive = request.interactive,
-	};
-	if (msg.result != NULL)
-	{
-		*msg.result = iw3_updates_check_online(iw3_app_version_text(), true, request.first_run_ever,
-		                                       !request.interactive);
-	}
-	if (iw3_ui_post(on_update_check_ui, IW3_PAYLOAD(msg)) != DD_OK && msg.result != NULL)
-	{
-		dd_free(iw3_alloc(), msg.result, sizeof *msg.result);
-	}
+	if (state.update_pending) return DD_OK;
+	iw3_update_msg* msg = dd_alloc(iw3_alloc(), sizeof *msg);
+	if (msg == NULL) return DD_NO_MEMORY;
+	*msg = (iw3_update_msg){.fetch = fetch,
+	                        .first_run_ever = state.first_run_ever,
+	                        .include_environment = !state.checking_for_updates};
+	state.update_pending = true;
+	const dd_status status = iw3_async_post_owned(IW3_QUEUE_WEB, on_update_worker, msg, update_msg_release);
+	if (status != DD_OK) state.update_pending = false;
+	return status;
 }
 
 void iw3_frame_show_update_dialog(void)
@@ -2215,12 +2264,15 @@ void iw3_frame_show_update_dialog(void)
 		iw3_frame_show_error(iw3_cs("Updates"), iw3_cs("Network access is disabled in this session."));
 		return;
 	}
+	if (iw3_dialog_status_show(IW3_ICON_LIGHTBULB, iw3_cs("Checking for updates..."), false, NULL, NULL) != DD_OK)
+	{
+		iw3_frame_show_error(iw3_cs("Updates"), iw3_cs("Could not check for updates. Try again later."));
+		return;
+	}
 	iw3_view_items_stop_media(iw3_view_state_instance());
 	state.checking_for_updates = true;
 	iw3_commands_update_state();
-	(void)iw3_dialog_status_show(IW3_ICON_LIGHTBULB, iw3_cs("Checking for updates..."), false, NULL, NULL);
-	const iw3_update_request request = {.interactive = true, .first_run_ever = state.first_run_ever};
-	if (iw3_async_post(IW3_QUEUE_WEB, on_update_worker, IW3_PAYLOAD(request)) != DD_OK)
+	if (iw3_frame_queue_update_check(iw3_updates_check_online) != DD_OK)
 	{
 		state.checking_for_updates = false;
 		iw3_dialog_status_close();
@@ -2236,16 +2288,28 @@ static void start_daily_update_check(void)
 		return;
 	}
 	/* A refused daily check is not retried: the next start checks again. */
-	const iw3_update_request request = {.interactive = false, .first_run_ever = state.first_run_ever};
-	(void)iw3_async_post(IW3_QUEUE_WEB, on_update_worker, IW3_PAYLOAD(request));
+	(void)iw3_frame_queue_update_check(iw3_updates_check_online);
 }
 
 static void on_crash_send_worker(dd_view_u8 payload)
 {
-	(void)payload;
-	if (!iw3_async_exiting())
+	if (iw3_async_exiting())
 	{
-		(void)iw3_send_collected_crash_reports();
+		return;
+	}
+	web_crash_policy policy;
+	LD_CHECK(payload.len == sizeof policy);
+	memcpy(&policy, payload.p, sizeof policy);
+	uint8_t storage[IW3_PATH_CAP];
+	dd_string folder;
+	dd_status status = pf_app_data_folder(dd_slice_of(storage, sizeof storage), &folder);
+	if (status == DD_OK)
+	{
+		status = iw3_send_pending_crash_reports(folder, policy, NULL);
+	}
+	if (status != DD_OK)
+	{
+		iw3_log(iw3_cs("crash reports"), dd_status_name(status));
 	}
 }
 
@@ -2347,6 +2411,9 @@ static void load_options(const sys_settings* store)
 	state.fit_image = true;
 	state.verbose_metadata = false;
 	state.saved_splitter_pos = -1;
+	state.edit_tools_width = 0;
+	state.rename_tools_width = 0;
+	state.convert_tools_width = 0;
 	state.detail_kinds = 0;
 	state.show_other_screen = false;
 	state.thumbnail_size = 128;
@@ -2395,6 +2462,9 @@ static void load_options(const sys_settings* store)
 		{
 			state.saved_splitter_pos = iv;
 		}
+		(void)sys_settings_get_i32(store, sec, iw3_cs("EditToolsWidth"), &state.edit_tools_width);
+		(void)sys_settings_get_i32(store, sec, iw3_cs("RenameToolsWidth"), &state.rename_tools_width);
+		(void)sys_settings_get_i32(store, sec, iw3_cs("ConvertToolsWidth"), &state.convert_tools_width);
 		if (sys_settings_get_i32(store, sec, iw3_cs("DetailKinds"), &iv) && iv >= 0)
 		{
 			state.detail_kinds = (uint32_t)iv & IW3_ALL_DETAIL_KINDS;
@@ -2556,6 +2626,9 @@ void iw3_frame_save_settings(void)
 	(void)sys_settings_set_bool(store, sec, iw3_cs("PhotosOnly"), state.collection.photos_only);
 	(void)sys_settings_set_i32(store, sec, iw3_cs("SortField"), (int32_t)state.collection.sort_field);
 	(void)sys_settings_set_i32(store, sec, iw3_cs("SplitterPosition"), iw3_view_items_splitter_position());
+	(void)sys_settings_set_i32(store, sec, iw3_cs("EditToolsWidth"), state.edit_tools_width);
+	(void)sys_settings_set_i32(store, sec, iw3_cs("RenameToolsWidth"), state.rename_tools_width);
+	(void)sys_settings_set_i32(store, sec, iw3_cs("ConvertToolsWidth"), state.convert_tools_width);
 	(void)sys_settings_set_bool(store, sec, iw3_cs("ShowModeBar"), state.show_mode_bar);
 	(void)sys_settings_set_bool(store, sec, iw3_cs("OpenDestinationAfterTransfer"),
 	                            state.open_destination_after_transfer);
@@ -2838,10 +2911,9 @@ dd_status iw3_frame_start_window(bool offscreen, dd_error* error)
 	iw3_frame_focus_view();
 
 	(void)ui_view_timer(mailbox_view(), IW3_TIMER_TICK, IW3_TICK_INTERVAL_MS);
-	/* Unchecked: refused, the tool table stays empty and unsent crash reports wait for the next start. */
+	/* Unchecked: refused, the tool table stays empty. */
 	(void)iw3_async_post(IW3_QUEUE_TOOLS, on_tools_worker, (dd_view_u8){0});
 	start_daily_update_check();
-	(void)iw3_async_post(IW3_QUEUE_WEB, on_crash_send_worker, (dd_view_u8){0});
 	/* The drives are asked for first: the folder opened below is revealed in the tree once they arrive. */
 	iw3_folder_tree_refresh();
 	iw3_frame_open_default_folder();
@@ -2876,25 +2948,13 @@ static bool switch_is(dd_string arg, const char* name)
 	return iw3_iequals(stripped, iw3_cs(name));
 }
 
-typedef struct iw3_test_thread_args
-{
-	bool skip_clipboard;
-	dd_string filter;
-	int exit_code;
-} iw3_test_thread_args;
-
-static void test_worker_thread(void* ctx)
-{
-	iw3_test_thread_args* a = (iw3_test_thread_args*)ctx;
-	a->exit_code = g_tests(a->skip_clipboard, a->filter);
-}
-
 /* ---- Application lifecycle ----------------------------------------------------------------------------------- */
 
 void iw3_app_config(pf_config* config, pf_app* app, iw3_app_test_fn* tests)
 {
 	memset(config, 0, sizeof *config);
 	config->name = dd_string_cstr("ImageWalker 3.0");
+	config->crash_reports = tests == NULL && !iw3_store_build();
 	config->app_id = dd_string_cstr("com.imagewalker.ImageWalker30");
 	config->alloc = iw3_alloc();
 	config->ui = iw3_ui_app();
@@ -3031,18 +3091,10 @@ dd_status iw3_app_start(void* ctx, const pf_start* start)
 			pf_quit(2);
 			return DD_OK;
 		}
-		iw3_test_thread_args args = {.skip_clipboard = skip_clipboard, .filter = test_filter, .exit_code = 1};
-		sys_thread th = {0};
-		if (sys_thread_start(&th, test_worker_thread, &args, NULL) == DD_OK)
-		{
-			sys_thread_join(&th);
-		}
-		else
-		{
-			args.exit_code = g_tests(skip_clipboard, test_filter);
-		}
+		/* Even headless tests can call platform UI APIs once the platform has started. */
+		const int exit_code = g_tests(skip_clipboard, test_filter);
 		iw3_async_stop();
-		pf_quit(args.exit_code);
+		pf_quit(exit_code);
 		return DD_OK;
 	}
 
@@ -3056,33 +3108,6 @@ dd_status iw3_app_start(void* ctx, const pf_start* start)
 			state.console_mode = true;
 			pf_quit(2);
 			return DD_OK;
-		}
-	}
-
-	if (!start->agent)
-	{
-		char* app_buf = (char*)dd_alloc(iw3_alloc_process(), IW3_PATH_CAP + 4096u);
-		if (app_buf != NULL)
-		{
-			char* data_buf = app_buf;
-			uint8_t* scratch_buf = (uint8_t*)(app_buf + IW3_PATH_CAP);
-			dd_string data_folder = iw3_string_empty();
-			if (pf_app_data_folder(dd_slice_of(data_buf, IW3_PATH_CAP), &data_folder) == DD_OK && data_folder.len > 0)
-			{
-				dd_arena scratch;
-				dd_arena_init(&scratch, dd_slice_u8_make(scratch_buf, 4096u));
-				web_crash_reports reports = {0};
-				if (web_crash_read_pending(data_folder, iw3_cs("imagewalker"), &scratch, iw3_alloc(), &reports, NULL) ==
-				    DD_OK)
-				{
-					const web_crash_policy policy = {
-						.run_may_report = state.reports_crashes,
-						.user_allows = state.send_crash_reports,
-					};
-					iw3_collect_crash_reports(&reports, &policy);
-				}
-			}
-			dd_free(iw3_alloc_process(), app_buf, IW3_PATH_CAP + 4096u);
 		}
 	}
 
@@ -3108,6 +3133,16 @@ dd_status iw3_app_start(void* ctx, const pf_start* start)
 
 	const bool offscreen = start->agent && agent_opts.presence != UI_AGENT_PRESENCE_VISIBLE;
 	const dd_status window_st = iw3_frame_start_window(offscreen, NULL);
+	if (window_st == DD_OK && !start->agent && state.reports_crashes && !iw3_store_build())
+	{
+		/* The window has loaded the user's options. Only the snapshot crosses to the worker. */
+		const web_crash_policy policy = {.run_may_report = true, .user_allows = state.send_crash_reports};
+		const dd_status posted = iw3_async_post(IW3_QUEUE_WEB, on_crash_send_worker, IW3_PAYLOAD(policy));
+		if (posted != DD_OK)
+		{
+			iw3_log(iw3_cs("queue crash reports"), dd_status_name(posted));
+		}
+	}
 	if (window_st == DD_OK && screenshot.enabled)
 	{
 		/* The timer saves the window and closes it; iw3_app_stop answers the exit code. */
@@ -3153,6 +3188,12 @@ void iw3_app_stop(void* ctx)
 	if (state.window_started)
 	{
 		iw3_frame_save_settings();
+		/* A save reopens playback in Edit. Join the view's player before the platform frees its audio output. */
+		const iw3_view_ops* ops = iw3_frame_view_ops(state.active_view);
+		if (ops != NULL && ops->deactivate != NULL)
+		{
+			ops->deactivate(iw3_view_state_instance());
+		}
 	}
 
 	iw3_async_stop();

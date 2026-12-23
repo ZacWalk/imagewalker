@@ -290,7 +290,7 @@ void iw3_draw_text_boxed(const ui_paint_event* p, draw_font font, dd_string text
 	}
 
 	const draw_text_layout* layout = NULL;
-	if (draw_text_layout_build(p->text, p->scratch, font, DRAW_TEXT_SINGLE_LINE, shown, bw, bh, &layout) == DD_OK &&
+	if (draw_text_layout_build(p->text, p->scratch, font, DRAW_TEXT_SINGLE_LINE, shown, bw, 0, &layout) == DD_OK &&
 	    layout != NULL)
 	{
 		draw_list_text(p->rec, layout, (ld_point){x, y}, colour, (draw_highlight_view){NULL, 0});
@@ -399,8 +399,7 @@ void iw3_draw_icon(const ui_paint_event* p, const ui_theme* theme, draw_font ico
 	                           h, &layout) == DD_OK &&
 	    layout != NULL)
 	{
-		const int32_t y = px.top + (h - layout->extent.height) / 2;
-		draw_list_text(p->rec, layout, (ld_point){px.left, y}, fg, (draw_highlight_view){NULL, 0});
+		draw_list_text(p->rec, layout, (ld_point){px.left, px.top}, fg, (draw_highlight_view){NULL, 0});
 	}
 }
 
@@ -523,8 +522,8 @@ void iw3_draw_badge(const ui_paint_event* p, const ui_theme* theme, draw_font te
 			        DD_OK &&
 			    layout != NULL)
 			{
-				const int32_t y = text_px.top + (h - layout->extent.height) / 2;
-				draw_list_text(p->rec, layout, (ld_point){text_px.left, y}, fg, (draw_highlight_view){NULL, 0});
+				draw_list_text(p->rec, layout, (ld_point){text_px.left, text_px.top}, fg,
+				               (draw_highlight_view){NULL, 0});
 			}
 		}
 	}
@@ -1158,11 +1157,6 @@ dd_status iw3_selection_stack_build(iw3_selection_stack* stack, const iw3_select
 	/* Multi-item summary */
 	if (input->item_count > 1)
 	{
-		iw3_stack_section* sec = stack_push_section(stack, iw3_cs("Selection summary"));
-		if (sec == NULL)
-		{
-			return DD_NO_MEMORY;
-		}
 		iw3_display_panel* sum = (iw3_display_panel*)dd_alloc(iw3_alloc_process(), sizeof(iw3_display_panel));
 		if (sum == NULL)
 		{
@@ -1171,7 +1165,12 @@ dd_status iw3_selection_stack_build(iw3_selection_stack* stack, const iw3_select
 		iw3_display_summary((iw3_folder_item_view){input->items, input->item_count},
 		                    (iw3_metadata_ptr_view){input->metadata, input->metadata_count}, input->total_selected,
 		                    sum);
-		section_add_bullet(sec, IW3_ICON_SELECTION, iw3_cs(sum->title));
+		iw3_stack_section* sec = stack_push_section(stack, iw3_cs(sum->title));
+		if (sec == NULL)
+		{
+			dd_free(iw3_alloc_process(), sum, sizeof(iw3_display_panel));
+			return DD_NO_MEMORY;
+		}
 		for (size_t i = 0; i < sum->row_count; ++i)
 		{
 			section_add_bullet(sec, sum->rows[i].icon, iw3_cs(sum->rows[i].text));

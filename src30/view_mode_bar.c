@@ -12,6 +12,8 @@
 #include "app.h"
 #include "app_commands.h"
 #include "app_icons.h"
+#include "app_theme.h"
+#include "libdesktop/draw/list.h"
 #include "libdesktop/ui/controls.h"
 
 #include <stdio.h>
@@ -30,6 +32,10 @@ enum
 	ID_FOOTER_SEP,
 	ID_FOOTER_REPEAT,
 	ID_FOOTER_BUTTON,
+	ID_SELECTION,
+
+	MODE_SEPARATOR_HEIGHT = 11,
+	FOOTER_SEPARATOR_HEIGHT = 7,
 
 	IW3_MODE_MENU_OVERFLOW = IW3_MENU_MODE_OVERFLOW,
 	IW3_MODE_MENU_CONTEXT = IW3_MENU_MODE_CONTEXT,
@@ -46,6 +52,8 @@ typedef struct iw3_mode_bar_item
 typedef struct iw3_mode_bar_view_state
 {
 	ui_view view;
+	ui_box_state dock;
+	ui_canvas_state selection;
 	ui_box_state col;
 	ui_repeat_state mode_repeat;
 	iw3_mode_bar_item modes[IW3_MODE_BAR_MAX_MODES];
@@ -75,16 +83,20 @@ typedef struct iw3_mode_bar_module_state
 
 // clang-format off
 static const ui_def mode_bar_def[] = {
-	{.kind = UI_COLUMN, .children = 7, .id = ID_MODE_COL, .width = IW3_MODE_BAR_WIDTH, .pad_y = 4, .gap = 2,
-	 .align = UI_ALIGN_CENTRE, .state = offsetof(iw3_mode_bar_view_state, col), .flags = UI_PANEL},
+	{.kind = UI_DOCK, .children = 2, .width = IW3_MODE_BAR_WIDTH, .flags = UI_PANEL,
+	 .state = offsetof(iw3_mode_bar_view_state, dock)},
+	{.kind = UI_CANVAS, .id = ID_SELECTION, .dock = UI_FILL, .flags = UI_DECORATIVE,
+	 .state = offsetof(iw3_mode_bar_view_state, selection)},
+	{.kind = UI_COLUMN, .children = 7, .id = ID_MODE_COL, .dock = UI_OVER, .pad_y = 4, .gap = 2,
+	 .align = UI_ALIGN_CENTRE, .state = offsetof(iw3_mode_bar_view_state, col)},
 	{.kind = UI_REPEAT, .children = 1, .id = ID_MODE_REPEAT, .gap = 2,
 	 .state = offsetof(iw3_mode_bar_view_state, mode_repeat), .extra = offsetof(iw3_mode_bar_view_state, modes),
 	 .extra_capacity = (uint32_t)sizeof(((iw3_mode_bar_view_state*)0)->modes), .stride = sizeof(iw3_mode_bar_item),
 	 .style = UI_REPEAT_COLUMN},
 	{.kind = UI_BUTTON, .id = ID_MODE_BUTTON, .width = 34, .height = IW3_MODE_BAR_BUTTON_HEIGHT,
-	 .state = (uint32_t)offsetof(iw3_mode_bar_view_state, modes[0].button), .style = UI_BUTTON_TOGGLE, .flags = UI_NO_FOCUS | UI_TOOLTIP},
+	 .state = (uint32_t)offsetof(iw3_mode_bar_view_state, modes[0].button), .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS | UI_TOOLTIP},
 	{.kind = UI_SEPARATOR, .id = ID_MODE_SEP, .state = offsetof(iw3_mode_bar_view_state, mode_sep),
-	 .flags = UI_HIDDEN},
+	 .width = 22, .height = MODE_SEPARATOR_HEIGHT, .flags = UI_HIDDEN},
 	{.kind = UI_REPEAT, .children = 1, .id = ID_SHORTCUT_REPEAT, .gap = 2,
 	 .state = offsetof(iw3_mode_bar_view_state, shortcut_repeat),
 	 .extra = offsetof(iw3_mode_bar_view_state, shortcuts),
@@ -94,10 +106,10 @@ static const ui_def mode_bar_def[] = {
 	 .state = (uint32_t)offsetof(iw3_mode_bar_view_state, shortcuts[0].button), .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS | UI_TOOLTIP},
 	{.kind = UI_BUTTON, .id = ID_SHORTCUT_OVERFLOW, .width = 34, .height = IW3_MODE_BAR_BUTTON_HEIGHT,
 	 .state = offsetof(iw3_mode_bar_view_state, overflow), .icon = IW3_ICON_MORE,
-	 .group = IW3_MODE_MENU_OVERFLOW, .style = UI_BUTTON_MENU, .flags = UI_NO_FOCUS | UI_TOOLTIP | UI_HIDDEN},
+	 .group = IW3_MODE_MENU_OVERFLOW, .style = UI_BUTTON_MENU, .flags = UI_NO_FOCUS | UI_TOOLTIP | UI_HIDDEN | UI_BUTTON_ICON_ONLY},
 	{.kind = UI_SPACER, .id = ID_MODE_SPACER, .grow = 1, .state = offsetof(iw3_mode_bar_view_state, spacer)},
 	{.kind = UI_SEPARATOR, .id = ID_FOOTER_SEP, .state = offsetof(iw3_mode_bar_view_state, footer_sep),
-	 .flags = UI_HIDDEN},
+	 .width = 22, .height = FOOTER_SEPARATOR_HEIGHT, .flags = UI_HIDDEN},
 	{.kind = UI_REPEAT, .children = 1, .id = ID_FOOTER_REPEAT, .gap = 2,
 	 .state = offsetof(iw3_mode_bar_view_state, footer_repeat), .extra = offsetof(iw3_mode_bar_view_state, footer),
 	 .extra_capacity = (uint32_t)sizeof(((iw3_mode_bar_view_state*)0)->footer), .stride = sizeof(iw3_mode_bar_item),
@@ -185,7 +197,7 @@ static void relayout_bar(void)
 		if (height >= total_footer + pad_y * 2)
 		{
 			footer_shown = state.footer_count;
-			shortcut_bottom -= total_footer + 9;
+			shortcut_bottom -= total_footer + FOOTER_SEPARATOR_HEIGHT + 2;
 		}
 	}
 
@@ -204,7 +216,7 @@ static void relayout_bar(void)
 	bool show_mode_sep = state.shortcut_count > 0 && modes_shown > 0;
 	if (show_mode_sep)
 	{
-		y += 9;
+		y += MODE_SEPARATOR_HEIGHT + 2;
 	}
 
 	size_t shortcuts_shown = 0;
@@ -277,6 +289,33 @@ ui_view* iw3_mode_bar_view(void)
 	return &bar_view.view;
 }
 
+static inline int32_t mode_bar_round_i32(double v)
+{
+	return (int32_t)(v >= 0.0 ? v + 0.5 : v - 0.5);
+}
+
+static void paint_selection(const ui_paint_event* p, const iw3_mode_bar_item* items, size_t count)
+{
+	const float scale = p->scale;
+	const draw_color accent = iw3_theme_draw_color(IW3_ROLE_HIGHLIGHT);
+	for (size_t i = 0; i < count; ++i)
+	{
+		if (!items[i].data.checked)
+		{
+			continue;
+		}
+		const ld_rectf b = items[i].button.control.bounds;
+		const ld_rect face = {mode_bar_round_i32(b.x * scale), mode_bar_round_i32(b.y * scale),
+		                      mode_bar_round_i32((b.x + b.width) * scale),
+		                      mode_bar_round_i32((b.y + b.height) * scale)};
+		const int32_t inset = mode_bar_round_i32(7.0f * scale);
+		const ld_rect line = {0, face.top + inset, mode_bar_round_i32(3.0f * scale), face.bottom - inset};
+		draw_list_fill_rounded_rect(p->rec, face, mode_bar_round_i32(iw3_theme_current()->metrics.radius * scale),
+		                            draw_color_with_alpha(accent, 36));
+		draw_list_fill_rounded_rect(p->rec, line, line.right / 2, accent);
+	}
+}
+
 uint32_t iw3_mode_bar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply)
 {
 	(void)app;
@@ -290,8 +329,13 @@ uint32_t iw3_mode_bar_fn(void* app, ui_view* view, const ui_event* e, ui_reply* 
 	case UI_EV_OPENED:
 	case UI_EV_RESIZED: relayout_bar(); return UI_DONE;
 
+	case UI_EV_PAINT:
+		paint_selection(&e->in.paint, bar_view.modes, bar_view.mode_repeat.count);
+		paint_selection(&e->in.paint, bar_view.shortcuts, bar_view.shortcut_repeat.count);
+		paint_selection(&e->in.paint, bar_view.footer, bar_view.footer_repeat.count);
+		return UI_DONE;
+
 	case UI_EV_PRESS:
-	case UI_EV_TOGGLE:
 	{
 		const iw3_mode_button* btn = NULL;
 		if (e->id == ID_MODE_BUTTON && (size_t)e->item < state.mode_count)
@@ -498,7 +542,7 @@ void iw3_mode_bar_set_checked(int32_t id)
 		sync_item_visuals(bar_view.modes, state.mode_count);
 		if (ui_view_shown(&bar_view.view))
 		{
-			ui_update(&bar_view.view, ID_MODE_REPEAT);
+			ui_update(&bar_view.view, ID_SELECTION);
 		}
 	}
 }
@@ -602,11 +646,6 @@ void iw3_mode_bar_reset(void)
 	bar_view.mode_repeat.count = 0;
 	bar_view.shortcut_repeat.count = 0;
 	bar_view.footer_repeat.count = 0;
-}
-
-static inline int32_t mode_bar_round_i32(double v)
-{
-	return (int32_t)(v >= 0.0 ? v + 0.5 : v - 0.5);
 }
 
 static ld_rect rectf_to_rect(ld_rectf r)

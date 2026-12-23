@@ -30,6 +30,43 @@ enum
 	IW3_DOC_FIND_CAP = 256
 };
 
+enum
+{
+	IW3_CSV_COLUMNS = 16
+};
+typedef struct iw3_csv_preview
+{
+	iw3_array rows;
+	iw3_array storage;
+	ui_field fields[IW3_CSV_COLUMNS + 1];
+	uint32_t columns;
+} iw3_csv_preview;
+
+void iw3_csv_clear(iw3_csv_preview* csv);
+dd_status iw3_csv_build(iw3_csv_preview* csv, const iw3_document_text* text);
+ui_binding iw3_csv_binding(iw3_csv_preview* csv);
+
+typedef struct iw3_archive_row
+{
+	uint64_t key;
+	dd_string path, label;
+	uint64_t size, shown_size;
+	char date[24], shown_date[24];
+	uint8_t state;
+} iw3_archive_row;
+
+typedef struct iw3_archive_browser
+{
+	iw3_array rows, order;
+	dd_string folder;
+} iw3_archive_browser;
+
+void iw3_archive_clear(iw3_archive_browser* browser);
+dd_status iw3_archive_prepare(iw3_archive_browser* browser);
+dd_status iw3_archive_bind(iw3_archive_browser* browser, ui_view* view, uint32_t id);
+bool iw3_archive_enter(iw3_archive_browser* browser, uint64_t key);
+void iw3_archive_up(iw3_archive_browser* browser);
+
 /* ---- Canvas state for model_document layout (hex dumps & source-preserving text) ----------------------------- */
 
 typedef struct iw3_document_canvas_state

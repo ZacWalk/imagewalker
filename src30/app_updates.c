@@ -109,7 +109,7 @@ iw3_update_check_result iw3_updates_parse_response(int32_t status_code, dd_strin
 		{
 			const dd_string ver = txt_json_string(doc, ver_node);
 			iw3_app_version parsed;
-			if (iw3_app_version_parse(ver, &parsed))
+			if (ver.len < sizeof result.current_version && iw3_app_version_parse(ver, &parsed))
 			{
 				result.ok = true;
 				(void)iw3_text_copy(dd_slice_of(result.current_version, sizeof result.current_version), ver);
@@ -153,6 +153,7 @@ iw3_update_check_result iw3_updates_check_online(dd_string current_version, bool
 	memset(&req, 0, sizeof req);
 	req.verb = WEB_GET;
 	req.path = path;
+	req.max_response_bytes = 65536;
 
 	dd_arena scratch = {0};
 	dd_arena_init_growable(&scratch, iw3_alloc(), 16384u);

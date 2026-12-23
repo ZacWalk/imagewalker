@@ -166,6 +166,8 @@ iw3_av_edits iw3_edit_view_av_edits(void);
 
 /* Test helpers. UI thread. */
 void iw3_edit_view_set_av_plan_for_tests(const iw3_av_edit_plan* plan);
+bool iw3_edit_view_save_media_copy_for_tests(dd_string path);
+const iw3_playback_status* iw3_edit_view_playback_for_tests(void);
 void iw3_edit_view_reset(void);
 void iw3_edit_view_prepare_for_tests(dd_string path, const iw3_image* preview);
 void iw3_edit_view_set_source_for_tests(dd_string path, const iw3_image* image);

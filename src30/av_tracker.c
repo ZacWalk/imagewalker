@@ -577,9 +577,9 @@ iw3_tracker_tune_render* iw3_tracker_tune_render_create(dd_string path, const dd
 	return self;
 }
 
-const iw3_tracker_tune_render* iw3_tracker_tune_render_retain(const iw3_tracker_tune_render* render)
+iw3_tracker_tune_render* iw3_tracker_tune_render_retain(iw3_tracker_tune_render* render)
 {
-	return render != NULL ? (const iw3_tracker_tune_render*)(const void*)iw3_shared_retain(&render->shared) : NULL;
+	return render != NULL && iw3_shared_retain(&render->shared) != NULL ? render : NULL;
 }
 
 void iw3_tracker_tune_render_release(const iw3_tracker_tune_render* render)
@@ -1405,9 +1405,8 @@ iw3_rendered_audio_stream* iw3_open_tracker_audio_stream(iw3_tracker_tune_render
 	ops.describe = tracker_pcm_describe;
 	ops.release = tracker_pcm_release;
 
-	const iw3_tracker_tune_render* retained = iw3_tracker_tune_render_retain(render);
-	iw3_rendered_audio_stream* stream = iw3_rendered_audio_stream_create(&ops, (void*)(uintptr_t)retained,
-	                                                                     IW3_PCM_SAMPLE_F32);
+	iw3_tracker_tune_render* retained = iw3_tracker_tune_render_retain(render);
+	iw3_rendered_audio_stream* stream = iw3_rendered_audio_stream_create(&ops, retained, IW3_PCM_SAMPLE_F32);
 	if (stream == NULL)
 	{
 		iw3_tracker_tune_render_release(retained);

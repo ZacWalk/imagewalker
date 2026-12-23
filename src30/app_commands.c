@@ -14,6 +14,7 @@
 #include "app_help.h"
 #include "app_internal.h"
 #include "app_theme.h"
+#include "app_toolbar.h"
 #include "app_updates.h"
 #include "app_version.h"
 #include "av_player.h"
@@ -128,7 +129,7 @@ static const ui_command cmd_table[IW3_COMMAND_COUNT] = {
 		.group = IW3_GROUP_TASK, .tier = UI_AGENT_TIER_WRITE
 	},
 	[IW3_CMD_EDIT_SAVE_CLOSE] = {
-		.id = IW3_CMD_EDIT_SAVE_CLOSE, .text = DD_STR("Save & close"), .name = DD_STR("edit_save_close"),
+		.id = IW3_CMD_EDIT_SAVE_CLOSE, .text = DD_STR("Save && close"), .name = DD_STR("edit_save_close"),
 		.icon = IW3_ICON_SAVE, .flags = UI_COMMAND_TEXT,
 		.group = IW3_GROUP_TASK, .tier = UI_AGENT_TIER_WRITE
 	},
@@ -138,12 +139,12 @@ static const ui_command cmd_table[IW3_COMMAND_COUNT] = {
 		.group = IW3_GROUP_TASK, .tier = UI_AGENT_TIER_WRITE
 	},
 	[IW3_CMD_EDIT_SAVE_NEXT] = {
-		.id = IW3_CMD_EDIT_SAVE_NEXT, .text = DD_STR("Save & Next"), .name = DD_STR("edit_save_next"),
+		.id = IW3_CMD_EDIT_SAVE_NEXT, .text = DD_STR("Save && Next"), .name = DD_STR("edit_save_next"),
 		.icon = IW3_ICON_NEXT_IMAGE, .flags = UI_COMMAND_TEXT,
 		.group = IW3_GROUP_TASK, .tier = UI_AGENT_TIER_WRITE
 	},
 	[IW3_CMD_EDIT_SAVE_PREVIOUS] = {
-		.id = IW3_CMD_EDIT_SAVE_PREVIOUS, .text = DD_STR("Save & Back"), .name = DD_STR("edit_save_previous"),
+		.id = IW3_CMD_EDIT_SAVE_PREVIOUS, .text = DD_STR("Save && Back"), .name = DD_STR("edit_save_previous"),
 		.icon = IW3_ICON_BACK_IMAGE, .flags = UI_COMMAND_TEXT,
 		.group = IW3_GROUP_TASK, .tier = UI_AGENT_TIER_WRITE
 	},
@@ -475,6 +476,14 @@ static const ui_menu_entry menu_settings_entries[] = {
 	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_FULLSCREEN_PROPERTIES},
 	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_FULLSCREEN_THUMBNAILS},
 	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_OTHER_SCREEN},
+	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_VIEW_DETAILS},
+	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_VIEW_THUMBNAILS},
+	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_FIT},
+	{.kind = UI_MENU_SEPARATOR},
+	{.kind = UI_MENU_SUBMENU, .menu = IW3_MENU_SORT, .text = DD_STR("Sort by")},
+	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_PHOTOS_ONLY},
+	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_FILTER_VIDEOS},
+	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_FILTER_AUDIO},
 	{.kind = UI_MENU_SEPARATOR},
 	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_OPTIONS},
 };
@@ -482,6 +491,7 @@ static const ui_menu_entry menu_settings_entries[] = {
 static const ui_menu_entry menu_help_entries[] = {
 	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_HELP},
 	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_TOOL_CONFIGURATION},
+	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_NEW_VERSION},
 	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_CHECK_FOR_UPDATES},
 	{.kind = UI_MENU_SEPARATOR},
 	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_ABOUT},
@@ -493,6 +503,7 @@ static const ui_menu_entry menu_main_entries[] = {
 	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_FORWARD},
 	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_PARENT},
 	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_REFRESH},
+	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_FAVORITE},
 	{.kind = UI_MENU_SEPARATOR},
 	{.kind = UI_MENU_HEADING, .text = DD_STR("Edit")},
 	{.kind = UI_MENU_COMMAND, .command = IW3_CMD_CUT},
@@ -1105,9 +1116,33 @@ void iw3_commands_update_state(void)
 	set_cmd_why(IW3_CMD_BATCH_RENAME, iw3_cs("Select the items to rename"));
 
 	set_cmd_visible(IW3_CMD_TASK_CLOSE, task);
-	set_cmd_enable(IW3_CMD_TASK_ANALYZE, task);
-	set_cmd_enable(IW3_CMD_TASK_RUN, task);
-	set_cmd_enable(IW3_CMD_TASK_CANCEL, task);
+	{
+		const iw3_task_ops* const tops = iw3_task_ops_for_view(app->active_view);
+		if (tops != NULL)
+		{
+			const bool task_busy = tops->busy != NULL && tops->busy();
+			const bool can_run = tops->can_run != NULL && tops->can_run();
+			char reason_buf[IW3_LINE_CAP];
+			dd_string reason = iw3_string_empty();
+			if (!can_run && tops->block_reason != NULL)
+			{
+				reason = tops->block_reason(dd_slice_of(reason_buf, sizeof reason_buf));
+			}
+			set_cmd_enable(IW3_CMD_TASK_ANALYZE, !task_busy);
+			set_cmd_why(IW3_CMD_TASK_ANALYZE, iw3_cs("Wait for the current operation to finish"));
+			set_cmd_enable(IW3_CMD_TASK_RUN, can_run);
+			set_cmd_why(IW3_CMD_TASK_RUN,
+			            reason.len > 0 ? reason : iw3_cs("Review the plan and resolve any issues before running"));
+			set_cmd_enable(IW3_CMD_TASK_CANCEL, task_busy);
+			set_cmd_why(IW3_CMD_TASK_CANCEL, iw3_cs("There is no operation to cancel"));
+		}
+		else
+		{
+			set_cmd_enable(IW3_CMD_TASK_ANALYZE, task);
+			set_cmd_enable(IW3_CMD_TASK_RUN, task);
+			set_cmd_enable(IW3_CMD_TASK_CANCEL, task);
+		}
+	}
 	if (app->active_view == IW3_VIEW_TYPE_CONVERT)
 	{
 		set_cmd_toolbar_text(IW3_CMD_TASK_RUN, iw3_cs("Convert"));
@@ -1714,7 +1749,18 @@ bool iw3_commands_run(iw3_command id, uint64_t item)
 		iw3_commands_update_state();
 		return true;
 
-	case IW3_CMD_MENU_ZOOM: return item == 0 || iw3_commands_run_dynamic(IW3_DYN_MENU_ZOOM, item);
+	case IW3_CMD_MENU_ZOOM:
+		if (item == 0)
+		{
+			ui_view* status = iw3_toolbar_status_view();
+			if (status != NULL && ui_view_shown(status))
+			{
+				(void)ui_menu_show(status, IW3_MENU_ZOOM, IW3_STATUS_FIT, 0, (ld_pointf){0});
+				return true;
+			}
+			return false;
+		}
+		return iw3_commands_run_dynamic(IW3_DYN_MENU_ZOOM, item);
 
 	case IW3_CMD_FOLDER_TREE: iw3_frame_show_folder_tree(!app->show_tree); return true;
 
@@ -1850,10 +1896,31 @@ bool iw3_commands_run(iw3_command id, uint64_t item)
 	case IW3_CMD_EDIT_SAVE_PREVIOUS:
 	case IW3_CMD_EDIT_UNDO: return false;
 
+	case IW3_CMD_SORT:
+	{
+		ui_view* status = iw3_toolbar_status_view();
+		if (status != NULL && ui_view_shown(status))
+		{
+			(void)ui_menu_show(status, IW3_MENU_SORT, IW3_STATUS_SORT, 0, (ld_pointf){0});
+			return true;
+		}
+		return false;
+	}
+
+	case IW3_CMD_TOOLS_MENU:
+	{
+		ui_view* status = iw3_toolbar_status_view();
+		if (status != NULL && ui_view_shown(status))
+		{
+			(void)ui_menu_show(status, IW3_MENU_TOOLS, IW3_STATUS_TOOLS, 0, (ld_pointf){0});
+			return true;
+		}
+		return false;
+	}
+
 	/* The active view's callback runs these. What it does not handle it hands to iw3_frame_common_event, which
 	   brings it back here: the second visit declines rather than forwarding again, without end. */
 	case IW3_CMD_GUARDED:
-	case IW3_CMD_SORT:
 	case IW3_CMD_TASK_ANALYZE:
 	case IW3_CMD_TASK_CANCEL:
 	case IW3_CMD_TASK_RUN:
@@ -1873,8 +1940,7 @@ bool iw3_commands_run(iw3_command id, uint64_t item)
 		forwarding = false;
 		return done;
 	}
-	case IW3_CMD_TOGGLE:
-	case IW3_CMD_TOOLS_MENU: return false;
+	case IW3_CMD_TOGGLE: return false;
 	}
 
 	return false;

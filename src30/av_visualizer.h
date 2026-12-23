@@ -25,7 +25,8 @@ enum
 	IW3_AV_FFT_BUFFER_SIZE_LOG = 10,
 	IW3_AV_FFT_BUFFER_SIZE = 1024,
 	IW3_AV_VISUALIZER_BAR_COUNT = 32,
-	IW3_AV_VISUALIZER_QUEUE_CAP = 64,
+	/* Half a second of device and decoder lead even at 192 kHz. */
+	IW3_AV_VISUALIZER_QUEUE_CAP = 128,
 	IW3_AV_VISUALIZER_MIN_SAMPLE_BYTES = IW3_AV_FFT_BUFFER_SIZE * 4
 };
 
@@ -45,6 +46,7 @@ typedef struct iw3_av_visualizer
 	size_t count;
 	iw3_av_visualizer_frame current;
 	iw3_av_visualizer_frame target;
+	double levels[2][IW3_AV_VISUALIZER_BAR_COUNT];
 	double last_step_time;
 	bool has_stepped;
 } iw3_av_visualizer;

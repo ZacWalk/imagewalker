@@ -86,6 +86,7 @@ static void rebuild_fields(iw3_view_list* list)
 		if (c < list->col_count)
 		{
 			f->text = list->col_titles[c];
+			f->width = c == 0 ? 180u : 220u;
 			if (list->col_titles[c].len > 0)
 			{
 				f->flags |= UI_FIELD_SORT;
@@ -94,6 +95,7 @@ static void rebuild_fields(iw3_view_list* list)
 		else if (c == list->col_count && list->showing_results)
 		{
 			f->text = iw3_cs("Status");
+			f->width = 120u;
 			f->flags |= UI_FIELD_SORT;
 		}
 
@@ -311,7 +313,7 @@ void iw3_view_list_bind(iw3_view_list* list)
 	ui_table_state* ts = (ui_table_state*)ui_state(list->view, list->table_id);
 	if (ts != NULL)
 	{
-		ts->sort = list->sort_col >= 0 ? (uint32_t)(list->sort_col + 2 + 1) : 0u;
+		ts->sorted_by = list->sort_col >= 0 ? list->fields[2 + list->sort_col].at + 1u : 0u;
 		ts->descending = list->sort_descending ? 1u : 0u;
 	}
 

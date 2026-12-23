@@ -194,7 +194,7 @@ static const ui_def iw3_generic_dialog_def[] = {
      .state = offsetof(iw3_generic_dialog_block, text),
      .buffer = offsetof(iw3_generic_dialog_block, text_buf),
      .capacity = sizeof(((iw3_generic_dialog_block*)0)->text_buf),
-     .flags = UI_WRAP},
+     .flags = UI_WRAP | UI_NO_FOCUS},
 	{.kind = UI_FORM,
      .id = IW3_DLG_ID_FORM,
      .state = offsetof(iw3_generic_dialog_block, form),
@@ -252,7 +252,6 @@ static const ui_def iw3_status_dialog_def[] = {
      .id = IW3_STATUS_ID_CAPTION_CLOSE,
      .icon = IW3_ICON_CLOSE,
      .text = DD_STR("Close"),
-     .flags = UI_NO_FOCUS,
      .state = offsetof(iw3_status_dialog_block, caption_close)},
 	{.kind = UI_ROW, .children = 2, .gap = 10, .align = UI_ALIGN_CENTRE},
 	{.kind = UI_ICON,
@@ -798,12 +797,6 @@ dd_status iw3_dialog_show_ex(ui_window* w, const iw3_dialog_spec* spec, iw3_dial
 	}
 
 	const bool move_close = dd_string_eq(iw3_cs(state.generic.btn_buf[0]), iw3_cs("Close"));
-	ui_show(&state.generic.view, IW3_DLG_ID_CAPTION_CLOSE, !move_close);
-	ui_show(&state.generic.view, IW3_DLG_ID_CAPTION_ACK, move_close);
-	if (move_close)
-	{
-		ui_show(&state.generic.view, IW3_DLG_ID_BTN_0, false);
-	}
 
 	state.generic_default_button = spec->default_button != 0 ? spec->default_button : state.generic_buttons[0];
 	state.generic_shows_work = spec->shows_work;
@@ -837,21 +830,13 @@ dd_status iw3_dialog_show_ex(ui_window* w, const iw3_dialog_spec* spec, iw3_dial
 			}
 		}
 	}
-	ui_show(&state.generic.view, IW3_DLG_ID_HEADER, !about);
-	ui_show(&state.generic.view, IW3_DLG_ID_ABOUT_HEADER, about);
-	ui_show(&state.generic.view, IW3_DLG_ID_ABOUT_LOGO, state.about_textures != NULL);
-	ui_show(&state.generic.view, IW3_DLG_ID_ABOUT_INFO, about);
-	ui_show(&state.generic.view, IW3_DLG_ID_ABOUT_LINKS, about);
-	if (about)
-	{
-		ui_show(&state.generic.view, IW3_DLG_ID_FORM, false);
-		ui_show(&state.generic.view, IW3_DLG_ID_EXTRA_CANVAS, false);
-		ui_show(&state.generic.view, IW3_DLG_ID_BTN_3, false);
-	}
 
+	const bool has_form = !about && spec->form_fields != NULL && spec->form_field_count > 0;
+	const float form_height = has_form ? (240.0f + (float)spec->form_field_count * 52.0f) : 0.0f;
 	const ui_dialog_desc desc = {
 		.title = spec->title,
-		.size = {spec->width > 0.0f ? spec->width : 420.0f, 0.0f},
+		.size = {spec->width > 0.0f ? spec->width : (has_form ? 520.0f : 420.0f),
+	             form_height > 640.0f ? 640.0f : form_height},
 		.flags = UI_DIALOG_MODAL | UI_DIALOG_DRAWN_CAPTION,
 	};
 
@@ -888,19 +873,29 @@ dd_status iw3_dialog_show_ex(ui_window* w, const iw3_dialog_spec* spec, iw3_dial
 		}
 	}
 
-	ui_show(&state.generic.view, IW3_DLG_ID_ICON, spec->icon != 0);
+	const bool has_bottom_buttons = !move_close || state.generic_button_count > 1 || about;
+	ui_show(&state.generic.view, IW3_DLG_ID_CAPTION_CLOSE, !move_close);
+	ui_show(&state.generic.view, IW3_DLG_ID_CAPTION_ACK, move_close);
+	ui_show(&state.generic.view, IW3_DLG_ID_HEADER, !about);
+	ui_show(&state.generic.view, IW3_DLG_ID_ABOUT_HEADER, about);
+	ui_show(&state.generic.view, IW3_DLG_ID_ABOUT_LOGO, state.about_textures != NULL);
+	ui_show(&state.generic.view, IW3_DLG_ID_ABOUT_INFO, about);
+	ui_show(&state.generic.view, IW3_DLG_ID_ABOUT_LINKS, about);
+	ui_show(&state.generic.view, IW3_DLG_ID_ICON, !about && spec->icon != 0);
 	ui_show(&state.generic.view, IW3_DLG_ID_TEXT, spec->text.len > 0);
-	ui_show(&state.generic.view, IW3_DLG_ID_FORM, spec->form_fields != NULL && spec->form_field_count > 0);
-	ui_show(&state.generic.view, IW3_DLG_ID_EXTRA_CANVAS, state.extra_count > 0);
+	ui_show(&state.generic.view, IW3_DLG_ID_FORM, has_form);
+	ui_show(&state.generic.view, IW3_DLG_ID_EXTRA_CANVAS, !about && state.extra_count > 0);
+	ui_show(&state.generic.view, IW3_DLG_ID_BOTTOM_SEP, has_bottom_buttons);
 
-	if (state.extra_count > 0)
+	if (!about && state.extra_count > 0)
 	{
 		state.generic.extra_canvas.wants = UI_CANVAS_POINTER;
 		(void)calc_extra_canvas_height();
 		ui_update(&state.generic.view, IW3_DLG_ID_EXTRA_CANVAS);
 	}
 
-	if (spec->form_fields != NULL && spec->form_field_count > 0 && spec->form_struct != NULL)
+	bool focus_input = false;
+	if (has_form && spec->form_struct != NULL)
 	{
 		const size_t data_size = calc_form_data_size(spec->form_fields, spec->form_field_count);
 		const ui_form form = {
@@ -909,15 +904,47 @@ dd_status iw3_dialog_show_ex(ui_window* w, const iw3_dialog_spec* spec, iw3_dial
 			.generation = 1,
 			.data = dd_slice_of(spec->form_struct, data_size),
 		};
-		(void)ui_bind_form(&state.generic.view, IW3_DLG_ID_FORM, form);
+		const dd_status bind_st = ui_bind_form(&state.generic.view, IW3_DLG_ID_FORM, form);
+		if (bind_st != DD_OK)
+		{
+			iw3_log(iw3_cs("dialog form binding"), dd_status_name(bind_st));
+		}
+		else
+		{
+			for (uint32_t i = 0; i < form.field_count; ++i)
+			{
+				const ui_form_field* field = &form.fields[i];
+				if (field->type == UI_TYPE_CHARS && (field->flags & (UI_FORM_DISABLED | UI_FORM_READ_ONLY)) == 0)
+				{
+					state.generic.form.focus = i + 1;
+					focus_input = true;
+					break;
+				}
+			}
+		}
 	}
 
+	uint32_t primary = move_close ? IW3_DLG_ID_CAPTION_ACK : IW3_DLG_ID_BTN_0;
 	for (uint32_t i = 0; i < 4; ++i)
 	{
-		ui_show(&state.generic.view, IW3_DLG_ID_BTN_0 + i, i < state.generic_button_count && (i != 0 || !move_close));
+		const bool show_btn = i < state.generic_button_count && (i != 0 || !move_close) && (!about || i < 3);
+		if (show_btn && state.generic_buttons[i] == state.generic_default_button)
+		{
+			state.generic.btn[i].control.flags |= UI_PRIMARY;
+			primary = IW3_DLG_ID_BTN_0 + i;
+		}
+		else
+		{
+			state.generic.btn[i].control.flags &= ~(uint32_t)UI_PRIMARY;
+		}
+		ui_show(&state.generic.view, IW3_DLG_ID_BTN_0 + i, show_btn);
 	}
-
+	if (primary != IW3_DLG_ID_CAPTION_ACK)
+	{
+		state.generic.caption_ack.control.flags &= ~(uint32_t)UI_PRIMARY;
+	}
 	ui_update_view(&state.generic.view);
+	(void)ui_focus(&state.generic.view, focus_input ? IW3_DLG_ID_FORM : primary);
 	return DD_OK;
 }
 
@@ -1005,6 +1032,7 @@ dd_status iw3_dialog_status_show(uint32_t icon, dd_string text, bool can_cancel,
 	ui_show(&state.status.view, IW3_STATUS_ID_ICON, icon != 0);
 	ui_show(&state.status.view, IW3_STATUS_ID_CANCEL, can_cancel);
 	ui_update_view(&state.status.view);
+	(void)ui_focus(&state.status.view, can_cancel ? IW3_STATUS_ID_CANCEL : IW3_STATUS_ID_CAPTION_CLOSE);
 	return DD_OK;
 }
 

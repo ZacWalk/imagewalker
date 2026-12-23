@@ -974,7 +974,7 @@ typedef struct iw3_folder_tree_module_state
 // clang-format off
 static const ui_def folder_tree_def[] = {
 	{.kind = UI_TREE, .id = ID_FOLDER_TREE, .grow = 1, .state = offsetof(iw3_folder_tree_view_state, tree),
-	 .flags = UI_DROP | UI_FOCUSABLE}
+	 .flags = UI_DROP | UI_FOCUSABLE | UI_SCROLL_SPLIT_RAIL}
 };
 
 static const ui_field folder_tree_fields[] = {

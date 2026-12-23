@@ -476,7 +476,8 @@ static void sync_presentation_view(iw3_view_state* s)
 		pres_state.block.pres_monitor.wants = UI_CANVAS_SNAPSHOT;
 		ui_update(&pres_state.block.view, IW3_ID_PRES_MONITOR);
 	}
-	else if (d == NULL)
+	else if (d == NULL ||
+	         (d->c64 == NULL && d->sid == NULL && d->tracker == NULL && iw3_display_primary_texture(d).generation == 0))
 	{
 		clear_presentation_video();
 		pres_state.block.pres_switch.shown = 0u;

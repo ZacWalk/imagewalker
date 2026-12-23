@@ -191,8 +191,18 @@ void iw3_item_init_from_scan(iw3_item* item, const iw3_folder_item* scan)
 		item->width = (uint32_t)scan->width;
 		item->height = (uint32_t)scan->height;
 		item->flags |= IW3_ITEM_LAYOUT_ASPECT_KNOWN;
-		item->layout_width = (uint32_t)scan->width;
-		item->layout_height = (uint32_t)scan->height;
+		uint32_t lw = (uint32_t)scan->width;
+		uint32_t lh = (uint32_t)scan->height;
+		if ((uint64_t)lw > (uint64_t)lh * 4u)
+		{
+			lw = lh * 4u;
+		}
+		else if ((uint64_t)lh > (uint64_t)lw * 4u)
+		{
+			lh = lw * 4u;
+		}
+		item->layout_width = lw;
+		item->layout_height = lh;
 	}
 	item->orientation = (uint8_t)DD_ORIENTATION_TOP_LEFT;
 }
@@ -215,8 +225,18 @@ bool iw3_item_set_dimensions(iw3_item* item, int32_t width, int32_t height)
 	{
 		item->flags |= IW3_ITEM_LAYOUT_ASPECT_KNOWN;
 		const bool swaps = dd_orientation_swaps_axes((dd_orientation)item->orientation);
-		item->layout_width = swaps ? h : w;
-		item->layout_height = swaps ? w : h;
+		uint32_t lw = swaps ? h : w;
+		uint32_t lh = swaps ? w : h;
+		if ((uint64_t)lw > (uint64_t)lh * 4u)
+		{
+			lw = lh * 4u;
+		}
+		else if ((uint64_t)lh > (uint64_t)lw * 4u)
+		{
+			lh = lw * 4u;
+		}
+		item->layout_width = lw;
+		item->layout_height = lh;
 	}
 	else
 	{

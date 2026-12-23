@@ -589,16 +589,11 @@ dd_status iw3_tools_discover(const iw3_tool_configuration* config, size_t max_de
 				}
 
 				char full_buf[IW3_PATH_CAP];
-				const bool has_sep = (cur.folder.p[cur.folder.len - 1u] == '/' ||
-				                      cur.folder.p[cur.folder.len - 1u] == '\\');
-				const int pn = snprintf(full_buf, sizeof full_buf, "%.*s%s%.*s", (int)cur.folder.len,
-				                        (const char*)cur.folder.p, has_sep ? "" : "/", (int)name.len,
-				                        (const char*)name.p);
-				if (pn <= 0 || (size_t)pn >= sizeof full_buf)
+				const dd_string full = iw3_path_combine(cur.folder, name, dd_slice_of(full_buf, sizeof full_buf));
+				if (full.len == 0)
 				{
 					continue;
 				}
-				const dd_string full = {(const uint8_t*)full_buf, (size_t)pn};
 
 				if (is_dir)
 				{

@@ -16,6 +16,7 @@
 #include "libdesktop/text/compare.h"
 #include "libdesktop/text/strings.h"
 #include "libdesktop/text/syntax.h"
+#include "libdesktop/text/table.h"
 #include "libdesktop/text/wildcard.h"
 #include "libdesktop/ui/snapshot.h"
 #include "libdesktop/ui/window.h"
@@ -979,6 +980,185 @@ dd_status iw3_document_canvas_snapshot(const iw3_document_canvas_state* self, ld
 	return ui_reply_node(reply, &node);
 }
 
+void iw3_archive_clear(iw3_archive_browser* browser)
+{
+	iw3_array_free(&browser->rows);
+	iw3_array_free(&browser->order);
+	browser->folder = (dd_string){0};
+}
+
+static int32_t archive_compare(void* ctx, const void* a, const void* b)
+{
+	(void)ctx;
+	const dd_string x = ((const iw3_archive_row*)a)->path;
+	const dd_string y = ((const iw3_archive_row*)b)->path;
+	const int cmp = memcmp(x.p, y.p, x.len < y.len ? x.len : y.len);
+	return cmp ? cmp : (x.len > y.len) - (x.len < y.len);
+}
+
+dd_status iw3_archive_prepare(iw3_archive_browser* browser)
+{
+	iw3_array_init(&browser->order, sizeof(uint32_t));
+	const dd_status status = iw3_array_reserve(&browser->order, browser->rows.count);
+	if (status != DD_OK) return status;
+	return iw3_array_sort(&browser->rows, archive_compare, NULL);
+}
+
+dd_status iw3_archive_bind(iw3_archive_browser* browser, ui_view* view, uint32_t id)
+{
+	static const ui_field fields[] =
+		{{.use = UI_USE_KEY, .type = UI_TYPE_U64, .at = offsetof(iw3_archive_row, key)},
+	     {.use = UI_USE_STATE, .type = UI_TYPE_U8, .at = offsetof(iw3_archive_row, state)},
+	     {.use = UI_USE_TITLE, .type = UI_TYPE_STRING, .at = offsetof(iw3_archive_row, label), .text = DD_STR("Name")},
+	     {.use = UI_USE_COLUMN,
+	      .type = UI_TYPE_BYTES,
+	      .at = offsetof(iw3_archive_row, shown_size),
+	      .text = DD_STR("Size"),
+	      .width = 88},
+	     {.use = UI_USE_COLUMN,
+	      .type = UI_TYPE_CHARS,
+	      .at = offsetof(iw3_archive_row, shown_date),
+	      .size = 24,
+	      .text = DD_STR("Modified"),
+	      .width = 112}};
+	ui_unbind(view, id);
+	iw3_array_clear(&browser->order);
+	const dd_string folder = browser->folder;
+	iw3_archive_row* last = NULL;
+	for (size_t i = 0; i < browser->rows.count; ++i)
+	{
+		iw3_archive_row* row = iw3_array_at(&browser->rows, i);
+		if (row->path.len <= folder.len || (folder.len && memcmp(row->path.p, folder.p, folder.len) != 0)) continue;
+		const uint8_t* start = row->path.p + folder.len;
+		const size_t length = row->path.len - folder.len;
+		const uint8_t* slash = memchr(start, '/', length);
+		row->label = dd_string_make(start, slash ? (size_t)(slash - start) + 1 : length);
+		/* A ZIP need not have explicit folder entries. Sorted siblings share their first path component. */
+		if (slash && last && dd_string_eq(last->label, row->label))
+		{
+			if (UINT64_MAX - last->shown_size >= row->size) last->shown_size += row->size;
+			continue;
+		}
+		row->shown_size = row->size;
+		memcpy(row->shown_date, row->date, sizeof row->date);
+		if (slash && row->label.len < length) row->shown_date[0] = 0;
+		uint32_t* index = iw3_array_push(&browser->order);
+		if (!index) return DD_NO_MEMORY;
+		*index = (uint32_t)i;
+		last = row;
+	}
+	if (!browser->order.count) return DD_OK;
+	return ui_bind(view, id,
+	               (ui_binding){.fields = fields,
+	                            .field_count = sizeof fields / sizeof fields[0],
+	                            .records = browser->rows.p,
+	                            .count = (uint32_t)browser->rows.count,
+	                            .stride = sizeof(iw3_archive_row),
+	                            .order = (const uint32_t*)browser->order.p,
+	                            .order_count = (uint32_t)browser->order.count});
+}
+
+bool iw3_archive_enter(iw3_archive_browser* browser, uint64_t key)
+{
+	for (size_t i = 0; i < browser->order.count; ++i)
+	{
+		const uint32_t index = *(const uint32_t*)iw3_array_at(&browser->order, i);
+		const iw3_archive_row* row = iw3_array_at(&browser->rows, index);
+		if (row->key != key) continue;
+		if (row->label.p[row->label.len - 1] != '/') return false;
+		browser->folder = dd_string_make(row->path.p, browser->folder.len + row->label.len);
+		return true;
+	}
+	return false;
+}
+
+void iw3_archive_up(iw3_archive_browser* browser)
+{
+	dd_string* folder = &browser->folder;
+	if (folder->len) --folder->len;
+	while (folder->len && folder->p[folder->len - 1] != '/') --folder->len;
+}
+
+typedef struct iw3_csv_row
+{
+	uint64_t key;
+	dd_string cells[IW3_CSV_COLUMNS];
+} iw3_csv_row;
+
+void iw3_csv_clear(iw3_csv_preview* csv)
+{
+	iw3_array_free(&csv->rows);
+	iw3_array_free(&csv->storage);
+	csv->columns = 0;
+}
+
+dd_status iw3_csv_build(iw3_csv_preview* csv, const iw3_document_text* text)
+{
+	iw3_array_init(&csv->rows, sizeof(iw3_csv_row));
+	iw3_array_init(&csv->storage, 1);
+	if (text->lines.count > 4096) return DD_LIMIT;
+	dd_status status = iw3_array_reserve(&csv->storage, text->text.len);
+	iw3_array scratch;
+	iw3_array_init(&scratch, sizeof(dd_string));
+	csv->fields[0] = (ui_field){.use = UI_USE_KEY, .type = UI_TYPE_U64, .at = offsetof(iw3_csv_row, key)};
+	for (size_t i = 0; i < text->lines.count && status == DD_OK; ++i)
+	{
+		const dd_string line = iw3_document_text_line(text, i);
+		if (line.len == 0 && i + 1 == text->lines.count) break;
+		bool quoted = false;
+		for (size_t j = 0; j < line.len; ++j)
+		{
+			if (line.p[j] == '"') quoted = !quoted;
+		}
+		if (quoted || line.len > 16384)
+		{
+			status = DD_LIMIT;
+			break;
+		}
+		status = iw3_array_reserve(&scratch, line.len + 1);
+		if (status != DD_OK) break;
+		size_t count = 0;
+		dd_string* fields = (dd_string*)scratch.p;
+		status = txt_split_csv_cells(line, (dd_slice_string){fields, line.len + 1},
+		                             dd_slice_u8_make(csv->storage.p + csv->storage.count, line.len), true, &count);
+		if (status != DD_OK) break;
+		csv->storage.count += line.len;
+		if (count > IW3_CSV_COLUMNS)
+		{
+			status = DD_LIMIT;
+			break;
+		}
+		iw3_csv_row* row = iw3_array_push(&csv->rows);
+		if (row == NULL)
+		{
+			status = DD_NO_MEMORY;
+			break;
+		}
+		*row = (iw3_csv_row){.key = i + 1};
+		memcpy(row->cells, fields, count * sizeof *fields);
+		while (csv->columns < count)
+		{
+			const uint32_t col = csv->columns++;
+			csv->fields[col + 1] = (ui_field){.use = col == 0 ? UI_USE_TITLE : UI_USE_COLUMN,
+			                                  .type = UI_TYPE_STRING,
+			                                  .at = (uint32_t)(offsetof(iw3_csv_row, cells) + col * sizeof(dd_string)),
+			                                  .width = 128};
+		}
+	}
+	iw3_array_free(&scratch);
+	if (status != DD_OK) iw3_csv_clear(csv);
+	return status;
+}
+
+ui_binding iw3_csv_binding(iw3_csv_preview* csv)
+{
+	return (ui_binding){.fields = csv->fields,
+	                    .field_count = csv->columns + 1,
+	                    .records = csv->rows.p,
+	                    .count = (uint32_t)csv->rows.count,
+	                    .stride = sizeof(iw3_csv_row)};
+}
+
 /* ---- Self-contained iw3_document_view ------------------------------------------------------------------------ */
 
 static const ui_def iw3_document_view_def[] = {
@@ -1017,7 +1197,7 @@ dd_status iw3_document_view_init(iw3_document_view* self, dd_string name)
 
 	iw3_document_canvas_init(&self->canvas_state, true);
 
-	txt_buffer_config cfg = {iw3_alloc()};
+	txt_buffer_config cfg = {.alloc = iw3_alloc()};
 	return txt_buffer_create(&cfg, iw3_alloc(), &self->buffer);
 }
 

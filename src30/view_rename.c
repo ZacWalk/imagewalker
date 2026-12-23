@@ -56,7 +56,8 @@ enum
 	RENAME_ID_EXAMPLE_1,
 	RENAME_ID_EXAMPLE_2,
 	RENAME_ID_EXAMPLE_3,
-	RENAME_ID_MORE_LINK
+	RENAME_ID_MORE_LINK,
+	RENAME_ID_SPLIT
 };
 
 enum
@@ -77,7 +78,9 @@ typedef struct iw3_view_rename_state
 	ui_view view;
 	ui_table_state table;
 	ui_scroll_state panel_scroll;
-	ui_icon_state info_icon;
+	ui_split_state split;
+	ui_box_state header;
+	ui_canvas_state info_icon;
 	ui_label_state info_title;
 	ui_label_state info_desc;
 	ui_repeat_state thumbs_repeat;
@@ -128,27 +131,41 @@ typedef struct iw3_view_rename_state
 static uint32_t rename_view_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply);
 
 static const ui_def rename_def[] = {
-	{.kind = UI_ROW, .children = 2, .gap = 0},
-	{.kind = UI_TABLE, .id = RENAME_ID_TABLE, .grow = 1, .state = offsetof(iw3_view_rename_state, table)},
+	{.kind = UI_SPLIT,
+     .children = 2,
+     .id = RENAME_ID_SPLIT,
+     .state = offsetof(iw3_view_rename_state, split),
+     .style = UI_SPLIT_ROW,
+     .flags = UI_SPLIT_RATIO,
+     .min = 260.0},
+	{.kind = UI_TABLE,
+     .id = RENAME_ID_TABLE,
+     .flags = UI_SCROLL_SPLIT_RAIL,
+     .state = offsetof(iw3_view_rename_state, table)},
 	{.kind = UI_SCROLL,
      .id = RENAME_ID_PANEL,
-     .width = 380,
      .pad = 12,
-     .flags = UI_PANEL,
      .state = offsetof(iw3_view_rename_state, panel_scroll),
      .children = 1},
 	{.kind = UI_COLUMN, .children = 18, .gap = 6},
 	/* Header card */
-	{.kind = UI_ROW, .children = 2, .gap = 8, .align = UI_ALIGN_CENTRE},
-	{.kind = UI_ICON,
+	{.kind = UI_COLUMN,
+     .children = 2,
+     .pad = 8,
+     .gap = 4,
+     .flags = UI_PANEL,
+     .state = offsetof(iw3_view_rename_state, header)},
+	{.kind = UI_ROW, .children = 2, .gap = 8},
+	{.kind = UI_CANVAS,
      .id = RENAME_ID_INFO_ICON,
-     .width = 24,
-     .height = 24,
+     .width = 36,
+     .height = 36,
      .icon = IW3_ICON_RENAME,
      .state = offsetof(iw3_view_rename_state, info_icon)},
-	{.kind = UI_COLUMN, .children = 2, .grow = 1},
 	{.kind = UI_LABEL,
      .id = RENAME_ID_INFO_TITLE,
+     .grow = 1,
+     .flags = UI_WRAP,
      .style = UI_TEXT_HEADING,
      .text = DD_STR("Rename files"),
      .state = offsetof(iw3_view_rename_state, info_title)},
@@ -195,6 +212,7 @@ static const ui_def rename_def[] = {
 	{.kind = UI_ROW, .children = 2, .gap = 4, .align = UI_ALIGN_CENTRE},
 	{.kind = UI_EDIT,
      .id = RENAME_ID_TEMPLATE_EDIT,
+     .text = DD_STR("Template"),
      .style = UI_EDIT_PATH,
      .grow = 1,
      .state = offsetof(iw3_view_rename_state, template_edit),
@@ -218,6 +236,7 @@ static const ui_def rename_def[] = {
      .state = offsetof(iw3_view_rename_state, start_label)},
 	{.kind = UI_EDIT,
      .id = RENAME_ID_START_EDIT,
+     .text = DD_STR("Start at"),
      .width = 88,
      .state = offsetof(iw3_view_rename_state, start_edit),
      .buffer = offsetof(iw3_view_rename_state, start_buf),
@@ -621,8 +640,11 @@ static void on_rename_worker(void* block)
 	char first_error[IW3_LINE_CAP];
 	first_error[0] = '\0';
 
-	iw3_array created_paths;
-	iw3_array_init(&created_paths, sizeof(dd_string));
+	iw3_undo_history* const hist = iw3_undo_history_instance();
+	iw3_undo_batch* const batch = hist != NULL ? iw3_undo_history_begin(hist, iw3_cs("Batch Rename copies")) : NULL;
+	bool any_created = false;
+	iw3_array bundle_paths;
+	iw3_array_init(&bundle_paths, sizeof(dd_string));
 
 	for (size_t i = 0; i < rename_count; ++i)
 	{
@@ -685,6 +707,37 @@ static void on_rename_worker(void* block)
 			continue;
 		}
 
+		iw3_array_clear(&bundle_paths);
+		if (batch != NULL)
+		{
+			dd_string* bp = (dd_string*)iw3_array_push(&bundle_paths);
+			if (bp != NULL)
+			{
+				*bp = r->destination;
+			}
+			for (size_t si = 0; si < r->sidecars.count; ++si)
+			{
+				dd_string* sp = (dd_string*)iw3_array_push(&bundle_paths);
+				if (sp != NULL)
+				{
+					*sp = scs[si].destination;
+				}
+			}
+			char undo_err[IW3_LINE_CAP];
+			if (!iw3_undo_batch_protect(batch, (dd_view_string){(const dd_string*)bundle_paths.p, bundle_paths.count},
+			                            dd_slice_of(undo_err, sizeof undo_err)))
+			{
+				if (first_error[0] == '\0')
+				{
+					iw3_text_copy(dd_slice_of(first_error, sizeof first_error),
+					              undo_err[0] != '\0' ? dd_string_cstr(undo_err)
+					                                  : iw3_cs("Could not prepare Undo recovery."));
+				}
+				sink.end_item(sink.ctx, r->original_name, IW3_ITEM_FAIL);
+				continue;
+			}
+		}
+
 		dd_error err;
 		memset(&err, 0, sizeof err);
 		if (!copy_file_op(r->source, r->destination, &err))
@@ -699,7 +752,8 @@ static void on_rename_worker(void* block)
 			continue;
 		}
 
-		dd_string* cp = (dd_string*)iw3_array_push(&created_paths);
+		iw3_array_clear(&bundle_paths);
+		dd_string* cp = (dd_string*)iw3_array_push(&bundle_paths);
 		if (cp != NULL)
 		{
 			*cp = r->destination;
@@ -719,33 +773,32 @@ static void on_rename_worker(void* block)
 				}
 				break;
 			}
-			dd_string* scp = (dd_string*)iw3_array_push(&created_paths);
+			dd_string* scp = (dd_string*)iw3_array_push(&bundle_paths);
 			if (scp != NULL)
 			{
 				*scp = scs[si].destination;
 			}
 		}
 
+		if (batch != NULL && bundle_paths.count > 0)
+		{
+			(void)iw3_undo_batch_completed(batch,
+			                               (dd_view_string){(const dd_string*)bundle_paths.p, bundle_paths.count},
+			                               dd_slice_u8_make(NULL, 0));
+		}
+		any_created = true;
 		sink.end_item(sink.ctx, r->original_name, sc_failed ? IW3_ITEM_FAIL : IW3_ITEM_SUCCESS);
 	}
 
-	if (created_paths.count > 0)
+	if (batch != NULL)
 	{
-		iw3_undo_history* const hist = iw3_undo_history_instance();
-		if (hist != NULL)
+		if (any_created)
 		{
-			iw3_undo_batch* const batch = iw3_undo_history_begin(hist, iw3_cs("Batch Rename copies"));
-			if (batch != NULL)
-			{
-				(void)iw3_undo_batch_completed(batch,
-				                               (dd_view_string){(const dd_string*)created_paths.p, created_paths.count},
-				                               dd_slice_u8_make(NULL, 0));
-				(void)iw3_undo_batch_finish(batch, dd_slice_u8_make(NULL, 0));
-				iw3_undo_batch_release(batch);
-			}
+			(void)iw3_undo_batch_finish(batch, dd_slice_u8_make(NULL, 0));
 		}
+		iw3_undo_batch_release(batch);
 	}
-	iw3_array_free(&created_paths);
+	iw3_array_free(&bundle_paths);
 
 	sink.complete(sink.ctx, dd_string_cstr(first_error));
 
@@ -1389,6 +1442,10 @@ static const iw3_view_bars* rename_bars(iw3_view_state* s)
 
 static uint32_t rename_view_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply)
 {
+	if (iw3_frame_task_event(view, e, IW3_VIEW_TYPE_RENAME))
+	{
+		return UI_DONE;
+	}
 	(void)app;
 
 	const uint32_t list_ans = iw3_view_list_handle_event(&state.list, e, reply);

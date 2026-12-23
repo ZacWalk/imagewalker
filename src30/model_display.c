@@ -10,8 +10,71 @@
 #include "model_display.h"
 
 #include "app.h"
+#include "av_sid.h"
+#include "av_tracker.h"
+#include "lib64/host/session.h"
 
 #include <math.h>
+#include <string.h>
+
+static void display_state_destroy(iw3_shared* shared)
+{
+	iw3_display_state* const self = (iw3_display_state*)shared;
+	if (self == NULL)
+	{
+		return;
+	}
+	if (self->c64 != NULL)
+	{
+		c64_host_keys_release_all(&self->c64_keyboard, self->c64);
+		c64_session_destroy(self->c64, iw3_alloc());
+		self->c64 = NULL;
+	}
+	if (self->sid != NULL)
+	{
+		iw3_av_sid_render_release(self->sid);
+		self->sid = NULL;
+	}
+	if (self->tracker != NULL)
+	{
+		iw3_tracker_tune_render_release(self->tracker);
+		self->tracker = NULL;
+	}
+	iw3_tracker_channel_mix_free(&self->tracker_mix);
+	iw3_array_free(&self->selected_item_data);
+	iw3_array_free(&self->subtitle_textures);
+	if (self->has_document)
+	{
+		iw3_document_state_free(&self->document);
+		self->has_document = false;
+	}
+}
+
+iw3_display_state* iw3_display_state_create(iw3_common_display_state* common)
+{
+	iw3_display_state* const self = (iw3_display_state*)iw3_shared_alloc(sizeof *self, IW3_SHARED_DISPLAY_STATE,
+	                                                                     display_state_destroy);
+	if (self == NULL)
+	{
+		return NULL;
+	}
+	self->common = common;
+	self->sid_mix.solo = -1;
+	self->tracker_follow = true;
+	iw3_tracker_channel_mix_init(&self->tracker_mix);
+	iw3_array_init(&self->selected_item_data, sizeof(uint8_t));
+	return self;
+}
+
+const iw3_display_state* iw3_display_state_retain(const iw3_display_state* self)
+{
+	return self != NULL ? (const iw3_display_state*)iw3_shared_retain(&self->shared) : NULL;
+}
+
+void iw3_display_state_release(const iw3_display_state* self)
+{
+	iw3_shared_release(self != NULL ? &self->shared : NULL);
+}
 
 static void record_rect_union(ld_rect* dst, bool* whole, ld_rect r)
 {

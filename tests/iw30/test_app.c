@@ -257,6 +257,10 @@ void iw3_test_mode_bar(dd_test* t)
 	const size_t shortcut_count = iw3_mode_bar_shortcut_bounds(shortcut_bounds, 8);
 	if (shortcut_count > 0 && mode_count > 0)
 	{
+		iw3_check(t, shortcut_bounds[0].left == mode_bounds[0].left &&
+		                 shortcut_bounds[0].right == mode_bounds[0].right &&
+		                 shortcut_bounds[0].top - mode_bounds[mode_count - 1].bottom >= 14,
+		          "places align with the modes and leave space around the inset divider");
 		const ld_point sc = {(shortcut_bounds[0].left + shortcut_bounds[0].right) / 2,
 		                     (shortcut_bounds[0].top + shortcut_bounds[0].bottom) / 2};
 		const ld_point mc = {(mode_bounds[0].left + mode_bounds[0].right) / 2,
@@ -2244,21 +2248,21 @@ void iw3_test_vertical_scroll(dd_test* t)
 	iw3_section(t, "ui::VerticalScroll");
 	ui_scroller scroll;
 	memset(&scroll, 0, sizeof scroll);
-	scroll.content = (ld_sizef){100.0f, 200.0f};
+	scroll.content = (ui_scroll_size){100.0, 200.0};
 	scroll.viewport = (ld_sizef){100.0f, 200.0f};
-	iw3_check(t, scroll.content.height <= scroll.viewport.height,
+	iw3_check(t, scroll.content.height <= (double)scroll.viewport.height,
 	          "content that fits the viewport hides the scrollbar");
 
-	scroll.content = (ld_sizef){100.0f, 300.0f};
+	scroll.content = (ui_scroll_size){100.0, 300.0};
 	scroll.viewport = (ld_sizef){100.0f, 100.0f};
-	iw3_check(t, scroll.content.height > scroll.viewport.height,
+	iw3_check(t, scroll.content.height > (double)scroll.viewport.height,
 	          "overflowing content exposes a scrollbar with the correct range");
 	iw3_scroll_into_view(&scroll, (ld_rectf){0.0f, 50.0f, 100.0f, 20.0f});
-	iw3_check(t, scroll.offset.y >= 0.0f, "scroll_by advances within range");
+	iw3_check(t, scroll.offset.y >= 0.0, "scroll_by advances within range");
 	iw3_scroll_into_view(&scroll, (ld_rectf){0.0f, 280.0f, 100.0f, 20.0f});
-	iw3_check(t, scroll.offset.y <= 200.0f, "scroll_by clamps to the maximum");
+	iw3_check(t, scroll.offset.y <= 200.0, "scroll_by clamps to the maximum");
 	iw3_scroll_into_view(&scroll, (ld_rectf){0.0f, 0.0f, 100.0f, 20.0f});
-	iw3_check(t, scroll.offset.y == 0.0f, "scroll_by clamps to the minimum");
+	iw3_check(t, scroll.offset.y == 0.0, "scroll_by clamps to the minimum");
 
 	iw3_ui_test_fixture* fx = iw3_ui_test_begin(t, NULL, (ld_size){100, 100}, 1.0f);
 	if (fx == NULL)
@@ -2278,23 +2282,23 @@ void iw3_test_vertical_scroll(dd_test* t)
 	vscroll_block vb = {.view = {.def = vscroll_def, .count = 2, .size = sizeof vb, .name = DD_STR("vscroll")}};
 	(void)ui_window_set_view(fx->window.w, 0, &vb.view, ta_layout_view_fn, NULL);
 	(void)iw3_ui_test_frame(&fx->window);
-	iw3_check(t, vb.sc.scroll.content.width < 100.0f,
+	iw3_check(t, vb.sc.scroll.content.width < 100.0,
 	          "a visible scrollbar reserves track width from the viewport");
 
-	const float max_y = vb.sc.scroll.content.height - vb.sc.scroll.viewport.height;
+	const double max_y = vb.sc.scroll.content.height - (double)vb.sc.scroll.viewport.height;
 	ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_MOVE, .via = UI_VIA_POINTER, .at = {96, 10}});
 	ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_DOWN, .via = UI_VIA_POINTER, .button = UI_POINTER_LEFT, .clicks = 1, .at = {96, 10}});
 	ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_MOVE, .via = UI_VIA_POINTER, .button = UI_POINTER_LEFT, .at = {96, 1000}});
 	ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_UP, .via = UI_VIA_POINTER, .button = UI_POINTER_LEFT, .at = {96, 1000}});
 	(void)iw3_ui_test_frame(&fx->window);
-	iw3_check(t, fabsf(vb.sc.scroll.offset.y - max_y) <= 1.0f,
+	iw3_check(t, fabs(vb.sc.scroll.offset.y - max_y) <= 1.0,
 	          "dragging the thumb past the end pins to the maximum");
 
-	const float at_max = vb.sc.scroll.offset.y;
+	const double at_max = vb.sc.scroll.offset.y;
 	ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_MOVE, .via = UI_VIA_POINTER, .at = {50, 50}});
 	ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_WHEEL, .via = UI_VIA_POINTER, .at = {50, 50}, .delta = {0, 10}});
 	(void)iw3_ui_test_frame(&fx->window);
-	iw3_check(t, max_y > 0.0f && fabsf(vb.sc.scroll.offset.y - at_max) <= 0.5f && fabsf(at_max - max_y) <= 1.0f,
+	iw3_check(t, max_y > 0.0 && fabs(vb.sc.scroll.offset.y - at_max) <= 0.5 && fabs(at_max - max_y) <= 1.0,
 	          "scroll_by reports no change at the maximum");
 
 	ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_MOVE, .via = UI_VIA_POINTER, .at = {94, 90}});
@@ -2302,14 +2306,14 @@ void iw3_test_vertical_scroll(dd_test* t)
 	ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_MOVE, .via = UI_VIA_POINTER, .button = UI_POINTER_LEFT, .at = {94, -50}});
 	ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_UP, .via = UI_VIA_POINTER, .button = UI_POINTER_LEFT, .at = {94, -50}});
 	(void)iw3_ui_test_frame(&fx->window);
-	iw3_check(t, fabsf(vb.sc.scroll.offset.y) <= 1.0f,
+	iw3_check(t, fabs(vb.sc.scroll.offset.y) <= 1.0,
 	          "dragging the thumb before the start pins to the minimum");
 
-	const float at_min = vb.sc.scroll.offset.y;
+	const double at_min = vb.sc.scroll.offset.y;
 	ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_MOVE, .via = UI_VIA_POINTER, .at = {50, 50}});
 	ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_WHEEL, .via = UI_VIA_POINTER, .at = {50, 50}, .delta = {0, -10}});
 	(void)iw3_ui_test_frame(&fx->window);
-	iw3_check(t, fabsf(vb.sc.scroll.offset.y - at_min) <= 0.5f && fabsf(at_min) <= 0.5f,
+	iw3_check(t, fabs(vb.sc.scroll.offset.y - at_min) <= 0.5 && fabs(at_min) <= 0.5,
 	          "scroll_by reports no change at the minimum");
 
 	ui_window_resize(fx->window.w, (ld_size){20, 10}, 1.0f);

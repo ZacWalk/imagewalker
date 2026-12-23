@@ -142,6 +142,7 @@ iw3_view_type iw3_frame_active_view(void);
    UI_EV_TIMER, UI_Q_MENU (IW3_MENU_COMMANDS), UI_Q_WHY, UI_Q_CLOSE, UI_Q_DROP / UI_EV_DROP, and unhandled UI_EV_KEY.
    UI thread. */
 uint32_t iw3_frame_common_event(ui_view* view, const ui_event* e, ui_reply* reply);
+bool iw3_frame_task_event(ui_view* view, const ui_event* e, iw3_view_type type);
 
 /* ---- Navigation, collection, and display controls ------------------------------------------------------------ */
 

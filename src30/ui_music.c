@@ -17,6 +17,7 @@
 #include "libdesktop/text/utf.h"
 #include "libdesktop/ui/snapshot.h"
 
+#include <math.h>
 #include <stdio.h>
 
 void iw3_monitor_colors_resolve(const ui_theme* theme, iw3_monitor_colors* out)
@@ -169,14 +170,7 @@ void iw3_monitor_draw_text(const ui_paint_event* p, draw_font font, draw_text_st
 		return;
 	}
 
-	int32_t oy = bounds.top;
-	if (style == DRAW_TEXT_SINGLE_LINE || style == DRAW_TEXT_SINGLE_LINE_CENTRE || style == DRAW_TEXT_SINGLE_LINE_FAR ||
-	    style == DRAW_TEXT_MULTILINE_CENTRE)
-	{
-		oy = bounds.top + (h - layout->extent.height) / 2;
-	}
-
-	const ld_point origin = {bounds.left, oy};
+	const ld_point origin = {bounds.left, bounds.top};
 	draw_list_text(p->rec, layout, origin, colour, highlights);
 }
 
@@ -200,11 +194,26 @@ void iw3_monitor_draw_icon(const ui_paint_event* p, draw_font icon_font, uint32_
 
 /* ---- Music visualiser canvas --------------------------------------------------------------------------------- */
 
-int32_t iw3_music_visualizer_band_height(int32_t inner_width, float scale, bool fullscreen)
+ld_rect iw3_music_visualizer_band(ld_rect bounds)
 {
-	const int32_t least = iw3_px(96.0, (double)scale);
-	const int32_t most = iw3_px(fullscreen ? 420.0 : 300.0, (double)scale);
-	return iw3_clamp_i32(inner_width / 2, least, most);
+	const int32_t w = iw3_max_i32(0, bounds.right - bounds.left);
+	const int32_t h = iw3_max_i32(0, bounds.bottom - bounds.top);
+	const int32_t available_w = w - 2 * (w / 16);
+	const int32_t available_h = h - 2 * (h / 16);
+	/* Four pixels per stereo pair at 1x. Only shrink below 1x for a tiny preview. */
+	const int32_t unit = iw3_min_i32(6, iw3_min_i32(available_w / 128, available_h / 48));
+	const int32_t width = unit > 0 ? 128 * unit : iw3_min_i32(128, available_w);
+	const int32_t height = unit > 0 ? 48 * unit : iw3_min_i32(48, available_h);
+	const int32_t x = bounds.left + (w - width) / 2;
+	const int32_t y = bounds.top + (h - height) / 2;
+	return (ld_rect){x, y, x + width, y + height};
+}
+
+float iw3_music_visualizer_level(int32_t peak, int32_t bar)
+{
+	/* A full-scale sine peaks at 500 after the Hann window. Stay nearly linear near silence. */
+	const float gain = 1.0f + (float)bar / (2.0f * IW3_AV_VISUALIZER_BAR_COUNT);
+	return fminf(1.0f, log1pf((float)iw3_clamp_i32(peak, 0, 1000) * gain / 32.0f) / log1pf(500.0f / 32.0f));
 }
 
 void iw3_music_visualizer_paint(const iw3_av_visualizer_frame* frame, const ui_paint_event* p)
@@ -222,7 +231,8 @@ void iw3_music_visualizer_paint(const iw3_av_visualizer_frame* frame, const ui_p
 	iw3_monitor_draw_panel(p, panel, &colors, 1.0f);
 
 	const int32_t pad = iw3_px((double)IW3_MONITOR_PANEL_PADDING, (double)scale);
-	const ld_rect inner = {panel.left + pad, panel.top + pad, panel.right - pad, panel.bottom - pad};
+	const ld_rect inner = iw3_music_visualizer_band(
+		(ld_rect){panel.left + pad, panel.top + pad, panel.right - pad, panel.bottom - pad});
 	if (inner.right <= inner.left || inner.bottom <= inner.top)
 	{
 		return;
@@ -239,38 +249,41 @@ void iw3_music_visualizer_paint(const iw3_av_visualizer_frame* frame, const ui_p
 	/* 32-bar stereo spectrum matching AudioScope. */
 	if (frame != NULL)
 	{
-		const int32_t v_inset = iw3_max_i32(4, (inner.bottom - inner.top) / 10);
-		const ld_rect band = {inner.left, inner.top + v_inset, inner.right, inner.bottom - v_inset};
-		const int32_t band_w = band.right - band.left;
-		const int32_t half_h = (band.bottom - band.top) / 2;
+		const int32_t band_w = inner.right - inner.left;
+		const int32_t half_h = (inner.bottom - inner.top - line_h) / 2;
 
-		if (band_w > 0 && half_h > 0)
+		if (band_w >= IW3_AV_VISUALIZER_BAR_COUNT && half_h > 0)
 		{
 			const int32_t count = IW3_AV_VISUALIZER_BAR_COUNT;
-			const int32_t gap = iw3_max_i32(1, iw3_px(2.0, (double)scale));
+			const int32_t gap = band_w >= count * 2 ? iw3_max_i32(1, band_w / (count * 4)) : 0;
 			const int32_t total_gap = gap * (count - 1);
 			const int32_t bar_w = iw3_max_i32(1, (band_w - total_gap) / count);
 			const int32_t used_w = bar_w * count + total_gap;
-			const int32_t start_x = band.left + (band_w - used_w) / 2;
+			const int32_t start_x = inner.left + (band_w - used_w) / 2;
 			const int32_t radius = iw3_max_i32(1, iw3_min_i32(bar_w / 3, iw3_px(2.0, (double)scale)));
 
 			for (int32_t i = 0; i < count; ++i)
 			{
 				const int32_t x = start_x + i * (bar_w + gap);
-				const int32_t lv = iw3_clamp_i32(frame->data[0][i], 0, 1000);
-				const int32_t rv = iw3_clamp_i32(frame->data[1][i], 0, 1000);
-				const int32_t lh = (lv * half_h) / 1000;
-				const int32_t rh = (rv * half_h) / 1000;
+				const float lv = iw3_music_visualizer_level(frame->data[0][i], i);
+				const float rv = iw3_music_visualizer_level(frame->data[1][i], i);
+				const int32_t lh = (int32_t)lroundf(lv * (float)half_h);
+				const int32_t rh = (int32_t)lroundf(rv * (float)half_h);
+				const float energy = lv + rv;
+				const float phase = (0.25f + (float)i * 0.003f + energy * 0.04f) * 12.5663706f;
+				const float red = 0.5f + 0.5f * cosf(phase);
+				const draw_color ink = {red, 0.5f + 0.5f * sinf(phase), 1.0f - red,
+				                        fminf(1.0f, fmaxf(0.4f, 0.25f + energy * 0.5f))};
 
 				if (lh > 0)
 				{
 					const ld_rect top_bar = {x, middle - lh, x + bar_w, middle};
-					draw_list_fill_rounded_rect(p->rec, top_bar, radius, colors.accent_light);
+					draw_list_fill_rounded_rect(p->rec, top_bar, radius, ink);
 				}
 				if (rh > 0)
 				{
 					const ld_rect bot_bar = {x, middle + line_h, x + bar_w, middle + line_h + rh};
-					draw_list_fill_rounded_rect(p->rec, bot_bar, radius, colors.accent);
+					draw_list_fill_rounded_rect(p->rec, bot_bar, radius, ink);
 				}
 			}
 		}

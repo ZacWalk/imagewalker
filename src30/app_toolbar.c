@@ -46,13 +46,24 @@ enum
 	IW3_STATUS_CANCEL,
 	IW3_STATUS_DROP_UNDO,
 	IW3_STATUS_DROP_TIMER = 0x4901,
-	IW3_TITLE_SIDE = 148,
+	IW3_TITLE_NAME_WIDTH = 148,
+	IW3_TITLE_LOGO = 32,
+	IW3_TITLE_PAD = 8,
+	IW3_TITLE_GAP = 12,
+	IW3_TITLE_GROUP_GAP = 8,
+	IW3_TITLE_NAV_GAP = 4,
+	IW3_TITLE_ADDRESS_ROOM = 160,
+	IW3_CAPTION_GAP = 2,
 	IW3_TITLE_HEIGHT = 36,
 	IW3_TITLE_BUTTON = 32,
 	IW3_CAPTION_BUTTON = 40,
 	IW3_STATUS_PAD = 12,
 	IW3_STATUS_GAP = 8,
 	IW3_STATUS_BUTTON = 24,
+	IW3_PROGRESS_WIDTH = 140,
+	IW3_SIZE_WIDTH = 100,
+	IW3_FILTER_WIDTH = 90,
+	IW3_SORT_WIDTH = 122,
 	IW3_TASK_WIDTH = 140,
 	IW3_TASK_MAX_WIDTH = 320,
 	IW3_TASK_FONT = 16,
@@ -146,17 +157,17 @@ typedef struct iw3_status_view
 
 // clang-format off
 static const ui_def title_def[] = {
-	{.kind = UI_ROW, .children = 4, .id = IW3_TITLE_BAR, .height = 48, .pad_x = 8, .gap = 12,
+	{.kind = UI_ROW, .children = 4, .id = IW3_TITLE_BAR, .height = 48, .pad_x = IW3_TITLE_PAD, .gap = IW3_TITLE_GAP,
 	 .align = UI_ALIGN_CENTRE, .state = offsetof(iw3_title_view, bar), .flags = UI_CAPTION | UI_CHROME},
-	{.kind = UI_ROW, .children = 2, .id = IW3_TITLE_BRAND, .width = IW3_TITLE_SIDE, .gap = 8, .align = UI_ALIGN_CENTRE,
+	{.kind = UI_ROW, .children = 2, .id = IW3_TITLE_BRAND, .gap = IW3_TITLE_GROUP_GAP, .align = UI_ALIGN_CENTRE,
 	 .state = offsetof(iw3_title_view, brand)},
-	{.kind = UI_PICTURE, .width = 32, .height = 32, .state = offsetof(iw3_title_view, brand_icon)},
+	{.kind = UI_PICTURE, .width = IW3_TITLE_LOGO, .height = IW3_TITLE_LOGO, .state = offsetof(iw3_title_view, brand_icon)},
 	{.kind = UI_LABEL, .id = IW3_TITLE_BRAND_NAME, .text = DD_STR("ImageWalker"), .style = UI_TEXT_HEADING,
-	 .state = offsetof(iw3_title_view, brand_name)},
+	 .max_width = IW3_TITLE_NAME_WIDTH, .state = offsetof(iw3_title_view, brand_name)},
 	{.kind = UI_COLUMN, .children = 1, .id = IW3_TITLE_NAVIGATION, .grow = 1,
 	 .state = offsetof(iw3_title_view, navigation)},
-	{.kind = UI_ROW, .children = 3, .width = 1040, .height = IW3_TITLE_HEIGHT, .gap = 8, .align = UI_ALIGN_CENTRE},
-	{.kind = UI_ROW, .children = 5, .gap = 4},
+	{.kind = UI_ROW, .children = 3, .width = 1040, .height = IW3_TITLE_HEIGHT, .gap = IW3_TITLE_GROUP_GAP, .align = UI_ALIGN_CENTRE},
+	{.kind = UI_ROW, .children = 5, .gap = IW3_TITLE_NAV_GAP},
 	{.kind = UI_BUTTON, .id = IW3_TITLE_NEW_VERSION, .state = offsetof(iw3_title_view, new_version),
 	 .width = IW3_TITLE_BUTTON, .height = IW3_TITLE_HEIGHT,
 	 .icon = IW3_ICON_LIGHTBULB, .command = IW3_CMD_NEW_VERSION, .style = UI_BUTTON_ICON,
@@ -178,7 +189,7 @@ static const ui_def title_def[] = {
 	 .buffer = offsetof(iw3_title_view, address_text), .capacity = sizeof(((iw3_title_view*)0)->address_text),
 	 .extra = offsetof(iw3_title_view, crumbs), .extra_capacity = sizeof(((iw3_title_view*)0)->crumbs),
 	 .stride = sizeof(ui_crumb_item), .text = DD_STR("Folder path")},
-	{.kind = UI_ROW, .children = 3, .gap = 4},
+	{.kind = UI_ROW, .children = 3, .gap = IW3_TITLE_NAV_GAP},
 	{.kind = UI_BUTTON, .id = IW3_TITLE_FAVORITE, .state = offsetof(iw3_title_view, favorite),
 	 .width = IW3_TITLE_BUTTON, .height = IW3_TITLE_HEIGHT,
 	 .icon = IW3_ICON_STAR, .command = IW3_CMD_FAVORITE, .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS},
@@ -187,12 +198,13 @@ static const ui_def title_def[] = {
 	 .icon = IW3_ICON_OPEN_FOLDER, .command = IW3_CMD_OPEN_FOLDER, .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS},
 	{.kind = UI_BUTTON, .id = IW3_TITLE_MENU, .state = offsetof(iw3_title_view, menu),
 	 .width = IW3_TITLE_BUTTON, .height = IW3_TITLE_HEIGHT,
+	 .text = DD_STR("Main menu"),
 	 .icon = IW3_ICON_MORE, .group = IW3_MENU_MAIN, .style = UI_BUTTON_MENU,
 	 .flags = UI_NO_FOCUS | UI_TOOLTIP | UI_BUTTON_ICON_ONLY},
 	{.kind = UI_LABEL, .id = IW3_TITLE_VIEW_TITLE, .grow = 1, .state = offsetof(iw3_title_view, view_title),
 	 .buffer = offsetof(iw3_title_view, view_title_text),
 	 .capacity = sizeof(((iw3_title_view*)0)->view_title_text), .style = UI_TEXT_STRONG, .flags = UI_HIDDEN},
-	{.kind = UI_ROW, .children = 4, .min_width = IW3_TITLE_SIDE, .gap = 2, .align = UI_JUSTIFY_END},
+	{.kind = UI_ROW, .children = 4, .gap = IW3_CAPTION_GAP, .align = UI_JUSTIFY_END},
 	{.kind = UI_BUTTON, .id = IW3_TITLE_MINIMISE, .state = offsetof(iw3_title_view, minimise),
 	 .width = IW3_CAPTION_BUTTON, .height = IW3_TITLE_HEIGHT,
 	 .icon = IW3_ICON_MINIMIZE, .command = UI_CMD_MINIMISE, .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS},
@@ -212,7 +224,7 @@ static const ui_def title_def[] = {
 static const ui_def status_def[] = {
 	{.kind = UI_ROW, .children = 7, .id = IW3_STATUS_BAR, .height = 36, .pad_x = IW3_STATUS_PAD, .gap = IW3_STATUS_GAP,
 	 .align = UI_ALIGN_CENTRE, .state = offsetof(iw3_status_view, bar), .flags = UI_CHROME},
-	{.kind = UI_ROW, .children = 5, .id = IW3_STATUS_LEADING, .gap = 2,
+	{.kind = UI_ROW, .children = 5, .id = IW3_STATUS_LEADING, .gap = IW3_TASK_GAP,
 	 .height = IW3_STATUS_BUTTON, .state = offsetof(iw3_status_view, leading)},
 	{.kind = UI_BUTTON, .id = IW3_STATUS_OTHER_SCREEN, .state = offsetof(iw3_status_view, other_screen),
 	 .icon = IW3_ICON_OTHER_SCREEN, .command = IW3_CMD_OTHER_SCREEN, .style = UI_BUTTON_ICON,
@@ -220,19 +232,25 @@ static const ui_def status_def[] = {
 	{.kind = UI_BUTTON, .id = IW3_STATUS_OPTIONS, .state = offsetof(iw3_status_view, options),
 	 .icon = IW3_ICON_SETTINGS, .command = IW3_CMD_OPTIONS, .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS},
 	{.kind = UI_BUTTON, .id = IW3_STATUS_PLAYBACK, .state = offsetof(iw3_status_view, playback),
-	 .icon = IW3_ICON_MEDIA_OPTIONS, .group = IW3_MENU_PLAYBACK, .style = UI_BUTTON_MENU, .flags = UI_NO_FOCUS},
+	 .text = DD_STR("Playback options"),
+	 .icon = IW3_ICON_MEDIA_OPTIONS, .group = IW3_MENU_PLAYBACK, .style = UI_BUTTON_MENU,
+	 .flags = UI_NO_FOCUS | UI_BUTTON_ICON_ONLY | UI_TOOLTIP},
 	{.kind = UI_BUTTON, .id = IW3_STATUS_TOOLS, .state = offsetof(iw3_status_view, tools),
-	 .icon = IW3_ICON_TOOLS, .group = IW3_MENU_TOOLS, .style = UI_BUTTON_MENU, .flags = UI_NO_FOCUS},
+	 .text = DD_STR("Tools"),
+	 .icon = IW3_ICON_TOOLS, .group = IW3_MENU_TOOLS, .style = UI_BUTTON_MENU,
+	 .flags = UI_NO_FOCUS | UI_BUTTON_ICON_ONLY | UI_TOOLTIP},
 	{.kind = UI_BUTTON, .id = IW3_STATUS_OPEN_WITH, .state = offsetof(iw3_status_view, open_with),
-	 .icon = IW3_ICON_OPEN_WITH, .group = IW3_MENU_OPEN_WITH, .style = UI_BUTTON_MENU, .flags = UI_NO_FOCUS},
+	 .text = DD_STR("Open with"),
+	 .icon = IW3_ICON_OPEN_WITH, .group = IW3_MENU_OPEN_WITH, .style = UI_BUTTON_MENU,
+	 .flags = UI_NO_FOCUS | UI_BUTTON_ICON_ONLY | UI_TOOLTIP},
 	{.kind = UI_LABEL, .id = IW3_STATUS_TEXT, .grow = 1, .state = offsetof(iw3_status_view, status),
 	 .buffer = offsetof(iw3_status_view, status_text), .capacity = sizeof(((iw3_status_view*)0)->status_text),
 	 .flags = UI_TOOLTIP},
 	{.kind = UI_BUTTON, .id = IW3_STATUS_DROP_UNDO, .state = offsetof(iw3_status_view, drop_undo),
 	 .text = DD_STR("Undo"), .icon = IW3_ICON_UNDO, .style = UI_BUTTON_FLAT, .flags = UI_HIDDEN},
-	{.kind = UI_PROGRESS, .id = IW3_STATUS_PROGRESS, .width = 140, .state = offsetof(iw3_status_view, progress),
+	{.kind = UI_PROGRESS, .id = IW3_STATUS_PROGRESS, .width = IW3_PROGRESS_WIDTH, .state = offsetof(iw3_status_view, progress),
 	 .flags = UI_HIDDEN, .max = 1.0},
-	{.kind = UI_ROW, .children = 10, .id = IW3_STATUS_BROWSER, .gap = 2,
+	{.kind = UI_ROW, .children = 10, .id = IW3_STATUS_BROWSER, .gap = IW3_TASK_GAP,
 	 .height = 28, .state = offsetof(iw3_status_view, browser)},
 	{.kind = UI_BUTTON, .id = IW3_STATUS_ZOOM_OUT, .state = offsetof(iw3_status_view, zoom_out),
 	 .icon = IW3_ICON_ZOOM_OUT, .command = IW3_CMD_ZOOM_OUT, .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS},
@@ -241,31 +259,32 @@ static const ui_def status_def[] = {
 	{.kind = UI_BUTTON, .id = IW3_STATUS_ZOOM_IN, .state = offsetof(iw3_status_view, zoom_in),
 	 .icon = IW3_ICON_ZOOM_IN, .command = IW3_CMD_ZOOM_IN, .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS},
 	{.kind = UI_BUTTON, .id = IW3_STATUS_PHOTOS_ONLY, .state = offsetof(iw3_status_view, photos_only),
-	 .max_width = 90,
+	 .max_width = IW3_FILTER_WIDTH,
 	 .buffer = offsetof(iw3_status_view, photos_only_text),
 	 .capacity = sizeof(((iw3_status_view*)0)->photos_only_text),
 	 .icon = IW3_ICON_PHOTO, .command = IW3_CMD_PHOTOS_ONLY, .style = UI_BUTTON_FLAT, .flags = UI_NO_FOCUS},
 	{.kind = UI_BUTTON, .id = IW3_STATUS_FILTER_VIDEOS, .state = offsetof(iw3_status_view, filter_videos),
-	 .max_width = 90,
+	 .max_width = IW3_FILTER_WIDTH,
 	 .buffer = offsetof(iw3_status_view, filter_videos_text),
 	 .capacity = sizeof(((iw3_status_view*)0)->filter_videos_text),
 	 .icon = IW3_ICON_VIDEO, .command = IW3_CMD_FILTER_VIDEOS, .style = UI_BUTTON_FLAT,
 	 .flags = UI_NO_FOCUS | UI_HIDDEN},
 	{.kind = UI_BUTTON, .id = IW3_STATUS_FILTER_AUDIO, .state = offsetof(iw3_status_view, filter_audio),
-	 .max_width = 90,
+	 .max_width = IW3_FILTER_WIDTH,
 	 .buffer = offsetof(iw3_status_view, filter_audio_text),
 	 .capacity = sizeof(((iw3_status_view*)0)->filter_audio_text),
 	 .icon = IW3_ICON_AUDIO, .command = IW3_CMD_FILTER_AUDIO, .style = UI_BUTTON_FLAT,
 	 .flags = UI_NO_FOCUS | UI_HIDDEN},
 	{.kind = UI_BUTTON, .id = IW3_STATUS_SORT, .state = offsetof(iw3_status_view, sort),
-	 .max_width = 122,
+	 .max_width = IW3_SORT_WIDTH,
 	 .buffer = offsetof(iw3_status_view, sort_text), .capacity = sizeof(((iw3_status_view*)0)->sort_text),
 	 .icon = IW3_ICON_SORT, .group = IW3_MENU_SORT, .style = UI_BUTTON_MENU, .flags = UI_NO_FOCUS},
 	{.kind = UI_BUTTON, .id = IW3_STATUS_VIEW_DETAILS, .state = offsetof(iw3_status_view, view_details),
 	 .icon = IW3_ICON_DETAILS, .command = IW3_CMD_VIEW_DETAILS, .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS},
 	{.kind = UI_BUTTON, .id = IW3_STATUS_VIEW_THUMBNAILS, .state = offsetof(iw3_status_view, view_thumbnails),
 	 .icon = IW3_ICON_THUMBNAILS, .command = IW3_CMD_VIEW_THUMBNAILS, .style = UI_BUTTON_ICON, .flags = UI_NO_FOCUS},
-	{.kind = UI_SLIDER, .id = IW3_STATUS_ITEM_SIZE, .width = 100, .min_width = 56,
+	{.kind = UI_SLIDER, .id = IW3_STATUS_ITEM_SIZE, .width = IW3_SIZE_WIDTH, .min_width = 56,
+	 .text = DD_STR("Thumbnail size"),
 	 .state = offsetof(iw3_status_view, item_size), .style = UI_SLIDER_HORIZONTAL,
 	 .flags = UI_NO_FOCUS, .min = 64.0, .max = 256.0, .step = 1.0},
 	{.kind = UI_ROW, .children = 3, .id = IW3_STATUS_TASK, .gap = IW3_TASK_GAP,
@@ -537,26 +556,23 @@ static void answer_path_completions(dd_string typed, ui_reply* reply)
 
 /* ---- Sync ---------------------------------------------------------------------------------------------------- */
 
-static void title_layout(float width)
+static void icon_only(ui_button_state* button, bool compact)
 {
-	ui_view* view = &title_state.view;
-	const bool browse = !title_state.task;
-	const bool leading = browse && (width <= 0.0f || width >= 760.0f);
-	ui_show(view, IW3_TITLE_BRAND, browse);
-	ui_show(view, IW3_TITLE_BRAND_NAME, width <= 0.0f || width >= 540.0f);
-	ui_show(view, IW3_TITLE_NAVIGATION, browse);
-	ui_show(view, IW3_TITLE_NEW_VERSION, browse && iw3_frame_new_version_available());
-	ui_show(view, IW3_TITLE_BACK, browse);
-	ui_show(view, IW3_TITLE_FORWARD, leading);
-	ui_show(view, IW3_TITLE_PARENT, leading);
-	ui_show(view, IW3_TITLE_REFRESH, leading);
-	ui_show(view, IW3_TITLE_VIEW_TITLE, !browse);
-	ui_show(view, IW3_TITLE_FAVORITE, browse);
-	ui_show(view, IW3_TITLE_OPEN_FOLDER, leading);
-	ui_show(view, IW3_TITLE_MENU, browse);
-	ui_show(view, IW3_TITLE_MINIMISE, browse);
-	ui_show(view, IW3_TITLE_CLOSE, browse);
-	ui_show(view, IW3_TITLE_TASK_CLOSE, !browse);
+	if (compact)
+	{
+		button->control.flags |= UI_BUTTON_ICON_ONLY;
+	}
+	else
+	{
+		button->control.flags &= ~(uint64_t)UI_BUTTON_ICON_ONLY;
+	}
+}
+
+/* Admit in priority order. A group that misses its budget also excludes lower priorities. */
+static bool fits(int32_t* room, int32_t cost)
+{
+	*room -= cost;
+	return *room >= 0;
 }
 
 static ui_metrics task_button_metrics(void)
@@ -600,23 +616,115 @@ static int32_t task_button_width(dd_string label, uint32_t icon, const ui_metric
 	return width < IW3_TASK_MAX_WIDTH ? width : IW3_TASK_MAX_WIDTH;
 }
 
-static void status_layout(float width)
+static void title_layout(float width)
+{
+	static const struct
+	{
+		uint32_t id;
+		iw3_command command;
+	} shortcuts[] = {
+		{IW3_TITLE_PARENT, IW3_CMD_PARENT},     {IW3_TITLE_OPEN_FOLDER, IW3_CMD_OPEN_FOLDER},
+		{IW3_TITLE_FORWARD, IW3_CMD_FORWARD},   {IW3_TITLE_REFRESH, IW3_CMD_REFRESH},
+		{IW3_TITLE_FAVORITE, IW3_CMD_FAVORITE}, {IW3_TITLE_NEW_VERSION, IW3_CMD_NEW_VERSION},
+	};
+	ui_view* view = &title_state.view;
+	const bool browse = !title_state.task;
+	const int32_t inner = (width > 0 ? (int32_t)width : INT32_MAX) - 2 * IW3_TITLE_PAD;
+	int32_t room = inner - 2 * IW3_TITLE_GAP - IW3_TITLE_LOGO - 3 * IW3_CAPTION_BUTTON - 2 * IW3_CAPTION_GAP -
+	               2 * (IW3_TITLE_BUTTON + IW3_TITLE_GROUP_GAP) - IW3_TITLE_ADDRESS_ROOM;
+	for (size_t i = 0; i < sizeof shortcuts / sizeof shortcuts[0]; ++i)
+	{
+		ui_show(view, shortcuts[i].id,
+		        browse && iw3_command_visible(shortcuts[i].command) &&
+		            fits(&room, IW3_TITLE_BUTTON + IW3_TITLE_NAV_GAP));
+	}
+	ui_show(view, IW3_TITLE_BRAND, true);
+	ui_show(view, IW3_TITLE_BRAND_NAME, browse && room >= IW3_TITLE_NAME_WIDTH + IW3_TITLE_GROUP_GAP);
+	ui_show(view, IW3_TITLE_NAVIGATION, browse);
+	ui_show(view, IW3_TITLE_BACK, browse);
+	ui_show(view, IW3_TITLE_ADDRESS, browse);
+	ui_show(view, IW3_TITLE_VIEW_TITLE, !browse);
+	ui_show(view, IW3_TITLE_MENU, browse);
+	ui_show(view, IW3_TITLE_MINIMISE, browse);
+	ui_show(view, IW3_TITLE_CLOSE, browse);
+	ui_show(view, IW3_TITLE_TASK_CLOSE, !browse);
+	if (!browse)
+	{
+		const ui_metrics metrics = task_button_metrics();
+		const int32_t close = task_button_width(iw3_cs("Close"), IW3_ICON_BACK, &metrics);
+		icon_only(&title_state.task_close,
+		          inner < 2 * IW3_TITLE_GAP + IW3_TITLE_LOGO + IW3_CAPTION_BUTTON + IW3_CAPTION_GAP + close);
+	}
+}
+
+static void browser_layout(int32_t room, const ui_metrics* metrics)
 {
 	ui_view* view = &status_state.view;
 	const bool browse = !status_state.task_active;
-	const bool compact = width > 0.0f && width < 860.0f;
-	const bool narrow = width > 0.0f && width < 690.0f;
-	ui_show(view, IW3_STATUS_LEADING, browse && !narrow);
-	ui_show(view, IW3_STATUS_OTHER_SCREEN, browse && !compact && iw3_command_visible(IW3_CMD_OTHER_SCREEN));
-	ui_show(view, IW3_STATUS_PLAYBACK, browse && !compact);
-	ui_show(view, IW3_STATUS_TOOLS, browse && !compact);
-	ui_show(view, IW3_STATUS_OPEN_WITH, browse && !compact);
-	ui_show(view, IW3_STATUS_BROWSER, browse);
-	ui_show(view, IW3_STATUS_FILTER_VIDEOS, browse && iw3_command_visible(IW3_CMD_FILTER_VIDEOS));
-	ui_show(view, IW3_STATUS_FILTER_AUDIO, browse && iw3_command_visible(IW3_CMD_FILTER_AUDIO));
+	const int32_t icon = metrics->control;
+	const int32_t step = icon + IW3_TASK_GAP;
+	/* Playback and a two-control span for the status text come before optional groups. */
+	room -= 3 * icon;
+	ui_show(view, IW3_STATUS_LEADING, browse);
+	ui_show(view, IW3_STATUS_PLAYBACK, browse);
+	const bool videos = iw3_command_visible(IW3_CMD_FILTER_VIDEOS);
+	const bool audio = iw3_command_visible(IW3_CMD_FILTER_AUDIO);
+	const struct
+	{
+		int32_t cost;
+		uint32_t ids[3];
+	} groups[] = {
+		{3 * step - IW3_TASK_GAP, {IW3_STATUS_ZOOM_OUT, IW3_STATUS_FIT, IW3_STATUS_ZOOM_IN}},
+		{step, {IW3_STATUS_SORT}},
+		{2 * step, {IW3_STATUS_VIEW_DETAILS, IW3_STATUS_VIEW_THUMBNAILS}},
+		{step * (1 + videos + audio), {IW3_STATUS_PHOTOS_ONLY, IW3_STATUS_FILTER_VIDEOS, IW3_STATUS_FILTER_AUDIO}},
+		{IW3_SIZE_WIDTH + IW3_TASK_GAP, {IW3_STATUS_ITEM_SIZE}},
+		{step, {IW3_STATUS_OPTIONS}},
+		{step, {IW3_STATUS_OPEN_WITH}},
+		{step, {IW3_STATUS_TOOLS}},
+		{iw3_command_visible(IW3_CMD_OTHER_SCREEN) ? step : 0, {IW3_STATUS_OTHER_SCREEN}},
+	};
+	bool browser = false;
+	for (size_t i = 0; i < sizeof groups / sizeof groups[0]; ++i)
+	{
+		const bool show = browse && groups[i].cost != 0 && fits(&room, groups[i].cost);
+		for (size_t j = 0; j < sizeof groups[i].ids / sizeof groups[i].ids[0] && groups[i].ids[j] != 0; ++j)
+		{
+			const uint32_t id = groups[i].ids[j];
+			ui_show(view, id,
+			        show && (id != IW3_STATUS_FILTER_VIDEOS || videos) && (id != IW3_STATUS_FILTER_AUDIO || audio));
+			browser |= show && id == IW3_STATUS_FIT;
+		}
+	}
+	ui_show(view, IW3_STATUS_BROWSER, browser);
+	const int32_t chevron = metrics->gap + (3 * metrics->icon + 3) / 4;
+	const int32_t sort = task_button_width(iw3_cs(status_state.sort_text), IW3_ICON_SORT, metrics) + chevron;
+	icon_only(&status_state.sort, !browse || !fits(&room, iw3_min_i32(sort, IW3_SORT_WIDTH) - icon));
+	const bool labels = browse && fits(&room, (1 + videos + audio) * (IW3_FILTER_WIDTH - icon));
+	icon_only(&status_state.photos_only, !labels);
+	icon_only(&status_state.filter_videos, !labels);
+	icon_only(&status_state.filter_audio, !labels);
+}
 
-	const int32_t room = width > 0.0f ? (int32_t)width - 2 * (IW3_STATUS_PAD + IW3_STATUS_GAP) : INT32_MAX;
+static void status_layout(float width)
+{
+	ui_view* view = &status_state.view;
+	int32_t room = (width > 0 ? (int32_t)width : INT32_MAX) - 2 * (IW3_STATUS_PAD + IW3_STATUS_GAP);
 	const ui_metrics metrics = task_button_metrics();
+	if ((status_state.progress.control.flags & UI_HIDDEN) == 0)
+	{
+		room -= IW3_PROGRESS_WIDTH + (status_state.processing ? 0 : IW3_STATUS_GAP);
+	}
+	if ((status_state.drop_undo.control.flags & UI_HIDDEN) == 0)
+	{
+		const int32_t undo = task_button_width(iw3_cs("Undo"), IW3_ICON_UNDO, &metrics);
+		const bool compact = room < undo + IW3_STATUS_GAP + 3 * metrics.control;
+		icon_only(&status_state.drop_undo, compact);
+		room -= IW3_STATUS_GAP + (compact ? metrics.control : undo);
+	}
+	browser_layout(room, &metrics);
+	icon_only(&status_state.cancel,
+	          status_state.processing && room < task_button_width(iw3_cs("Cancel"), IW3_ICON_CANCEL, &metrics));
 	uint32_t count = 0;
 	uint32_t indices[IW3_TOOLBAR_MAX_ENTRIES];
 	int32_t widths[IW3_TOOLBAR_MAX_ENTRIES];
@@ -690,7 +798,16 @@ static void status_layout(float width)
 		item->command = (uint32_t)cmd;
 		item->button.icon = iw3_command_icon(cmd);
 		iw3_text_copy(dd_slice_of(item->text, sizeof item->text), iw3_command_toolbar_text(cmd));
-		item->button.control.flags = iw3_command_enabled(cmd) ? 0u : (uint32_t)UI_DISABLED;
+		item->button.control.flags &= ~((uint64_t)UI_DISABLED | UI_BUTTON_ICON_ONLY);
+		if (!iw3_command_enabled(cmd))
+		{
+			item->button.control.flags |= UI_DISABLED;
+		}
+		if (i + 1 == keep && item->button.icon != 0 &&
+		    widths[drop + i] + (status_state.overflow_count != 0 ? more_width : 0) > room)
+		{
+			icon_only(&item->button, true);
+		}
 	}
 	if (repeat_changed)
 	{
@@ -714,7 +831,7 @@ void iw3_toolbar_sync(void)
 
 	if (task_active && ops != NULL && ops->title != NULL)
 	{
-		const dd_string t = ops->title(NULL);
+		const dd_string t = ops->operation_name != NULL ? ops->operation_name(NULL) : ops->title(NULL);
 		iw3_text_copy(dd_slice_of(title_state.view_title_text, sizeof title_state.view_title_text), t);
 	}
 	else
@@ -753,13 +870,13 @@ void iw3_toolbar_sync(void)
 		status_state.progress.value = progress.total > 0 ? (double)progress.done / (double)progress.total : 0.0;
 		ui_show(&status_state.view, IW3_STATUS_PROGRESS, true);
 	}
-	else if (app->scanning)
+	else if (!task_active && app->scanning)
 	{
 		status_state.progress.indeterminate = 1;
 		status_state.progress.value = 0.0;
 		ui_show(&status_state.view, IW3_STATUS_PROGRESS, true);
 	}
-	else if (app->progress_percent < 100)
+	else if (!task_active && app->progress_percent < 100)
 	{
 		status_state.progress.indeterminate = 0;
 		status_state.progress.value = (double)app->progress_percent / 100.0;
@@ -770,12 +887,12 @@ void iw3_toolbar_sync(void)
 		ui_show(&status_state.view, IW3_STATUS_PROGRESS, false);
 	}
 
-	iw3_text_copy(dd_slice_of(status_state.photos_only_text, sizeof status_state.photos_only_text),
-	              iw3_command_toolbar_text(IW3_CMD_PHOTOS_ONLY));
-	iw3_text_copy(dd_slice_of(status_state.filter_videos_text, sizeof status_state.filter_videos_text),
-	              iw3_command_toolbar_text(IW3_CMD_FILTER_VIDEOS));
-	iw3_text_copy(dd_slice_of(status_state.filter_audio_text, sizeof status_state.filter_audio_text),
-	              iw3_command_toolbar_text(IW3_CMD_FILTER_AUDIO));
+	snprintf(status_state.photos_only_text, sizeof status_state.photos_only_text, "%zu photos",
+	         app->collection.photo_count);
+	snprintf(status_state.filter_videos_text, sizeof status_state.filter_videos_text, "%zu videos",
+	         app->collection.video_count);
+	snprintf(status_state.filter_audio_text, sizeof status_state.filter_audio_text, "%zu audio",
+	         app->collection.audio_count);
 	iw3_text_copy(dd_slice_of(status_state.sort_text, sizeof status_state.sort_text),
 	              iw3_command_toolbar_text(IW3_CMD_SORT));
 
@@ -794,7 +911,7 @@ void iw3_toolbar_sync(void)
 			for (uint32_t i = 0; i < bars->bottom_count && status_state.task_count < IW3_TOOLBAR_MAX_ENTRIES; ++i)
 			{
 				const uint32_t cmd = bars->bottom[i].command;
-				if (cmd == 0)
+				if (cmd == 0 || !iw3_command_visible((iw3_command)cmd))
 				{
 					continue;
 				}
@@ -908,7 +1025,10 @@ uint32_t iw3_toolbar_title_fn(void* app, ui_view* view, const ui_event* e, ui_re
 	{
 	case UI_EV_OPENED: load_brand_icon(); break;
 
-	case UI_EV_RESIZED: title_layout(e->in.size.width); return UI_DONE;
+	case UI_EV_RESIZED:
+		title_layout(e->in.size.width);
+		ui_update_view(view);
+		return UI_DONE;
 
 	case UI_EV_CLOSED:
 		if (title_state.brand_icon.texture.generation != 0 && pf_textures() != NULL)
@@ -1045,7 +1165,10 @@ uint32_t iw3_toolbar_status_fn(void* app, ui_view* view, const ui_event* e, ui_r
 		}
 		break;
 
-	case UI_EV_RESIZED: status_layout(e->in.size.width); return UI_DONE;
+	case UI_EV_RESIZED:
+		status_layout(e->in.size.width);
+		ui_update_view(view);
+		return UI_DONE;
 
 	case UI_EV_PRESS:
 		if (e->id == IW3_STATUS_DROP_UNDO)

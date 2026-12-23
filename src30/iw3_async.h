@@ -95,8 +95,8 @@ dd_status iw3_ui_post(iw3_task_fn* fn, dd_view_u8 payload);
 
 /* Runs fn(block) on the UI thread and gives it the block, as iw3_async_post_owned does: when the post fails,
    release(block) runs on this thread before the call returns, and state the completion would have settled is still the
-   caller's to settle. A deferred post a test's mode change drops is released; what the main window's mailbox holds when
-   it closes is not, as the process is ending. The answers are iw3_ui_post's, and DD_INVALID_ARGUMENT for a null fn,
+   caller's to settle. A deferred post a test's mode change drops is released, and so is one the main window's mailbox
+   accepted but never handed over, on the loop's thread. The answers are iw3_ui_post's, and DD_INVALID_ARGUMENT for a null fn,
    block or release. Any thread. */
 dd_status iw3_ui_post_owned(iw3_block_task_fn* fn, void* block, iw3_block_release_fn* release);
 
@@ -115,7 +115,8 @@ struct iw3_ui_parcel
    refuses it - full, out of memory, or no window - parked for iw3_ui_deliver_parked, which the frame's tick calls.
    From the call on, the parcel and its block are fn's, and the parcel is not posted again before fn has begun. A parked
    parcel can arrive after posts made later, so fn checks that what it completes is still wanted, as any post's task
-   does. A test mode's change parks a deferred parcel it drops. What is still parked when the main window closes is not
+   does. A test mode's change parks a deferred parcel it drops, and the mailbox parks one it accepted but never handed
+   over. What is still parked when the main window closes is not
    run: the process is ending. Any thread. */
 void iw3_ui_post_parcel(iw3_ui_parcel* parcel, iw3_ui_parcel_fn* fn);
 

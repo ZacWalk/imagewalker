@@ -33,12 +33,12 @@ keys are in [its product design](../../diffractor/docs/product.md).
 
 | Key | 1.0 | 2.0, 2.2 and 2.3 | 3.0 |
 | --- | --- | --- | --- |
-| Enter | open the focused folder (resolving links) or show the focused picture full screen; in full screen, the next photo | open the focused item: browse a folder, show a picture (not a link) full screen, or open another file with its default verb; in full screen, the next image | outside a task: with nothing selected, select the next item without opening a folder or advancing again in full screen; one folder: open it; a folder among several: nothing; only photos, videos and sounds: full screen, or the next item when full screen; anything else: the Open with chooser |
+| Enter | open the focused folder (resolving links) or show the focused picture full screen; in full screen, the next photo | open the focused item: browse a folder, show a picture (not a link) full screen, or open another file with its default verb; in full screen, the next image | outside a task: with nothing selected, select the next item for preview only; one folder: open it; a folder among several: nothing; only photos, videos and sounds: full screen, or the next item when full screen; anything else: the Open with chooser |
 | Space | in the list, toggle the focused item; elsewhere, the next photo | in the items, toggle the focused item; elsewhere, the next image | play or pause, or stop a slideshow |
 | Ctrl+Space | toggle the focused item (not in full screen) | in the items, toggle the focused item | toggle the focused item |
 | Shift+Space | - | - | a slideshow |
 | F11, Ctrl+Shift+Space | full screen | full screen | full screen |
-| Escape | with the list focused and a selection or a capture: cancel a press or marquee, else clear the selection; otherwise one step back: end a pan, end a split drag, return a zoom to Fit (full screen or the picture focused), leave full screen | with the folder pane focused and a selection or a capture: cancel or clear; otherwise leave full screen, else the view's own step, else return to Normal | in the items: cancel a drag, else clear the selection; otherwise one step back (below the table) |
+| Escape | with the list focused and a selection or a capture: cancel a press or marquee, else clear the selection; otherwise one step back: end a pan, end a split drag, return a zoom to Fit (full screen or the picture focused), leave full screen | with the folder pane focused and a selection or a capture: cancel or clear; otherwise leave full screen, else the view's own step, else return to Normal | cancel a drag or take one step back (below the table) without clearing the item selection |
 | Ctrl+F4 | the same step back, else close the window | the same, else close the window (not while a menu is open) | the same step back, else close the task or, outside a task, quit |
 | Arrows | in the list: move and select (Shift extends, Ctrl moves the focus only); in full screen: pan a picture that can pan, else Left and Right step through the photos | in the folder pane: move and select; over the picture: Left and Up the previous image, Right and Down the next | in the items: move and select; full screen, without Alt: Left and Right select the previous or next item, wrapping (Ctrl toggles, Shift extends); over a zoomed picture: pan |
 | Home, End | in the list: the first or last item | in the pane: the first or last item; over the picture: the first or last image | in the items: the first or last item; full screen: the first or last item; over a zoomed picture: its left or right edge |
@@ -97,7 +97,8 @@ text selection, end a quick zoom, stop a slideshow, end split compare, return a 
 stop a Commodore 64, pause what plays. Failing those, they leave full screen, then take the items' step. In a task
 (Convert, Rename, Edit, Media Edit) they leave full screen first, else take the task's step: Convert and Rename clear
 their list's state, else close; Edit ends a drag, else turns off the result preview. With no step left in Edit,
-Ctrl+F4 closes the task and returns focus to Items; Escape stays in Edit.
+Escape and Ctrl+F4 both request Close, asking about unsaved changes before returning focus to Items.
+Escape works from task text fields too, after any open suggestion list closes.
 
 **3.0's other keys.** Alt+F opens "Settings and more". A running Commodore 64 takes the keys it maps first; Escape and
 Alt combinations stay with ImageWalker. In Edit, Alt+Left and Alt+Right save, then step to the previous or next item.
@@ -111,8 +112,8 @@ wrapping; 1.0 has no such jump. In Edit, the arrows move the crop, by 10 pixels 
 
 The three generations select alike:
 
-- A click selects on release. A plain click selects that item alone, and a plain release on blank space clears the
-  selection (3.0 clears the anchor too).
+- A click selects on release. A plain click selects that item alone. A plain click on blank space clears the
+  selection in 1.0 and 2.x. In 3.0, blank clicks and marquees enclosing no items preserve the selection and anchor.
 - Ctrl-click toggles the item and makes it the anchor. Shift-click selects the range from the anchor, clearing the
   rest unless Ctrl is held too.
 - The keys move the focus and select the item it lands on; Shift extends the range, and Ctrl moves the focus alone.

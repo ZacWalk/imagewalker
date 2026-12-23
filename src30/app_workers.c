@@ -211,6 +211,28 @@ static void release_dropped_ui(iw3_task_fn* fn, dd_view_u8 payload)
 	discard_owned(payload);
 }
 
+/* A UI post the mailbox accepted but never handed over - its view not shown, or the run ending: an owned block goes
+   back and a parcel is parked, as release_dropped_ui does for a task that will never run. The loop's thread. */
+static void discard_ui_post(void* ctx, uint64_t token, dd_view_u8 posted)
+{
+	(void)ctx;
+	(void)token;
+	if (posted.len < IW3_POST_HEADER_BYTES || posted.p == NULL)
+	{
+		return;
+	}
+	iw3_task_fn* fn = NULL;
+	uint64_t len = 0;
+	memcpy(&fn, posted.p, sizeof fn);
+	memcpy(&len, posted.p + IW3_POST_FN_BYTES, sizeof len);
+	if (fn == NULL || len > IW3_TASK_PAYLOAD || posted.len < IW3_POST_HEADER_BYTES + (size_t)len)
+	{
+		return;
+	}
+	const dd_view_u8 payload = {len > 0 ? posted.p + IW3_POST_HEADER_BYTES : NULL, (size_t)len};
+	release_dropped_ui(fn, payload);
+}
+
 /* ---- Deferred test queue ------------------------------------------------------------------------------------- */
 
 static dd_view_u8 deferred_payload(const iw3_deferred_task* item)
@@ -320,9 +342,9 @@ static dd_status post_internal(iw3_queue queue, iw3_task_fn* fn, const iw3_dispo
 	sys_mutex_lock_shared(&state.pool_gate);
 	if (pool_open())
 	{
-		st = task == NULL ? sys_queue_post(&state.queues[queue], run_queue_task, (void*)(uintptr_t)fn, payload, NULL)
-		                  : sys_queue_post(&state.queues[queue], run_queue_disposable, (void*)(uintptr_t)task, payload,
-		                                   discard_queue_disposable);
+		st = task == NULL ? sys_queue_post(&state.queues[queue], run_queue_task, (void*)(uintptr_t)fn, payload)
+		                  : sys_queue_post_owned(&state.queues[queue], run_queue_disposable, (void*)(uintptr_t)task,
+		                                         payload, discard_queue_disposable);
 	}
 	sys_mutex_unlock_shared(&state.pool_gate);
 	return st;
@@ -440,7 +462,7 @@ dd_status iw3_ui_post(iw3_task_fn* fn, dd_view_u8 payload)
 	}
 
 	const dd_view_u8 posted = {packed, IW3_POST_HEADER_BYTES + payload.len};
-	return pf_post(view, IW3_POST_TOKEN_CALL, 0, posted);
+	return pf_post_owned(view, IW3_POST_TOKEN_CALL, 0, posted, discard_ui_post, NULL);
 }
 
 dd_status iw3_ui_post_owned(iw3_block_task_fn* fn, void* block, iw3_block_release_fn* release)

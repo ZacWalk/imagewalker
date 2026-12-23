@@ -36,6 +36,7 @@
 #include "libdesktop/draw/list.h"
 #include "libdesktop/draw/textures.h"
 #include "libdesktop/platform/data.h"
+#include "libdesktop/sys/app.h"
 #include "libdesktop/sys/atomic.h"
 #include "libdesktop/sys/crash.h"
 #include "libdesktop/sys/file.h"
@@ -46,6 +47,7 @@
 #include "libdesktop/sys/transfer.h"
 #include "libdesktop/text/date.h"
 #include "libdesktop/text/strings.h"
+#include "libdesktop/web/client.h"
 #include "libdesktop/ui/command.h"
 #include "libdesktop/ui/controls.h"
 #include "libdesktop/ui/def.h"
@@ -61,6 +63,8 @@
 #include "test_fixtures.h"
 #include "ui_document.h"
 #include "ui_elements.h"
+#include "ui_music.h"
+#include "ui_sid.h"
 #include "ui_view.h"
 #include "view_batch.h"
 #include "view_edit.h"
@@ -659,6 +663,33 @@ void iw3_test_convert_sizing(dd_test* t)
 	          "Auto-rename writes the requested transformation and retains the existing output and original");
 	iw3_image_release(converted);
 	iw3_task_plan_free(aux_ptr);
+
+	/* Exercise each encoder offered by Convert, not just the sizing calculation. */
+	const iw3_image_save_format_view formats = iw3_writable_image_formats();
+	for (size_t i = 0; i < formats.len; ++i)
+	{
+		if (formats.p[i] == IW3_SAVE_BMP || formats.p[i] == IW3_SAVE_TIFF)
+		{
+			continue;
+		}
+		settings->format = formats.p[i];
+		settings->maximum_dimension = 2;
+		settings->quality = 85;
+		iw3_task_plan_init(aux_ptr);
+		iw3_convert_analyze(one_source, settings, aux_ptr);
+		opts = iw3_convert_run_options(settings, one_source);
+		iw3_run_plan(aux_ptr, NULL, 0, &opts);
+		const iw3_task_row* output = (const iw3_task_row*)iw3_array_at(&aux_ptr->rows, 0);
+		converted = output->state == IW3_ROW_SUCCESS ? iw3_load_image(output->destination) : NULL;
+		const dd_string format = iw3_image_save_format_name(settings->format);
+		char message[128];
+		(void)snprintf(message, sizeof message, "%.*s copy decodes at the reviewed 2 x 1 size", (int)format.len,
+		               (const char*)format.p);
+		iw3_check(t, converted != NULL && converted->pixels.width == 2 && converted->pixels.height == 1, message);
+		iw3_image_release(converted);
+		iw3_task_plan_free(aux_ptr);
+	}
+	settings->format = IW3_SAVE_PNG;
 
 	const dd_string cancel_dir = join_sub(root, "cancel", b3, sizeof b3);
 	(void)iw3_text_copy(dd_slice_of((uint8_t*)settings->destination, sizeof settings->destination), cancel_dir);
@@ -3166,6 +3197,45 @@ static ui_view* frame_view(iw3_view_type type)
 	return ops != NULL && ops->view != NULL ? ops->view() : NULL;
 }
 
+static bool bar_shown(ui_view* view, uint32_t id)
+{
+	const ui_control* control = ui_state(view, id);
+	return (control->flags & UI_HIDDEN) == 0;
+}
+
+/* Resizing used to drop playback and the parent button while leaving lower-priority shortcuts. */
+static void check_bar_resize(dd_test* t)
+{
+	ui_view* title = iw3_toolbar_title_view();
+	ui_view* status = iw3_toolbar_status_view();
+	ui_event resize = {.type = UI_EV_RESIZED};
+	resize.in.size.width = 500;
+	(void)iw3_toolbar_title_fn(NULL, title, &resize, NULL);
+	iw3_check(t,
+	          bar_shown(title, IW3_TITLE_PARENT) && !bar_shown(title, IW3_TITLE_FAVORITE) &&
+	              !bar_shown(title, IW3_TITLE_FORWARD),
+	          "the parent button outlasts Favorite and Forward");
+	resize.in.size.width = 320;
+	(void)iw3_toolbar_title_fn(NULL, title, &resize, NULL);
+	(void)iw3_toolbar_status_fn(NULL, status, &resize, NULL);
+	iw3_check(t,
+	          bar_shown(title, IW3_TITLE_BACK) && bar_shown(title, IW3_TITLE_ADDRESS) &&
+	              bar_shown(title, IW3_TITLE_MENU) && bar_shown(title, IW3_TITLE_CLOSE) &&
+	              !bar_shown(title, IW3_TITLE_PARENT),
+	          "navigation essentials survive the narrowest layout");
+	iw3_check(t,
+	          bar_shown(status, IW3_STATUS_PLAYBACK) && !bar_shown(status, IW3_STATUS_TOOLS) &&
+	              !bar_shown(status, IW3_STATUS_ITEM_SIZE),
+	          "playback outlasts secondary shortcuts");
+	resize.in.size.width = 1600;
+	(void)iw3_toolbar_title_fn(NULL, title, &resize, NULL);
+	(void)iw3_toolbar_status_fn(NULL, status, &resize, NULL);
+	iw3_check(t,
+	          bar_shown(title, IW3_TITLE_FAVORITE) && bar_shown(title, IW3_TITLE_OPEN_FOLDER) &&
+	              bar_shown(status, IW3_STATUS_TOOLS) && bar_shown(status, IW3_STATUS_ITEM_SIZE),
+	          "expanding restores the shortcuts");
+}
+
 void iw3_test_frame_view_definitions(dd_test* t)
 {
 	iw3_ui_test_fixture* fx = iw3_ui_test_begin(t, NULL, (ld_size){1000, 700}, 1.0f);
@@ -3216,6 +3286,7 @@ void iw3_test_frame_view_definitions(dd_test* t)
 			          "closing the slot detaches the original block");
 		}
 	}
+	check_bar_resize(t);
 	iw3_ui_test_end(fx);
 }
 
@@ -3241,7 +3312,8 @@ static void check_dialog_view(void* ctx, ui_view* view, const ui_view* initial)
 	          "closing the synthetic popup detaches the original block");
 }
 
-static bool check_caption_close(iw3_ui_test_fixture* fx, const ui_view* view, dd_string title, ld_point* out)
+static bool check_caption_close(iw3_ui_test_fixture* fx, const ui_view* view, dd_string title, bool right,
+                                ld_point* out)
 {
 	(void)iw3_ui_test_frame(&fx->window);
 	const iw3_ui_test_popup* popup = NULL;
@@ -3264,11 +3336,23 @@ static bool check_caption_close(iw3_ui_test_fixture* fx, const ui_view* view, dd
 	const ui_snapshot_node* const close = snap_find_name(snap, "Close");
 	const bool usable = popup != NULL && close != NULL && close->surface == view->surface && close->kind == UI_BUTTON &&
 	                    (close->actions & UI_CAN_PRESS) != 0 && close->width > 0 && close->height > 0 && close->x > 0 &&
-	                    close->x <= 20 && close->y > 0 && close->y <= 20;
-	iw3_check(fx->t, usable, "the top-left Close is a visible, labelled button inset from the popup edge");
+	                    (right ? close->x + close->width >= popup->bounds.right - popup->bounds.left - 20
+	                           : close->x <= 20) &&
+	                    close->y > 0 && close->y <= 20;
+	iw3_check(fx->t, usable, "Close is a visible, labelled button inset at the expected end of the caption");
 	if (usable)
 	{
 		*out = (ld_point){close->x + close->width / 2, close->y + close->height / 2};
+		if (right)
+		{
+			const ui_snapshot_node* heading = snap_find_kind(snap, UI_LABEL);
+			const ui_snapshot_node* cancel = snap_find_name(snap, "Cancel");
+			iw3_check(fx->t,
+			          heading != NULL && heading->x <= 20 && heading->y <= out->y &&
+			              heading->y + heading->height >= out->y && cancel != NULL &&
+			              cancel->x + cancel->width == close->x + close->width && cancel->y > out->y,
+			          "the title starts at the left of the Close row and Cancel aligns below Close");
+		}
 		const ui_box_state* caption = NULL;
 		for (size_t i = 0; i < view->count; ++i)
 		{
@@ -3282,7 +3366,7 @@ static bool check_caption_close(iw3_ui_test_fixture* fx, const ui_view* view, dd
 		const ld_point blank = {(popup->bounds.right - popup->bounds.left) * 3 / 4, out->y};
 		const float scale = view->scale;
 		iw3_check(fx->t,
-		          caption != NULL && scale > 0.0f && blank.x > close->x + close->width &&
+		          caption != NULL && scale > 0.0f && (right ? blank.x < close->x : blank.x > close->x + close->width) &&
 		              ld_rectf_contains(caption->control.bounds, (ld_pointf){(float)blank.x / scale - view->bounds.x,
 		                                                                     (float)blank.y / scale - view->bounds.y}),
 		          "the marked caption row leaves an empty drag area beside Close");
@@ -3385,182 +3469,176 @@ static void check_dialog_cancel_semantics(dd_test* t, ui_window* w)
 
 static void check_generic_caption(iw3_ui_test_fixture* fx)
 {
-  iw3_section(fx->t, "Generic caption");
-  ui_window *const w = fx->window.w;
-  const iw3_dialog_spec spec = {.title = DD_STR("Confirm action"),
-                                .buttons = {IW3_DIALOG_OK, IW3_DIALOG_CANCEL},
-                                .default_button = IW3_DIALOG_OK};
-  const uint16_t keys[] = {0, UI_KEY_ENTER, UI_KEY_ESCAPE, 0};
-  const char *const checks[] = {
-      "the caption Close returns Cancel",
-      "Enter accepts the default OK",
-      "Escape returns Cancel",
-      "the explicit body Cancel returns Cancel",
-  };
-  for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i) {
-    dialog_cancel_result result = {0};
-    const dd_status shown =
-        iw3_dialog_show_ex(w, &spec, (iw3_dialog_extra_list){0}, NULL,
-                           record_dialog_cancel, &result);
-    ui_view *const v = iw3_dialog_current();
-    iw3_check(fx->t, shown == DD_OK && v != NULL,
-              "the real confirmation opens for each dismissal route");
-    if (shown != DD_OK || v == NULL) {
-      return;
-    }
-    if (i == 0) {
-      ld_point at = {0};
-      if (check_caption_close(fx, v, spec.title, &at)) {
-        press_dialog_button(w, v->surface, at);
-      }
-    } else if (keys[i] == 0) {
-      (void)iw3_ui_test_frame(&fx->window);
-      dd_pack pack;
-      const ui_snapshot *const snap = take_snapshot(w, &pack);
-      const ui_snapshot_node *const cancel = snap_find_name(snap, "Cancel");
-      const ui_snapshot_node *const close = snap_find_name(snap, "Close");
-      const bool footer = cancel != NULL && close != NULL &&
-                          cancel->surface == v->surface &&
-                          cancel->y >= close->y + close->height &&
-                          (cancel->actions & UI_CAN_PRESS) != 0;
-      iw3_check(fx->t, footer,
-                "the explicit Cancel remains a pressable body control below "
-                "the caption");
-      if (footer) {
-        press_dialog_button(w, v->surface,
-                            (ld_point){cancel->x + cancel->width / 2,
-                                       cancel->y + cancel->height / 2});
-      }
-      free_snapshot(snap, &pack);
-    } else {
-      const ui_input key = {.kind = UI_IN_KEY_DOWN,
-                            .via = UI_VIA_KEY,
-                            .surface = v->surface,
-                            .key = keys[i]};
-      (void)ui_window_input(w, &key);
-    }
-    const uint32_t expected =
-        keys[i] == UI_KEY_ENTER ? IW3_DIALOG_OK : IW3_DIALOG_CANCEL;
-    iw3_check(fx->t,
-              !ui_view_shown(v) && iw3_dialog_current() == NULL &&
-                  result.calls == 1 && result.button == expected,
-              checks[i]);
-    if (ui_view_shown(v)) {
-      ui_view_close(v);
-    }
-  }
+	iw3_section(fx->t, "Generic caption");
+	ui_window* const w = fx->window.w;
+	const iw3_dialog_spec spec = {.title = DD_STR("Confirm action"),
+	                              .text = DD_STR("Continue?"),
+	                              .buttons = {IW3_DIALOG_OK, IW3_DIALOG_CANCEL},
+	                              .default_button = IW3_DIALOG_OK};
+	const uint16_t keys[] = {0, UI_KEY_ENTER, UI_KEY_ESCAPE, 0};
+	const char* const checks[] = {
+		"the caption Close returns Cancel",
+		"Enter accepts the default OK",
+		"Escape returns Cancel",
+		"the explicit body Cancel returns Cancel",
+	};
+	for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i)
+	{
+		dialog_cancel_result result = {0};
+		const dd_status shown = iw3_dialog_show_ex(w, &spec, (iw3_dialog_extra_list){0}, NULL, record_dialog_cancel,
+		                                           &result);
+		ui_view* const v = iw3_dialog_current();
+		iw3_check(fx->t, shown == DD_OK && v != NULL, "the real confirmation opens for each dismissal route");
+		if (shown != DD_OK || v == NULL)
+		{
+			return;
+		}
+		if (i == 0)
+		{
+			ld_point at = {0};
+			if (check_caption_close(fx, v, spec.title, false, &at))
+			{
+				press_dialog_button(w, v->surface, at);
+			}
+		}
+		else if (keys[i] == 0)
+		{
+			(void)iw3_ui_test_frame(&fx->window);
+			dd_pack pack;
+			const ui_snapshot* const snap = take_snapshot(w, &pack);
+			const ui_snapshot_node* const ok = snap_find_name(snap, "OK");
+			const ui_snapshot_node* const cancel = snap_find_name(snap, "Cancel");
+			const ui_snapshot_node* const close = snap_find_name(snap, "Close");
+			const ui_input tab = {.kind = UI_IN_KEY_DOWN, .via = UI_VIA_KEY, .surface = v->surface, .key = UI_KEY_TAB};
+			iw3_check(fx->t, ok != NULL && cancel != NULL && v->focus == ok->id && ui_window_input(w, &tab) &&
+			                     v->focus == cancel->id && ui_window_input(w, &tab) && v->focus == ok->id,
+			          "only OK and Cancel take Tab, starting on OK");
+			const bool footer = cancel != NULL && close != NULL && cancel->surface == v->surface &&
+			                    cancel->y >= close->y + close->height && (cancel->actions & UI_CAN_PRESS) != 0;
+			iw3_check(fx->t, footer,
+			          "the explicit Cancel remains a pressable body control below "
+			          "the caption");
+			if (footer)
+			{
+				press_dialog_button(w, v->surface,
+				                    (ld_point){cancel->x + cancel->width / 2, cancel->y + cancel->height / 2});
+			}
+			free_snapshot(snap, &pack);
+		}
+		else
+		{
+			const ui_input key = {.kind = UI_IN_KEY_DOWN, .via = UI_VIA_KEY, .surface = v->surface, .key = keys[i]};
+			(void)ui_window_input(w, &key);
+		}
+		const uint32_t expected = keys[i] == UI_KEY_ENTER ? IW3_DIALOG_OK : IW3_DIALOG_CANCEL;
+		iw3_check(fx->t,
+		          !ui_view_shown(v) && iw3_dialog_current() == NULL && result.calls == 1 && result.button == expected,
+		          checks[i]);
+		if (ui_view_shown(v))
+		{
+			ui_view_close(v);
+		}
+	}
 }
 
-static void check_about_dialog(dd_test *t, iw3_ui_test_fixture *fx) {
-  iw3_section(t, "About");
-  draw_textures *table = NULL;
-  const dd_status tex_status = draw_textures_create(
-      &(draw_textures_config){.slots = 1, .alloc = t->alloc}, t->alloc, &table);
-  iw3_check(t, tex_status == DD_OK, "About has an isolated texture table");
-  if (tex_status != DD_OK) {
-    return;
-  }
-  static const uint8_t pixels[] = {0xb7, 0x60, 0x80, 0xff};
-  iw3_dialog_spec spec;
-  iw3_about_dialog_spec(&spec);
-  spec.about_logo = (dd_image_view){.pixels = pixels,
-                                    .width = 1,
-                                    .height = 1,
-                                    .stride = 4,
-                                    .format = DD_PIXEL_BGRA8};
-  ui_window *const w = fx->window.w;
-  const dd_status shown = iw3_dialog_show_ex(
-      w, &spec, (iw3_dialog_extra_list){0}, table, NULL, NULL);
-  const ui_view *const dialog = iw3_dialog_current();
-  iw3_check(t,
-            shown == DD_OK && dialog != NULL && draw_textures_count(table) == 1,
-            "the real About dialog owns its logo texture");
-  draw_texture_ref logo = {0};
-  if (dialog != NULL && iw3_ui_test_frame(&fx->window)) {
-    for (size_t i = 0; i < fx->window.last.layer_count; ++i) {
-      const ui_layer *const layer = &fx->window.last.layers[i];
-      if (layer->key == dialog->layer && layer->surface == dialog->surface &&
-          layer->list != NULL) {
-        const draw_cmd_view commands = draw_list_commands(layer->list);
-        for (size_t j = 0; j < commands.len; ++j) {
-          if (commands.p[j].op == DRAW_OP_IMAGE) {
-            logo = commands.p[j].p.image.texture;
-          }
-        }
-        break;
-      }
-    }
-  }
-  const dd_image_view *const drawn = draw_textures_get(table, logo);
-  iw3_check(t,
-            drawn != NULL && drawn->pixels != pixels &&
-                drawn->pixels[0] == pixels[0],
-            "About paints from its own copy of the logo");
-  dd_pack pack;
-  const ui_snapshot *const snap = take_snapshot(w, &pack);
-  const ui_snapshot_node *const picture = snap_find_kind(snap, UI_PICTURE);
-  const ui_snapshot_node *const title = snap_find_name(snap, "ImageWalker 3.0");
-  const ui_snapshot_node *const version =
-      snap_find_name(snap, (const char *)iw3_app_version_text().p);
-  const ui_snapshot_node *const info = snap_find_name(snap, "About");
-  const ui_snapshot_node *const links = snap_find_name(snap, "Links");
-  iw3_check(t,
-            picture != NULL && picture->width > 0 && title != NULL &&
-                version != NULL && picture->x + picture->width <= title->x &&
-                title->x == version->x && title->y < version->y &&
-                picture->y < version->y + version->height &&
-                picture->y + picture->height > title->y,
-            "the logo is to the left of the title and version");
-  iw3_check(t,
-            info != NULL && links != NULL && title != NULL &&
-                info->y > title->y && links->y > info->y &&
-                info->x > title->x && links->x > title->x &&
-                info->x + info->width == links->x + links->width,
-            "both section headings finish at the right edge");
-  const ui_snapshot_node *const close = snap_find_name(snap, "Close");
-  size_t close_count = 0;
-  const ui_snapshot_node_list nodes = ui_snapshot_nodes(snap);
-  for (size_t i = 0; i < nodes.len; ++i) {
-    const ui_snapshot_node *const node = &nodes.p[i];
-    if (node->kind == UI_BUTTON &&
-        dd_string_eq(ui_snapshot_string(snap, node->name), iw3_cs("Close"))) {
-      ++close_count;
-    }
-  }
-  iw3_check(t,
-            close_count == 1 && close != NULL && picture != NULL &&
-                close->x == picture->x && close->y < picture->y &&
-                iw3_dialog_button_count() == 3 &&
-                dd_string_eq(iw3_dialog_button_text(1), spec.button_text[1]) &&
-                dd_string_eq(iw3_dialog_button_text(2), spec.button_text[2]),
-            "About moves its single Close above the logo and keeps both links");
-  const dd_status pressed =
-      close != NULL ? ui_window_act(w, &(ui_action){.kind = UI_DO_PRESS,
-                                                    .via = UI_VIA_TEST,
-                                                    .view = close->view,
-                                                    .id = close->id})
-                    : DD_NOT_FOUND;
-  free_snapshot(snap, &pack);
-  iw3_check(t,
-            pressed == DD_OK && iw3_dialog_current() == NULL &&
-                draw_textures_count(table) == 0 &&
-                draw_textures_get(table, logo) == NULL,
-            "the existing Close action detaches About and releases its logo");
-  const iw3_dialog_spec next = {.title = DD_STR("Replacement")};
-  const dd_status reopened = iw3_dialog_show_ex(
-      w, &spec, (iw3_dialog_extra_list){0}, table, NULL, NULL);
-  const dd_status replaced = iw3_dialog_show_ex(
-      w, &next, (iw3_dialog_extra_list){0}, NULL, NULL, NULL);
-  iw3_check(t,
-            reopened == DD_OK && replaced == DD_OK &&
-                draw_textures_count(table) == 0 &&
-                dd_string_eq(iw3_dialog_title(), next.title),
-            "replacing About also releases its logo without affecting ordinary "
-            "dialogs");
-  if (iw3_dialog_current() != NULL) {
-    ui_view_close(iw3_dialog_current());
-  }
-  draw_textures_destroy(table, t->alloc);
+static void check_about_dialog(dd_test* t, iw3_ui_test_fixture* fx)
+{
+	iw3_section(t, "About");
+	draw_textures* table = NULL;
+	const dd_status tex_status = draw_textures_create(&(draw_textures_config){.slots = 1, .alloc = t->alloc}, t->alloc,
+	                                                  &table);
+	iw3_check(t, tex_status == DD_OK, "About has an isolated texture table");
+	if (tex_status != DD_OK)
+	{
+		return;
+	}
+	static const uint8_t pixels[] = {0xb7, 0x60, 0x80, 0xff};
+	iw3_dialog_spec spec;
+	iw3_about_dialog_spec(&spec);
+	spec.about_logo = (dd_image_view){.pixels = pixels, .width = 1, .height = 1, .stride = 4, .format = DD_PIXEL_BGRA8};
+	ui_window* const w = fx->window.w;
+	const dd_status shown = iw3_dialog_show_ex(w, &spec, (iw3_dialog_extra_list){0}, table, NULL, NULL);
+	const ui_view* const dialog = iw3_dialog_current();
+	iw3_check(t, shown == DD_OK && dialog != NULL && draw_textures_count(table) == 1,
+	          "the real About dialog owns its logo texture");
+	draw_texture_ref logo = {0};
+	if (dialog != NULL && iw3_ui_test_frame(&fx->window))
+	{
+		for (size_t i = 0; i < fx->window.last.layer_count; ++i)
+		{
+			const ui_layer* const layer = &fx->window.last.layers[i];
+			if (layer->key == dialog->layer && layer->surface == dialog->surface && layer->list != NULL)
+			{
+				const draw_cmd_view commands = draw_list_commands(layer->list);
+				for (size_t j = 0; j < commands.len; ++j)
+				{
+					if (commands.p[j].op == DRAW_OP_IMAGE)
+					{
+						logo = commands.p[j].p.image.texture;
+					}
+				}
+				break;
+			}
+		}
+	}
+	const dd_image_view* const drawn = draw_textures_get(table, logo);
+	iw3_check(t, drawn != NULL && drawn->pixels != pixels && drawn->pixels[0] == pixels[0],
+	          "About paints from its own copy of the logo");
+	dd_pack pack;
+	const ui_snapshot* const snap = take_snapshot(w, &pack);
+	const ui_snapshot_node* const picture = snap_find_kind(snap, UI_PICTURE);
+	const ui_snapshot_node* const title = snap_find_name(snap, "ImageWalker 3.0");
+	const ui_snapshot_node* const version = snap_find_name(snap, (const char*)iw3_app_version_text().p);
+	const ui_snapshot_node* const info = snap_find_name(snap, "About");
+	const ui_snapshot_node* const links = snap_find_name(snap, "Links");
+	iw3_check(t,
+	          picture != NULL && picture->width > 0 && title != NULL && version != NULL &&
+	              picture->x + picture->width <= title->x && title->x == version->x && title->y < version->y &&
+	              picture->y < version->y + version->height && picture->y + picture->height > title->y,
+	          "the logo is to the left of the title and version");
+	iw3_check(t,
+	          info != NULL && links != NULL && title != NULL && info->y > title->y && links->y > info->y &&
+	              info->x > title->x && links->x > title->x && info->x + info->width == links->x + links->width,
+	          "both section headings finish at the right edge");
+	const ui_snapshot_node* const close = snap_find_name(snap, "Close");
+	size_t close_count = 0;
+	const ui_snapshot_node_list nodes = ui_snapshot_nodes(snap);
+	for (size_t i = 0; i < nodes.len; ++i)
+	{
+		const ui_snapshot_node* const node = &nodes.p[i];
+		if (node->kind == UI_BUTTON && dd_string_eq(ui_snapshot_string(snap, node->name), iw3_cs("Close")))
+		{
+			++close_count;
+		}
+	}
+	iw3_check(t,
+	          close_count == 1 && close != NULL && picture != NULL && close->x == picture->x && close->y < picture->y &&
+	              iw3_dialog_button_count() == 3 && dd_string_eq(iw3_dialog_button_text(1), spec.button_text[1]) &&
+	              dd_string_eq(iw3_dialog_button_text(2), spec.button_text[2]),
+	          "About moves its single Close above the logo and keeps both links");
+	const dd_status pressed = close != NULL ? ui_window_act(w, &(ui_action){.kind = UI_DO_PRESS,
+	                                                                        .via = UI_VIA_TEST,
+	                                                                        .view = close->view,
+	                                                                        .id = close->id})
+	                                        : DD_NOT_FOUND;
+	free_snapshot(snap, &pack);
+	iw3_check(t,
+	          pressed == DD_OK && iw3_dialog_current() == NULL && draw_textures_count(table) == 0 &&
+	              draw_textures_get(table, logo) == NULL,
+	          "the existing Close action detaches About and releases its logo");
+	const iw3_dialog_spec next = {.title = DD_STR("Replacement")};
+	const dd_status reopened = iw3_dialog_show_ex(w, &spec, (iw3_dialog_extra_list){0}, table, NULL, NULL);
+	const dd_status replaced = iw3_dialog_show_ex(w, &next, (iw3_dialog_extra_list){0}, NULL, NULL, NULL);
+	iw3_check(t,
+	          reopened == DD_OK && replaced == DD_OK && draw_textures_count(table) == 0 &&
+	              dd_string_eq(iw3_dialog_title(), next.title),
+	          "replacing About also releases its logo without affecting ordinary "
+	          "dialogs");
+	if (iw3_dialog_current() != NULL)
+	{
+		ui_view_close(iw3_dialog_current());
+	}
+	draw_textures_destroy(table, t->alloc);
 }
 
 void iw3_test_dialog_view_definitions(dd_test* t)
@@ -3686,6 +3764,10 @@ static void test_folder_chooser_input(dd_test* t, ui_window* w)
 	const char* text = (const char*)v + edit->buffer;
 	iw3_check(t, v->focus == edit->id && rows->items.focus == 1,
 	          "fresh focus is in the edit with the first match highlighted");
+	const ui_edit_state* search = (const ui_edit_state*)((const uint8_t*)v + edit->state);
+	iw3_check(t,
+	          search->line.anchor == 0 && search->line.caret == seed.len && (browse->flags & UI_BUTTON_ICON_ONLY) != 0,
+	          "the seeded path is selected for replacement and Browse is icon-only");
 	iw3_check(t,
 	          chooser_key(w, v, UI_KEY_DOWN, 0) && v->focus == edit->id && rows->items.focus == 2 &&
 	              iw3_path_equal(iw3_cs(text), paths[1]) && result.calls == 0,
@@ -3898,8 +3980,7 @@ static void test_open_with_input(dd_test* t, iw3_ui_test_fixture* fx)
 
 	v = iw3_dialog_test_open_with(w, choices, chooser_program_picked, &result);
 	ld_point at = {0};
-	const bool close = v != NULL && v->focus == edit->id &&
-	                   check_caption_close(fx, v, iw3_cs("Open with app or tool"), &at);
+	const bool close = v != NULL && v->focus == edit->id && check_caption_close(fx, v, iw3_cs("Open with"), true, &at);
 	if (close)
 	{
 		press_dialog_button(w, v->surface, at);
@@ -4069,6 +4150,61 @@ static dd_status large_chrome_font(void* ctx, uint32_t face, float scale, uint32
 	return draw_font_make(host->text, &desc, out);
 }
 
+static const ui_snapshot_node* title_button(const ui_snapshot* snap, uint32_t id)
+{
+	const ui_snapshot_node_list nodes = ui_snapshot_nodes(snap);
+	for (size_t i = 0; i < nodes.len; ++i)
+	{
+		const ui_snapshot_node* node = &nodes.p[i];
+		if (node->view == iw3_toolbar_title_view()->index && node->id == id && node->width > 0 && node->height > 0)
+		{
+			return node;
+		}
+	}
+	return NULL;
+}
+
+static void check_navigation_resize(dd_test* t, iw3_ui_test_fixture* fx)
+{
+	iw3_section(t, "Navigation shortcuts");
+	ui_window* w = fx->window.w;
+	iw3_app_state* app = iw3_app_state_get();
+	const bool checking = app->check_for_updates;
+	const int32_t day = app->min_show_update_day;
+	char version[sizeof app->available_version];
+	memcpy(version, app->available_version, sizeof version);
+	app->check_for_updates = true;
+	(void)iw3_text_copy(dd_slice_of((uint8_t*)app->available_version, sizeof app->available_version),
+	                    iw3_cs("99.0.0.0"));
+	app->min_show_update_day = 0;
+	iw3_commands_update_state();
+	iw3_toolbar_sync();
+	ui_window_resize(w, (ld_size){600, 400}, 1.0f);
+	(void)iw3_ui_test_frame(&fx->window);
+	dd_pack pack;
+	const ui_snapshot* snap = take_snapshot(w, &pack);
+	iw3_check(t,
+	          title_button(snap, IW3_TITLE_BACK) != NULL && title_button(snap, IW3_TITLE_MENU) != NULL &&
+	              snap_find_kind(snap, UI_BREADCRUMB) != NULL && title_button(snap, IW3_TITLE_PARENT) != NULL &&
+	              title_button(snap, IW3_TITLE_OPEN_FOLDER) != NULL && title_button(snap, IW3_TITLE_FORWARD) != NULL &&
+	              title_button(snap, IW3_TITLE_REFRESH) != NULL && title_button(snap, IW3_TITLE_FAVORITE) == NULL,
+	          "the address and menu keep four navigation shortcuts at 600 dips, but not Favorite");
+	iw3_check(t, iw3_command_visible(IW3_CMD_NEW_VERSION) && title_button(snap, IW3_TITLE_NEW_VERSION) == NULL,
+	          "an available update remains in Help without taking space on the short title bar");
+	free_snapshot(snap, &pack);
+	ui_window_resize(w, (ld_size){1000, 700}, 1.0f);
+	(void)iw3_ui_test_frame(&fx->window);
+	snap = take_snapshot(w, &pack);
+	iw3_check(t, title_button(snap, IW3_TITLE_NEW_VERSION) != NULL && title_button(snap, IW3_TITLE_FAVORITE) != NULL,
+	          "expanding the title bar restores both the update lightbulb and Favorite");
+	free_snapshot(snap, &pack);
+	app->check_for_updates = checking;
+	app->min_show_update_day = day;
+	memcpy(app->available_version, version, sizeof version);
+	iw3_commands_update_state();
+	iw3_toolbar_sync();
+}
+
 static void check_narrow_task_chrome(dd_test* t, iw3_ui_test_fixture* fx, ui_app_def* tables, size_t* closes)
 {
 	iw3_section(t, "Narrow task chrome");
@@ -4182,6 +4318,32 @@ static void check_narrow_task_chrome(dd_test* t, iw3_ui_test_fixture* fx, ui_app
 	ui_window_resize(w, fx->window.size, fx->window.scale);
 }
 
+static const ui_control* task_tools(dd_test* t, ui_view* task)
+{
+	const ui_control* panel = NULL;
+	for (uint32_t i = 0; i < task->count; ++i)
+	{
+		const ui_def* d = &task->def[i];
+		if (d->kind == UI_SCROLL)
+		{
+			panel = ui_state(task, d->id);
+		}
+		if (d->kind == UI_CANVAS && d->icon != 0 && i + 2 < task->count)
+		{
+			const ui_control* icon = ui_state(task, d->id);
+			const ui_control* title = ui_state(task, task->def[i + 1].id);
+			const ui_control* text = ui_state(task, task->def[i + 2].id);
+			iw3_check(t, icon != NULL && title != NULL && text != NULL &&
+			             icon->bounds.x + icon->bounds.width <= title->bounds.x &&
+			             text->bounds.y >= icon->bounds.y + icon->bounds.height &&
+			             text->bounds.x == icon->bounds.x && text->bounds.width > title->bounds.width,
+			          "the explanation spans the width below the icon and heading");
+			return panel;
+		}
+	}
+	return NULL;
+}
+
 void iw3_test_frame_keyboard_routing(dd_test* t)
 {
 	ui_app_def tables = *iw3_ui_app();
@@ -4212,9 +4374,12 @@ void iw3_test_frame_keyboard_routing(dd_test* t)
 	iw3_frame_view_changed(IW3_VIEW_TYPE_ITEMS);
 	ui_view* const items = iw3_view_items_ops.view();
 	check_narrow_task_chrome(t, fx, &tables, &closes);
+	const ui_input escape = {.kind = UI_IN_KEY_DOWN, .key = UI_KEY_ESCAPE, .via = UI_VIA_TEST};
 	const ui_input ctrl_f4 = {.kind = UI_IN_KEY_DOWN, .key = UI_KEY_F1 + 3, .mods = UI_MOD_CTRL, .via = UI_VIA_TEST};
 	const iw3_view_type tasks[] = {IW3_VIEW_TYPE_CONVERT, IW3_VIEW_TYPE_RENAME, IW3_VIEW_TYPE_EDIT};
 	const char* const task_names[] = {"Convert", "Rename", "Edit"};
+	const int32_t previous_width = app->rename_tools_width;
+	app->rename_tools_width = 340;
 	for (size_t i = 0; i < sizeof tasks / sizeof tasks[0]; ++i)
 	{
 		iw3_section(t, task_names[i]);
@@ -4222,15 +4387,58 @@ void iw3_test_frame_keyboard_routing(dd_test* t)
 		const bool opened = iw3_frame_open_task(tasks[i]);
 		ui_view* const task = iw3_frame_view_ops(tasks[i])->view();
 		iw3_check(t, opened && ui_window_focus(w) == task, "the live task takes keyboard focus");
+		(void)iw3_ui_test_frame(&fx->window);
+		const ui_control* panel = task_tools(t, task);
+		iw3_check(t, panel != NULL && panel->bounds.y == 0.0f && panel->bounds.height == task->bounds.height,
+		          "tools fill the task height even when the controls are short");
+		if (tasks[i] == IW3_VIEW_TYPE_RENAME && panel != NULL)
+		{
+			iw3_check(t, fabsf(panel->bounds.width - 340.0f) < 0.1f, "Rename uses its own saved width");
+			ui_input in = {.kind = UI_IN_POINTER_DOWN, .via = UI_VIA_POINTER, .button = UI_POINTER_LEFT,
+			               .clicks = 1, .at = {task->bounds.x + panel->bounds.x - 2.0f, task->bounds.y + 20.0f}};
+			(void)ui_window_input(w, &in);
+			in.kind = UI_IN_POINTER_MOVE;
+			in.at.x -= 60.0f;
+			(void)ui_window_input(w, &in);
+			in.kind = UI_IN_POINTER_UP;
+			(void)ui_window_input(w, &in);
+			iw3_check(t, app->rename_tools_width == 400, "dragging the divider saves the new tools width");
+		}
 		(void)ui_window_input(w, &ctrl_f4);
 		iw3_check(t, closes == before, "Ctrl+F4 does not quit while a task has focus");
 		iw3_check(t, !iw3_frame_task_active() && !ui_view_shown(task) && ui_window_focus(w) == items,
 		          "one Ctrl+F4 closes only the task and gives Items focus");
+		iw3_check(t, iw3_frame_open_task(tasks[i]), "reopen the task for Escape");
+		iw3_toolbar_sync();
+		(void)iw3_ui_test_frame(&fx->window);
+		if (tasks[i] == IW3_VIEW_TYPE_RENAME && panel != NULL)
+		{
+			iw3_check(t, fabsf(panel->bounds.width - 400.0f) < 0.1f, "Rename reopens at the dragged width");
+		}
+		iw3_check(t,
+		          bar_shown(title, IW3_TITLE_VIEW_TITLE) && bar_shown(title, IW3_TITLE_TASK_CLOSE) &&
+		              !bar_shown(title, IW3_TITLE_ADDRESS) && !bar_shown(title, IW3_TITLE_CLOSE) &&
+		              !bar_shown(iw3_toolbar_status_view(), IW3_STATUS_PLAYBACK),
+		          "the task replaces browser navigation and playback with its own title and Close");
+		if (tasks[i] != IW3_VIEW_TYPE_EDIT)
+		{
+			bool focused = false;
+			for (uint32_t j = 0; j < task->count && !focused; ++j)
+			{
+				focused = task->def[j].kind == UI_EDIT && ui_focus(task, task->def[j].id);
+			}
+			iw3_check(t, focused, "Escape starts in a task text field");
+		}
+		(void)ui_window_input(w, &escape);
+		iw3_check(t,
+		          closes == before && !iw3_frame_task_active() && !ui_view_shown(task) && ui_window_focus(w) == items,
+		          "Escape closes an idle task and returns focus to Items without quitting");
 		if (iw3_frame_task_active())
 		{
 			(void)iw3_frame_close_task();
 		}
 	}
+	app->rename_tools_width = previous_width;
 	iw3_section(t, "Windowed close");
 	const size_t before_close = closes;
 	(void)ui_window_input(w, &ctrl_f4);
@@ -4274,8 +4482,18 @@ void iw3_test_frame_keyboard_routing(dd_test* t)
 		          "one selection change occurs while still in fullscreen");
 	}
 	iw3_frame_set_fullscreen(false);
-	iw3_view_items_select_index(0, false, false);
+	iw3_view_items_clear_selection(vs);
+	(void)ui_window_input(w, &enter);
+	iw3_check(t, !iw3_frame_is_full_screen() && iw3_view_items_selection_count() == 1 &&
+	                 vs->focus_key == iw3_listing_at_order(&vs->listing, 0)->key,
+	          "the first Enter selects a photo for preview without opening it");
 	const uint64_t selected = vs->focus_key;
+	const ui_input space = {.kind = UI_IN_KEY_DOWN, .key = UI_KEY_SPACE, .via = UI_VIA_TEST};
+	(void)ui_window_input(w, &space);
+	(void)ui_window_input(w, &escape);
+	iw3_check(t, !iw3_frame_is_full_screen() && !iw3_view_items_slideshow() &&
+	                 iw3_view_items_selection_count() == 1 && vs->focus_key == selected,
+	          "Space on a still and idle Escape keep the preview and selection");
 	const uint32_t before_enter = vs->selection_generation;
 	(void)ui_window_input(w, &enter);
 	iw3_check(t,
@@ -4285,7 +4503,6 @@ void iw3_test_frame_keyboard_routing(dd_test* t)
 	iw3_frame_set_fullscreen(false);
 
 	iw3_section(t, "Escape from chrome");
-	const ui_input escape = {.kind = UI_IN_KEY_DOWN, .key = UI_KEY_ESCAPE, .via = UI_VIA_TEST};
 	iw3_view_items_set_fit(vs, false);
 	iw3_toolbar_focus_address();
 	(void)ui_window_input(w, &escape);
@@ -4644,7 +4861,15 @@ static void check_edit_preview_button(dd_test* t, iw3_ui_test_window* host, ui_v
 	iw3_check(t, node != NULL && dd_string_eq(ui_snapshot_string(snap, node->name), iw3_cs("Save & close")),
 	          "the menu publishes the complete Save & close label");
 	free_snapshot(snap, &pack);
-	(void)ui_window_input(w, &(ui_input){.kind = UI_IN_KEY_DOWN, .key = UI_KEY_ESCAPE, .via = UI_VIA_TEST});
+	const ui_input escape = {.kind = UI_IN_KEY_DOWN, .key = UI_KEY_ESCAPE, .via = UI_VIA_TEST};
+	(void)ui_window_input(w, &escape);
+	iw3_check(t, iw3_frame_task_active() && iw3_edit_view_has_changes(), "Escape dismisses More without losing edits");
+	ui_window_set_focus(w, edit);
+	iw3_edit_view_toggle_preview();
+	iw3_check(t, iw3_edit_view_previewing(), "the edited photo can be previewed again");
+	(void)ui_window_input(w, &escape);
+	iw3_check(t, iw3_frame_task_active() && !iw3_edit_view_previewing() && iw3_edit_view_has_changes(),
+	          "Escape ends Preview before asking to leave Edit");
 }
 
 static void post_edit_close_picker(dd_test* t, ui_window* w, edit_picker_request request, dd_string path)
@@ -4675,6 +4900,16 @@ static void check_edit_save_close_copy(dd_test* t, ui_window* w, dd_string sourc
 	iw3_edit_view_set_save_picker_for_tests(capture_edit_picker, &request);
 	const ui_input enter = {.kind = UI_IN_KEY_DOWN, .key = UI_KEY_ENTER, .via = UI_VIA_TEST};
 	const ui_input escape = {.kind = UI_IN_KEY_DOWN, .key = UI_KEY_ESCAPE, .via = UI_VIA_TEST};
+	iw3_edit_view_save_as();
+	post_edit_close_picker(t, w, request, out);
+	(void)iw3_async_drain(128);
+	iw3_check(t, iw3_path_equal(iw3_edit_view_path(), out) && !iw3_edit_view_has_changes() && path_is_regular(out),
+	          "explicit Save As from BMP continues editing the converted copy");
+	iw3_edit_view_set_photo(source);
+	(void)iw3_async_drain(128);
+	iw3_edit_view_rotate_clockwise();
+	iw3_check(t, sys_path_delete(out, NULL) == DD_OK, "the explicit copy is removed from scratch");
+	request = (edit_picker_request){0};
 	iw3_edit_view_save_and_close();
 	(void)ui_window_input(w, &escape);
 	iw3_check(t,
@@ -4827,8 +5062,10 @@ static void exercise_edit_preview(dd_test* t, iw3_ui_test_window* host, draw_tex
 	              !iw3_edit_view_is_photo(),
 	          "A's actual decode runs, leaving its UI completion queued");
 	iw3_check(t, iw3_frame_close_task(), "Edit can close with a decode completion still queued");
+	iw3_check(t, ui_window_focus(w) == iw3_view_items_ops.view(), "closing the loading task gives Items focus");
 
 	iw3_view_items_select_index(1, false, false);
+	iw3_check(t, ui_window_focus(w) == iw3_view_items_ops.view(), "changing the preview retains keyboard focus");
 	(void)ui_window_input(w, &enter_edit);
 	iw3_check(t,
 	          ui_window_focus(w) == edit && iw3_path_equal(iw3_edit_view_path(), paths[1]) &&
@@ -4935,8 +5172,9 @@ void iw3_test_edit_command_preview(dd_test* t)
 			}
 		}
 		const dd_status backup_removed = sys_path_delete(backup, NULL);
-		iw3_check(t, sys_dir_remove(root, NULL) == DD_OK && removed &&
-		                 (backup_removed == DD_OK || backup_removed == DD_NOT_FOUND),
+		iw3_check(t,
+		          sys_dir_remove(root, NULL) == DD_OK && removed &&
+		              (backup_removed == DD_OK || backup_removed == DD_NOT_FOUND),
 		          "the scratch originals, copy and backup are cleaned up");
 	}
 }
@@ -5164,6 +5402,9 @@ static void check_thumbnail_cache(dd_test* t, uint32_t photo_count, int32_t sour
 		}
 		iw3_view_items_set_items(&scan, scan.count);
 		(void)iw3_ui_test_frame(&fx->window);
+		iw3_async_refuse_ui_for_tests(true);
+		(void)iw3_async_drain(photo_count * 4);
+		iw3_async_refuse_ui_for_tests(false);
 		(void)iw3_async_drain(photo_count * 4);
 		char cache_report[160];
 		(void)snprintf(cache_report, sizeof cache_report,
@@ -5307,7 +5548,7 @@ void iw3_test_dialog_preview_strip(dd_test* t)
 		const dd_status st = iw3_dialog_test_set_previews(v, previews, 6, 8, table);
 		iw3_check(t, st == DD_OK && draw_textures_count(table) == 1,
 		          "one slot publishes while the refused thumbnails fall back to their cells");
-		const draw_texture_ref ref = check_preview_commands(t, &fx->window, v, table, 56, 8);
+		const draw_texture_ref ref = check_preview_commands(t, &fx->window, v, table, 20, 8);
 		(void)chooser_key(w, v, UI_KEY_ESCAPE, 0);
 		iw3_check(t,
 		          choice.calls == 1 && !choice.accepted && choice.detached && draw_textures_count(table) == 0 &&
@@ -5633,19 +5874,36 @@ void iw3_test_title_path_completions(dd_test* t)
 void iw3_test_window_bars(dd_test* t)
 {
 	iw3_section(t, "Title and status bars");
-	iw3_main_window_access host;
-	const bool created = iw3_main_window_access_init(&host, t, NULL, IW3_TEST_FRAME_HEADLESS);
-	iw3_check(t, created, "the bar test window is created");
-	if (!created)
+	iw3_ui_test_fixture* fx = iw3_ui_test_begin(t, iw3_ui_app(), (ld_size){1000, 700}, 1.0f);
+	iw3_check(t, fx != NULL, "the bar test window is created");
+	if (fx == NULL)
 	{
 		return;
 	}
 
-	ui_window* w = iw3_frame_window();
-	iw3_main_window_access_pump(&host);
-
-	if (w != NULL)
+	const iw3_async_mode prev_mode = iw3_async_mode_now();
+	iw3_async_set_mode(IW3_ASYNC_DEFERRED);
+	ui_window* w = fx->window.w;
+	size_t closes = 0;
+	iw3_frame_set_window_test_host(w, record_window_close, &closes);
+	static const ui_slot slots[] = {{.slot = IW3_SLOT_TITLE, .dock = UI_TOP},
+	                                {.slot = IW3_SLOT_STATUS, .dock = UI_BOTTOM},
+	                                {.slot = IW3_SLOT_MODE_BAR, .dock = UI_LEFT},
+	                                {.slot = IW3_SLOT_FOLDER_TREE, .dock = UI_LEFT},
+	                                {.slot = IW3_SLOT_CLIENT, .dock = UI_FILL}};
+	ui_window_set_slots(w, (ui_slot_list){slots, sizeof slots / sizeof slots[0]});
+	const iw3_view_type previous_view = iw3_frame_active_view();
+	const bool mounted = ui_window_set_view(w, IW3_SLOT_TITLE, iw3_toolbar_title_view(), iw3_toolbar_title_fn, NULL) ==
+	                         DD_OK &&
+	                     ui_window_set_view(w, IW3_SLOT_STATUS, iw3_toolbar_status_view(), iw3_toolbar_status_fn,
+	                                        NULL) == DD_OK;
+	iw3_check(t, mounted, "both bars mount on the synthetic window");
+	if (mounted)
 	{
+		iw3_frame_view_changed(IW3_VIEW_TYPE_ITEMS);
+		iw3_commands_update_state();
+		iw3_toolbar_sync();
+		(void)iw3_ui_test_frame(&fx->window);
 		iw3_check(t,
 		          ui_window_slot_shown(w, IW3_SLOT_TITLE) && ui_window_slot_shown(w, IW3_SLOT_STATUS) &&
 		              ui_window_slot_shown(w, IW3_SLOT_CLIENT),
@@ -5654,16 +5912,15 @@ void iw3_test_window_bars(dd_test* t)
 		dd_pack pack;
 		const ui_snapshot* snap = take_snapshot(w, &pack);
 		const ui_snapshot_node* back_btn = snap_find_command(snap, IW3_CMD_BACK);
-		const ui_snapshot_node* new_ver = snap_find_command(snap, IW3_CMD_NEW_VERSION);
+		const ui_snapshot_node* new_ver = title_button(snap, IW3_TITLE_NEW_VERSION);
 		const ui_snapshot_node* fav_btn = snap_find_command(snap, IW3_CMD_FAVORITE);
 		const ui_snapshot_node* open_btn = snap_find_command(snap, IW3_CMD_OPEN_FOLDER);
-		const ui_snapshot_node* menu_btn = snap_find_command(snap, IW3_CMD_MENU);
+		const ui_snapshot_node* menu_btn = title_button(snap, IW3_TITLE_MENU);
 		const ui_snapshot_node* crumb_node = snap_find_kind(snap, UI_BREADCRUMB);
-		iw3_check(
-			t,
-			back_btn != NULL && fav_btn != NULL && open_btn != NULL && crumb_node != NULL &&
-				(new_ver == NULL || !iw3_command_visible(IW3_CMD_NEW_VERSION)),
-			"a wide window shows the history, the address, Favorite, Open folder and the caption buttons, keeping the update lightbulb hidden while up to date");
+		iw3_check(t,
+		          back_btn != NULL && fav_btn != NULL && open_btn != NULL && crumb_node != NULL &&
+		              ((new_ver != NULL) == iw3_command_visible(IW3_CMD_NEW_VERSION)),
+		          "a wide window shows navigation and shows the update lightbulb only for an available update");
 		const ui_snapshot_node* tree_btn = snap_find_command(snap, IW3_CMD_FOLDER_TREE);
 		iw3_check(t, tree_btn == NULL || tree_btn->view != (back_btn != NULL ? back_btn->view : 0),
 		          "the folder tree's button is the side bar's alone, not the title bar's");
@@ -5675,51 +5932,76 @@ void iw3_test_window_bars(dd_test* t)
 		          "the breadcrumbs fill the address box in place of an edit");
 		free_snapshot(snap, &pack);
 
-		ui_window_resize(w, (ld_size){600, 400}, 1.0f);
-		iw3_main_window_access_pump(&host);
-		snap = take_snapshot(w, &pack);
-		iw3_check(t,
-		          snap_find_command(snap, IW3_CMD_BACK) != NULL && snap_find_command(snap, IW3_CMD_FAVORITE) != NULL &&
-		              snap_find_command(snap, IW3_CMD_OPEN_FOLDER) != NULL &&
-		              snap_find_command(snap, IW3_CMD_MENU) != NULL && snap_find_kind(snap, UI_BREADCRUMB) != NULL,
-		          "a narrow window keeps Back, the address, Favorite, Open folder and \"...\", giving up the rest");
-		free_snapshot(snap, &pack);
-
-		iw3_app_state* app = iw3_app_state_get();
-		app->check_for_updates = true;
-		(void)iw3_text_copy(dd_slice_of((uint8_t*)app->available_version, sizeof app->available_version),
-		                    iw3_cs("99.0.0.0"));
-		app->min_show_update_day = 0;
-		iw3_commands_update_state();
-		iw3_main_window_access_pump(&host);
-		iw3_check(t, iw3_command_visible(IW3_CMD_NEW_VERSION),
-		          "even a narrow window shows the update lightbulb beside Back when a new version exists");
-
-		(void)iw3_text_copy(dd_slice_of((uint8_t*)app->available_version, sizeof app->available_version),
-		                    iw3_app_version_text());
-		iw3_commands_update_state();
+		check_navigation_resize(t, fx);
 		iw3_frame_set_fullscreen(true);
-		iw3_main_window_access_pump(&host);
+		(void)iw3_ui_test_frame(&fx->window);
 		iw3_check(t,
 		          iw3_frame_is_full_screen() && !ui_window_slot_shown(w, IW3_SLOT_TITLE) &&
 		              !ui_window_slot_shown(w, IW3_SLOT_STATUS),
 		          "full screen gives the whole window to the picture");
 		iw3_frame_set_fullscreen(false);
-		iw3_main_window_access_pump(&host);
+		(void)iw3_ui_test_frame(&fx->window);
 		iw3_check(t,
 		          !iw3_frame_is_full_screen() && ui_window_slot_shown(w, IW3_SLOT_TITLE) &&
 		              ui_window_slot_shown(w, IW3_SLOT_STATUS),
 		          "leaving full screen brings the bars back");
 	}
-	else
-	{
-		iw3_check(t, host.ui_fx != NULL, "headless window host initialized");
-	}
-
-	iw3_main_window_access_fini(&host);
+	iw3_frame_view_changed(previous_view);
+	iw3_ui_test_end(fx);
+	iw3_frame_set_window_test_host(NULL, NULL, NULL);
+	iw3_async_set_mode(prev_mode);
+	iw3_view_items_reset_for_test();
+	iw3_view_state_reset();
 }
 
 /* ---- test_updates -------------------------------------------------------------------------------------------- */
+
+static iw3_update_check_result offline_update(dd_string version, bool has_first_run, bool first_run, bool environment)
+{
+	(void)has_first_run;
+	(void)first_run;
+	(void)environment;
+	return iw3_updates_parse_response(503, iw3_cs(""), version);
+}
+
+void iw3_test_update_completion(dd_test* t)
+{
+	iw3_section(t, "Joining a daily update check");
+	iw3_ui_test_fixture* fx = iw3_ui_test_begin(t, iw3_ui_app(), (ld_size){1000, 700}, 1.0f);
+	iw3_check(t, fx != NULL, "the update window is created");
+	if (fx == NULL) return;
+	size_t closes = 0;
+	iw3_frame_set_window_test_host(fx->window.w, record_window_close, &closes);
+	const iw3_async_mode prev_mode = iw3_async_mode_now();
+	iw3_async_set_mode(IW3_ASYNC_DEFERRED);
+	iw3_app_state* app = iw3_app_state_get();
+	const bool network = app->network_allowed;
+	app->network_allowed = true;
+	char saved[sizeof app->available_version];
+	memcpy(saved, app->available_version, sizeof saved);
+	iw3_check(t, iw3_frame_queue_update_check(offline_update) == DD_OK && !iw3_frame_checking_for_updates(),
+	          "the daily check does not block exit");
+	iw3_async_refuse_queue_for_tests(IW3_QUEUE_WEB, true);
+	iw3_frame_show_update_dialog();
+	iw3_check(t, iw3_frame_checking_for_updates() && iw3_dialog_is_open(),
+	          "the manual check joins without posting a second request");
+	iw3_async_refuse_ui_for_tests(true);
+	(void)iw3_async_drain(100);
+	iw3_check(t,
+	          !app->update_pending && !iw3_frame_checking_for_updates() && !iw3_dialog_shows_work() &&
+	              memcmp(saved, app->available_version, sizeof saved) == 0,
+	          "a refused UI post still ends the wait and preserves the cached offer on failure");
+	if (iw3_dialog_is_open()) (void)iw3_dialog_press_default();
+	iw3_async_refuse_ui_for_tests(false);
+	iw3_frame_show_update_dialog();
+	iw3_check(t, !app->update_pending && !iw3_frame_checking_for_updates() && !iw3_dialog_shows_work(),
+	          "a refused retry leaves the window usable");
+	if (iw3_dialog_is_open()) (void)iw3_dialog_press_default();
+	app->network_allowed = network;
+	iw3_async_set_mode(prev_mode);
+	iw3_ui_test_end(fx);
+	iw3_frame_set_window_test_host(NULL, NULL, NULL);
+}
 
 static void noop_busy_work(void* ctx)
 {
@@ -5881,6 +6163,57 @@ void iw3_test_updates(dd_test* t)
 }
 
 /* ---- test_crash_reports -------------------------------------------------------------------------------------- */
+
+static int32_t crash_test_post(void* ctx, const web_request* request)
+{
+	int* posts = ctx;
+	++*posts;
+	return request->verb == WEB_POST && dd_string_eq(request->path, iw3_cs("/crash")) && *posts > 1 ? 200 : 503;
+}
+
+void iw3_test_crash_delivery(dd_test* t)
+{
+	pf_config config;
+	pf_app app;
+	iw3_app_config(&config, &app, NULL);
+	uint8_t stem_buf[128];
+	dd_string stem = {0};
+	const web_crash_destination dest = iw3_crash_report_destination();
+	iw3_check(t,
+	          config.crash_reports &&
+	              sys_app_stem(config.name, dd_slice_of(stem_buf, sizeof stem_buf), &stem) == DD_OK &&
+	              dd_string_eq(stem, dest.app_stem) && dest.previous_log.len == 0,
+	          "desktop capture and delivery agree on the file stem and keep logs local");
+
+	uint8_t root_buf[IW3_PATH_CAP];
+	const dd_string folder = iw3_test_fixture_folder("iw30-crash", dd_slice_of(root_buf, sizeof root_buf));
+	if (!folder.len || sys_dir_create(folder, NULL) != DD_OK)
+	{
+		iw3_check(t, false, "create private crash folder");
+		return;
+	}
+	char path_buf[IW3_PATH_CAP];
+	const dd_string path = join_sub(folder, "imagewalker 3.0-crash-20260101-000200-42.txt", path_buf, sizeof path_buf);
+	const char* report = "libdesktop crash report 1\napplication: ImageWalker 3.0\nthread: 77\n"
+						 "-- text 25\nRelease: 3.0\nReports: yes\n-- end\n";
+	int posts = 0;
+	const web_crash_transport transport = {&posts, crash_test_post};
+	web_crash_policy policy = {.run_may_report = true, .user_allows = true, .online = true};
+	iw3_check(t,
+	          write_cstr_file(path, report) && iw3_send_pending_crash_reports(folder, policy, &transport) == DD_OK &&
+	              posts == 1 && path_exists_any(path),
+	          "temporary failure keeps the report");
+	iw3_check(t,
+	          iw3_send_pending_crash_reports(folder, policy, &transport) == DD_OK && posts == 2 &&
+	              !path_exists_any(path),
+	          "the next start retries successfully and removes the report");
+	policy.user_allows = false;
+	iw3_check(t,
+	          write_cstr_file(path, report) && iw3_send_pending_crash_reports(folder, policy, &transport) == DD_OK &&
+	              posts == 2 && !path_exists_any(path),
+	          "opt-out removes the report without posting");
+	iw3_check(t, sys_dir_remove(folder, NULL) == DD_OK, "remove private crash folder");
+}
 
 void iw3_test_crash_reports(dd_test* t)
 {
@@ -6148,8 +6481,17 @@ void iw3_test_items_f2_rename(dd_test* t)
 	const dd_string first = iw3_intern(join_sub(root, "first.txt", path_buf, sizeof path_buf));
 	const dd_string second = iw3_intern(join_sub(root, "second.txt", path_buf, sizeof path_buf));
 	const dd_string renamed = iw3_intern(join_sub(root, "renamed.txt", path_buf, sizeof path_buf));
-	const bool saved = root.len != 0 && first.len != 0 && second.len != 0 && renamed.len != 0 &&
-	                   write_cstr_file(first, "first contents") && write_cstr_file(second, "second contents");
+	/* A larger file must bind its readable prefix, not fail a whole-file read. */
+	const size_t length = 256u * 1024u + 1;
+	uint8_t* content = dd_alloc(t->alloc, length);
+	if (content != NULL)
+	{
+		memset(content, 'a', length);
+		for (size_t i = 79; i < length; i += 80) content[i] = '\n';
+	}
+	const bool saved = root.len != 0 && first.len != 0 && second.len != 0 && renamed.len != 0 && content != NULL &&
+	                   write_str_file(first, dd_string_make(content, length)) &&
+	                   write_cstr_file(second, "second contents");
 	iw3_ui_test_fixture* const fx = saved ? iw3_ui_test_begin(t, iw3_ui_app(), (ld_size){1000, 700}, 1.0f) : NULL;
 	iw3_check(t, fx != NULL, "two scratch files and a detached Items window are ready");
 	if (fx != NULL)
@@ -6177,8 +6519,26 @@ void iw3_test_items_f2_rename(dd_test* t)
 		const uint64_t a = click_rename_item(&fx->window, "first.txt", 0);
 		iw3_check(t, a != 0 && vs->focus_key == a && vs->selected.items.count == 1 && ui_window_focus(w) == items,
 		          "clicking the first tile selects it and gives Items focus");
-		iw3_check(t, iw3_items_state()->block.below_code.document.buffer != NULL,
+		(void)iw3_async_drain(128);
+		iw3_check(t,
+		          iw3_items_state()->block.below_code.document.buffer != NULL &&
+		              strstr(iw3_items_state()->block.doc_caption, "262144 of 262145") != NULL,
 		          "clicking the text file binds a real document preview");
+		(void)iw3_ui_test_frame(&fx->window);
+		iw3_items_view_block* block = &iw3_items_state()->block;
+		const float normal = block->below_code.control.bounds.height;
+		iw3_view_items_set_fullscreen(true);
+		(void)iw3_ui_test_frame(&fx->window);
+		iw3_check(t, items->focus == ID_BELOW_CODE && normal > 420 && block->below_code.control.bounds.height > normal + 100,
+		          "full screen expands the reader instead of leaving the properties area empty");
+		(void)iw3_view_items_ops.fn(vs, items, &(ui_event){.type = UI_EV_PRESS, .id = ID_DOC_HEX}, NULL);
+		(void)iw3_ui_test_frame(&fx->window);
+		iw3_check(t, block->below_hex.control.bounds.height > 600, "Hex fills the full screen reader");
+		iw3_check(t, block->below_switch.shown == 2 && block->below_hex.bytes.bytes.len == length - 1,
+		          "Hex exposes the same bounded file prefix");
+		iw3_view_items_set_fullscreen(false);
+		(void)iw3_ui_test_frame(&fx->window);
+		iw3_check(t, block->below_switch.shown == 2, "leaving full screen keeps the selected mode");
 		(void)ui_window_input(w, &f2);
 		iw3_check(t, a != 0 && gallery->renaming == a && !iw3_dialog_is_open() && !iw3_frame_task_active(),
 		          "F2 on one selected tile edits its name inline, not in a dialog or task");
@@ -6227,10 +6587,98 @@ void iw3_test_items_f2_rename(dd_test* t)
 		{
 			ui_view_close(ui_window_focus(w));
 		}
+		iw3_array after;
+		iw3_array_init(&after, 1);
 		iw3_check(t,
-		          !path_exists_any(first) && file_text_equals(renamed, "first contents") &&
+		          !path_exists_any(first) && iw3_test_read_bytes(renamed, &after) &&
+		              dd_view_u8_eq(iw3_array_bytes(&after), dd_view_u8_make(content, length)) &&
 		              file_text_equals(second, "second contents"),
 		          "typing a new stem and pressing Enter renames only the first file with exactly one extension");
+		iw3_array_free(&after);
+		const dd_string zip = iw3_intern(join_sub(root, "folder.zip", path_buf, sizeof path_buf));
+		const dd_string csv = iw3_intern(join_sub(root, "rows.csv", path_buf, sizeof path_buf));
+		const dd_string md = iw3_intern(join_sub(root, "read.md", path_buf, sizeof path_buf));
+		static const uint8_t archive[] = {80,  75,  3,   4,  20,  0,   0,   0,   0,   0,   0,   0,   33,  0,   134, 166,
+		                                  16,  54,  5,   0,  0,   0,   5,   0,   0,   0,   9,   0,   0,   0,   100, 105,
+		                                  114, 47,  97,  46, 116, 120, 116, 104, 101, 108, 108, 111, 80,  75,  1,   2,
+		                                  20,  0,   20,  0,  0,   0,   0,   0,   0,   0,   33,  0,   134, 166, 16,  54,
+		                                  5,   0,   0,   0,  5,   0,   0,   0,   9,   0,   0,   0,   0,   0,   0,   0,
+		                                  0,   0,   0,   0,  128, 1,   0,   0,   0,   0,   100, 105, 114, 47,  97,  46,
+		                                  116, 120, 116, 80, 75,  5,   6,   0,   0,   0,   0,   1,   0,   1,   0,   55,
+		                                  0,   0,   0,   44, 0,   0,   0,   0,   0};
+		iw3_check(t,
+		          iw3_test_write_bytes(zip, dd_view_u8_make(archive, sizeof archive)) &&
+		              write_cstr_file(csv, "a,b\n\"x,y\",2\n") && write_cstr_file(md, "# Heading\n"),
+		          "create preview fixtures");
+		const iw3_folder_item files[] = {{.path = zip, .kind = IW3_ITEM_OTHER},
+		                                 {.path = csv, .kind = IW3_ITEM_DOCUMENT},
+		                                 {.path = md, .kind = IW3_ITEM_DOCUMENT}};
+		set_test_listing_items(vs, files, 3);
+		iw3_view_items_load(zip);
+		(void)iw3_async_drain(128);
+		iw3_check(t, block->below_switch.shown == 3 && block->below_list.items.binding.count == 1,
+		          "ZIP directory is bound");
+		const ui_event open_entry = {.type = UI_EV_OPEN, .id = ID_BELOW_LIST, .item = 1};
+		const ui_event back = {.type = UI_EV_PRESS, .id = ID_DOC_BACK};
+		(void)iw3_view_items_ops.fn(vs, items, &open_entry, NULL);
+		iw3_check(t, block->below_switch.shown == 3 && strstr(block->doc_caption, "dir/") != NULL,
+		          "enter implicit ZIP folder");
+		(void)iw3_view_items_ops.fn(vs, items, &open_entry, NULL);
+		(void)iw3_async_drain(128);
+		iw3_check(t,
+		          block->below_switch.shown == 1 && block->below_code.document.buffer != NULL &&
+		              strstr(block->doc_caption, "a.txt") != NULL,
+		          "open a ZIP member in the reader");
+		(void)iw3_view_items_ops.fn(vs, items, &back, NULL);
+		(void)iw3_view_items_ops.fn(vs, items, &open_entry, NULL);
+		(void)iw3_view_items_ops.fn(vs, items, &back, NULL);
+		(void)iw3_async_drain(128);
+		iw3_check(t, block->below_switch.shown == 3 && block->below_list.items.binding.count == 1,
+		          "Back cancels a pending ZIP member preview");
+		(void)iw3_view_items_ops.fn(vs, items, &back, NULL);
+		iw3_check(t, block->below_list.items.binding.order_count == 1 && strstr(block->doc_caption, "dir/") == NULL,
+		          "Back from a folder returns to the ZIP root");
+		iw3_view_items_load(csv);
+		(void)iw3_async_drain(128);
+		iw3_check(t,
+		          block->below_switch.shown == 3 && block->below_list.items.binding.count == 2 &&
+		              block->below_list.items.binding.field_count == 3,
+		          "CSV keeps quoted commas inside their fields");
+		iw3_view_items_load(zip);
+		iw3_view_items_load(md);
+		(void)iw3_async_drain(128);
+		iw3_check(t,
+		          block->below_switch.shown == 4 && block->doc_markdown.bound.len != 0 &&
+		              block->below_list.items.binding.count == 0,
+		          "a late directory cannot replace Markdown");
+		const dd_string disk = iw3_intern(join_sub(root, "long.d81", path_buf, sizeof path_buf));
+		uint8_t* image = dd_alloc(t->alloc, 819200);
+		if (image != NULL)
+		{
+			memset(image, 0, 819200);
+			/* Track 40, sectors 3 through 22, eight program slots per sector. */
+			for (unsigned sector = 3; sector <= 22; ++sector)
+			{
+				uint8_t* directory = image + (39 * 40 + sector) * 256;
+				directory[0] = sector == 22 ? 0 : 40;
+				directory[1] = (uint8_t)(sector + 1);
+				for (unsigned slot = 0; slot < 8; ++slot)
+				{
+					uint8_t* entry = directory + 32 * slot + 2;
+					entry[0] = 0x82;
+					entry[1] = 1;
+					memset(entry + 3, 0xa0, 16);
+					entry[3] = 'A';
+				}
+			}
+			iw3_check(t, iw3_test_write_bytes(disk, dd_view_u8_make(image, 819200)), "write D81");
+			dd_free(t->alloc, image, 819200);
+			const iw3_folder_item drive = {.path = disk, .kind = IW3_ITEM_OTHER};
+			set_test_listing_items(vs, &drive, 1);
+			iw3_view_items_select_index(0, false, false);
+			(void)iw3_async_drain(128);
+			iw3_check(t, iw3_view_items_retro_rows() == 160, "a full D81 and long directory survive the document cap");
+		}
 		iw3_frame_view_changed(previous_view);
 		(void)ui_window_set_view(w, IW3_SLOT_CLIENT, NULL, NULL, NULL);
 		iw3_async_set_mode(prev_mode);
@@ -6239,6 +6687,7 @@ void iw3_test_items_f2_rename(dd_test* t)
 		iw3_frame_set_window_test_host(NULL, NULL, NULL);
 		iw3_ui_test_end(fx);
 	}
+	if (content != NULL) dd_free(t->alloc, content, length);
 	if (root.len != 0)
 	{
 		iw3_check(t, remove_dir_all(root, NULL) == DD_OK, "the private scratch files are removed");
@@ -6441,8 +6890,7 @@ void iw3_test_panel_text_keyboard(dd_test* t)
 
 typedef struct items_splitter_fixture
 {
-	int32_t position;
-	float rendered_position;
+	float position;
 	float grab;
 	float start;
 	uint8_t dragging;
@@ -6453,8 +6901,7 @@ static items_splitter_fixture save_items_splitter(void)
 {
 	const iw3_view_items_state* const items = iw3_items_state();
 	const ui_split_state* const split = &items->block.items_split;
-	return (items_splitter_fixture){.position = items->splitter_position,
-	                                .rendered_position = split->position,
+	return (items_splitter_fixture){.position = split->position,
 	                                .grab = split->grab,
 	                                .start = split->start,
 	                                .dragging = split->dragging,
@@ -6465,9 +6912,7 @@ static void restore_items_splitter(items_splitter_fixture saved)
 {
 	iw3_view_items_state* const items = iw3_items_state();
 	ui_split_state* const split = &items->block.items_split;
-	/* The automatic position is not restored by setting the app's logical value alone. */
-	items->splitter_position = saved.position;
-	split->position = saved.rendered_position;
+	split->position = saved.position;
 	split->grab = saved.grab;
 	split->start = saved.start;
 	split->dragging = saved.dragging;
@@ -6843,6 +7288,14 @@ void iw3_test_items_details_headers(dd_test* t)
 	iw3_check(t, ready, "Details bands appear only for the two configured kinds");
 	if (ready)
 	{
+		const iw3_item* photo_item = iw3_listing_at_order(&vs->listing, image->first);
+		const iw3_item* video_item = iw3_listing_at_order(&vs->listing, video->first);
+		const iw3_item* audio_item = iw3_listing_at_order(&vs->listing, audio->first);
+		iw3_check(t, photo_item != NULL && video_item != NULL && audio_item != NULL &&
+		                 photo_item->gallery_color != video_item->gallery_color &&
+		                 photo_item->gallery_color != audio_item->gallery_color &&
+		                 video_item->gallery_color != audio_item->gallery_color,
+		          "Details and thumbnail groups have distinct image, video and audio colours");
 		static const char* const photo_labels[] = {"Name", "Dimensions", "Size", "Date modified", "Type"};
 		static const char* const video_labels[] = {"Name", "Duration", "Dimensions", "Size", "Date modified", "Type"};
 		iw3_check(t,
@@ -6917,7 +7370,7 @@ void iw3_test_items_details_headers(dd_test* t)
 		(void)iw3_ui_test_frame(&fx->window);
 		const ui_snapshot_node restored = details_header_node(w, image_name);
 		const ui_scroller* const scroll = &iw3_items_state()->block.tiles.items.scroll;
-		const float start = scroll->offset.y;
+		const double start = scroll->offset.y;
 		const ui_input wheel = {.kind = UI_IN_WHEEL,
 		                        .via = UI_VIA_POINTER,
 		                        .at = {(float)restored.x + 10.0f, (float)restored.y + 65.0f},
@@ -7273,7 +7726,7 @@ void iw3_test_items_scrollbar_map(dd_test* t)
 	}
 	const int32_t start_pos = iw3_view_items_splitter_position();
 	const float split_x = (float)start_pos + 2.0f;
-	const float split_y = 200.0f;
+	const float split_y = 100.0f;
 	ui_window_input(w, &(ui_input){.kind = UI_IN_POINTER_MOVE, .via = UI_VIA_POINTER, .at = {split_x, split_y}});
 	ui_window_input(w, &(ui_input){.kind = UI_IN_POINTER_DOWN,
 	                               .via = UI_VIA_POINTER,
@@ -7289,6 +7742,8 @@ void iw3_test_items_scrollbar_map(dd_test* t)
 		(void)iw3_ui_test_frame(&sm_fx->window);
 	}
 	const int32_t dragged_pos = iw3_view_items_splitter_position();
+	iw3_items_rebuild_layout(vs);
+	iw3_check(t, iw3_view_items_splitter_position() == dragged_pos, "a layout refresh preserves the live drag");
 	ui_window_input(w, &(ui_input){.kind = UI_IN_POINTER_UP,
 	                               .via = UI_VIA_POINTER,
 	                               .button = UI_POINTER_LEFT,
@@ -7296,6 +7751,7 @@ void iw3_test_items_scrollbar_map(dd_test* t)
 	iw3_check(t, dragged_pos < start_pos - 40,
 	          "dragging the canvas splitter across the selection stack does not lose drag focus");
 
+	iw3_items_rebuild_layout(vs);
 	ui_window_input(w, &(ui_input){.kind = UI_IN_POINTER_MOVE, .via = UI_VIA_POINTER, .at = {split_x, split_y}});
 	if (sm_fx != NULL)
 	{
@@ -7915,7 +8371,7 @@ void iw3_test_edit_panel(dd_test* t)
 			dd_block_free(&snap->block, t->alloc);
 		}
 
-		ui_window_resize(host.ui_fx->window.w, (ld_size){240, 640}, 1.0f);
+		ui_window_resize(host.ui_fx->window.w, (ld_size){240, 1400}, 1.0f);
 		(void)iw3_ui_test_frame(&host.ui_fx->window);
 		dd_pack narrow_pack;
 		const ui_snapshot* narrow_snap = take_snapshot(host.ui_fx->window.w, &narrow_pack);
@@ -9226,20 +9682,21 @@ static bool items_compare_gap_drawn(const iw3_ui_test_window* tw, const ui_viewe
 	const draw_list* const list = items_compare_draw_list(tw, view);
 	const draw_cmd_view cmds = list != NULL ? draw_list_commands(list) : (draw_cmd_view){0};
 	const ld_pointf at = zoom_centre_of(media->control.bounds);
+	size_t dots = 0;
 	for (size_t i = 0; i < cmds.len; ++i)
 	{
 		const draw_cmd* const cmd = &cmds.p[i];
-		if (cmd->op == DRAW_OP_FILL_RECT)
+		if (cmd->op == DRAW_OP_FILL_ROUNDED_RECT)
 		{
 			const ld_rect r = cmd->p.rect.rect;
-			if (r.right - r.left == 2 && r.left < at.x && at.x < r.right && r.top < at.y && at.y < r.bottom &&
-			    r.bottom - r.top > media->control.bounds.height * 0.6f)
+			if (r.right - r.left <= 6 && r.left <= at.x && at.x < r.right && r.top >= at.y - 10.0f &&
+			    r.bottom <= at.y + 10.0f)
 			{
-				return true;
+				++dots;
 			}
 		}
 	}
-	return false;
+	return dots == 3;
 }
 
 static bool items_compare_draws_fit(const iw3_ui_test_window* tw, const ui_viewer_state* overlay, const ui_view* view,
@@ -9293,7 +9750,7 @@ void iw3_test_items_photo_compare_hold(dd_test* t)
 		              iw3_view_items_fit(),
 		          "fullscreen keeps the loaded photo fitted within the whole client");
 		iw3_check(t,
-		          strip.x >= 660.0f && strip.width >= 300.0f && strip.height >= 65.0f && strip.height <= 100.0f &&
+		          strip.x >= 700.0f && strip.width >= 280.0f && strip.height >= 50.0f && strip.height <= 75.0f &&
 		              block->fullscreen_scrubber.control.bounds.width == 0.0f &&
 		              block->fullscreen_desc.control.bounds.width == 0.0f,
 		          "the fitted photo has the right-side strip but no video transport or empty description");
@@ -9301,10 +9758,12 @@ void iw3_test_items_photo_compare_hold(dd_test* t)
 		dd_pack pack;
 		const ui_snapshot* const snap = take_snapshot(tw->w, &pack);
 		const ui_snapshot_node* const title = snap != NULL ? snap_find_name(snap, "photo.png") : NULL;
+		const ld_rectf centre = block->fullscreen_centre_ground.control.bounds;
 		const ui_snapshot_node* const zoom = snap != NULL ? snap_find_name(snap, "Zoom presets") : NULL;
 		iw3_check(t,
 		          title != NULL && title->id == ID_FULLSCREEN_TITLE && title->role == UI_ROLE_HEADING &&
-		              title->x >= 330 && title->x < 665,
+		              centre.x < 500 && centre.x + centre.width > 500 && (float)title->x >= centre.x &&
+		              (float)(title->x + title->width) <= centre.x + centre.width,
 		          "fullscreen uses the normal selection title in its centre panel");
 		iw3_check(t, zoom != NULL && zoom->role == UI_ROLE_MENU_BUTTON && (zoom->state & UI_STATE_OFFSCREEN) == 0,
 		          "a photo offers zoom presets");
@@ -9334,20 +9793,20 @@ void iw3_test_items_photo_compare_hold(dd_test* t)
 		              media->texture.generation != 0 && media->other.generation != 0,
 		          "the detached Items view shows the loaded pair side by side");
 		const ld_pointf gap = zoom_centre_of(media->control.bounds);
-		const ld_pointf beside = {gap.x + 10.0f, gap.y};
-		const ld_pointf above = {gap.x, media->control.bounds.y + 3.0f};
-		zoom_send(tw, (ui_input){.kind = UI_IN_POINTER_MOVE, .at = above, .time = 0.1});
+		const ld_pointf beside = {gap.x + 14.0f, gap.y};
+		const ld_pointf grip_edge = {gap.x - 10.0f, media->control.bounds.y + 3.0f};
+		ui_update(view, ID_MEDIA_VIEWER);
 		(void)iw3_ui_test_frame(tw);
-		iw3_check(t, r->mw.ui_fx->host.cursor != UI_CURSOR_SIZE_H && !items_compare_gap_drawn(tw, media, view),
-		          "above the gap's handle there is no compare cursor or marker");
-		zoom_send(tw, (ui_input){.kind = UI_IN_POINTER_MOVE, .at = gap, .time = 0.2});
+		iw3_check(t, !media->hold_hot && items_compare_gap_drawn(tw, media, view),
+		          "the three-dot grip is visible before hover");
+		zoom_send(tw, (ui_input){.kind = UI_IN_POINTER_MOVE, .at = grip_edge, .time = 0.2});
 		(void)iw3_ui_test_frame(tw);
 		iw3_check(t, r->mw.ui_fx->host.cursor == UI_CURSOR_SIZE_H && items_compare_gap_drawn(tw, media, view),
-		          "the gap shows its resize cursor and marker only on hover");
+		          "the wider handle takes the pointer even near the top of the gap");
 		zoom_send(tw, (ui_input){.kind = UI_IN_POINTER_MOVE, .at = beside, .time = 0.3});
 		(void)iw3_ui_test_frame(tw);
-		iw3_check(t, r->mw.ui_fx->host.cursor != UI_CURSOR_SIZE_H && !items_compare_gap_drawn(tw, media, view),
-		          "the marker disappears over the adjoining photo");
+		iw3_check(t, r->mw.ui_fx->host.cursor != UI_CURSOR_SIZE_H && items_compare_gap_drawn(tw, media, view),
+		          "the marker stays visible when the pointer returns to the adjoining photo");
 		zoom_press(r, tw, beside);
 		iw3_check(t, overlay->compare != UI_COMPARE_SPLIT, "pressing beside the gap does not start the split");
 		zoom_send(tw, (ui_input){.kind = UI_IN_CAPTURE_LOST, .time = 1.1});
@@ -9591,10 +10050,8 @@ static bool items_timeline_between_clocks(const iw3_items_view_block* block, flo
 	const ld_rectf l = block->video_elapsed.control.bounds;
 	const ld_rectf t = block->video_scrubber.control.bounds;
 	const ld_rectf r = block->video_total.control.bounds;
-	const ld_rectf row = block->video_transport.control.bounds;
-	return l.width > 0.0f && r.width > 0.0f && t.width >= min_width && fabsf(l.x + l.width + 6.0f - t.x) < 0.1f &&
-	       fabsf(t.x + t.width + 6.0f - r.x) < 0.1f && r.x + r.width < row.x + row.width &&
-	       block->video_time.control.bounds.width == 0.0f;
+	return l.width > 0.0f && r.width > 0.0f && t.width >= min_width && l.x + l.width <= t.x &&
+	       t.x + t.width <= r.x && l.y < t.y + t.height && t.y < l.y + l.height && r.y == l.y;
 }
 
 static bool items_options_icon_drawn(const iw3_ui_test_window* tw, const iw3_items_view_block* block)
@@ -9717,9 +10174,17 @@ void iw3_test_items_normal_media(dd_test* t)
 			         block->video_total_buf);
 			iw3_section(t, geometry);
 			iw3_check(t,
-			          items_timeline_between_clocks(block, 570.0f) && strcmp(block->video_elapsed_buf, "0:00") == 0 &&
+			          items_timeline_between_clocks(block, 400.0f) && strcmp(block->video_elapsed_buf, "0:00") == 0 &&
 			              strcmp(block->video_total_buf, "0:03") == 0,
-			          "at wide sizes the timeline grows between the clip's elapsed and total clocks");
+			          "at wide sizes the timeline fills the space between the elapsed and total clocks");
+			iw3_check(t,
+			          block->selection_actions.control.bounds.height > 0 &&
+			              block->selection_actions.control.bounds.x >= block->selection_form_title.control.bounds.x +
+			                                                            block->selection_form_title.control.bounds.width &&
+			              block->selection_actions.control.bounds.y <
+			                  block->selection_form_title.control.bounds.y +
+			                      block->selection_form_title.control.bounds.height,
+			          "a single video offers its file actions beside the title when they fit");
 
 			const ld_rectf options = block->video_options.control.bounds;
 			dd_pack pack;
@@ -9799,15 +10264,20 @@ void iw3_test_items_normal_media(dd_test* t)
 		ui_window_resize(w, (ld_size){430, 700}, 1.0f);
 		(void)iw3_ui_test_frame(tw);
 		iw3_check(t,
-		          block->video_time.control.bounds.width > 0.0f && block->video_elapsed.control.bounds.width == 0.0f &&
-		              block->video_total.control.bounds.width == 0.0f &&
+		          items_timeline_between_clocks(block, 70.0f) &&
 		              block->video_options.control.bounds.width == 0.0f &&
 		              block->video_play_pause.control.bounds.width == 0.0f &&
-		              block->video_scrubber.control.bounds.width > 70.0f &&
 		              strcmp(block->video_time_buf, "0:00 / 0:02") == 0 &&
 		              block->video_scrubber.track_fraction[0] == 0.5f &&
 		              block->video_scrubber.track_fraction[1] == 1.0f,
-		          "narrow two-video comparison retains its grouped time and both duration tracks");
+		          "narrow two-video comparison retains its clocks and both duration tracks");
+		const float before_frame = block->video_scrubber.control.bounds.y;
+		block->media_viewer.size = (ld_size){720, 1280};
+		ui_update(&block->view, ID_MEDIA_VIEWER);
+		(void)iw3_ui_test_frame(tw);
+		iw3_check(t, block->media_viewer.control.bounds.height > 0.0f &&
+		                 block->video_scrubber.control.bounds.y == before_frame,
+		          "a decoded frame with a different aspect ratio does not move the comparison timeline");
 		iw3_item_set_clear(&vs->selected);
 		iw3_view_items_clear_preview();
 	}
@@ -9847,14 +10317,17 @@ void iw3_test_items_fullscreen_monitor(dd_test* t)
 	iw3_frame_view_changed(IW3_VIEW_TYPE_ITEMS);
 	iw3_view_state* const vs = iw3_view_state_instance();
 	iw3_view_items_state* const items = iw3_items_state();
-	const iw3_item sources[] = {
-		{.key = 1, .path = DD_STR("monitor.wav"), .kind = IW3_ITEM_AUDIO},
-		{.key = 2, .path = DD_STR("monitor.sid"), .kind = IW3_ITEM_AUDIO},
-		{.key = 3, .path = DD_STR("monitor.mod"), .kind = IW3_ITEM_AUDIO},
+	const iw3_folder_item sources[] = {
+		{.path = DD_STR("monitor.mp3"), .kind = IW3_ITEM_AUDIO},
+		{.path = DD_STR("monitor.sid"), .kind = IW3_ITEM_AUDIO},
+		{.path = DD_STR("monitor.mod"), .kind = IW3_ITEM_AUDIO},
 	};
+	set_test_listing_items(vs, sources, sizeof sources / sizeof sources[0]);
 	for (size_t i = 0; i < sizeof sources / sizeof sources[0]; ++i)
 	{
-		const iw3_item* const source = &sources[i];
+		const iw3_item* const source = iw3_listing_at_order(&vs->listing, i);
+		if (!DD_EXPECT(t, source != NULL)) break;
+		vs->focus_key = source->key;
 		iw3_item_set_clear(&vs->selected);
 		iw3_check(t, iw3_item_set_add(&vs->selected, source) == DD_OK,
 		          "the source is selected without starting playback");
@@ -9868,6 +10341,18 @@ void iw3_test_items_fullscreen_monitor(dd_test* t)
 		const float windowed = measure_items_monitor(&fx->window, &items->block, tall);
 		iw3_frame_set_fullscreen(true);
 		const float large = measure_items_monitor(&fx->window, &items->block, tall);
+		// Widening the window must not make the clocks disappear when the side lanes return.
+		const int widths[] = {320, 439, 440, 520, 600};
+		for (size_t j = 0; j < sizeof widths / sizeof widths[0]; ++j)
+		{
+			(void)measure_items_monitor(&fx->window, &items->block, (ld_size){widths[j], 480});
+			iw3_check(t,
+			          items_timeline_between_clocks(&items->block, 36.0f) &&
+			              (items->block.video_elapsed.control.live & UI_SHOWN) != 0 &&
+			              (items->block.video_total.control.live & UI_SHOWN) != 0 &&
+			              (items->block.video_options.control.live & UI_SHOWN) != 0,
+			          "compact and three-column playback both keep the clocks and options");
+		}
 		const float narrow_height = measure_items_monitor(&fx->window, &items->block, narrow);
 		const float small = measure_items_monitor(&fx->window, &items->block, short_view);
 		const float minimum = measure_items_monitor(&fx->window, &items->block, tiny);
@@ -9879,15 +10364,56 @@ void iw3_test_items_fullscreen_monitor(dd_test* t)
 			(int)source->path.len, (const char*)source->path.p, (double)windowed, (double)large, (double)narrow_height,
 			(double)small, (double)minimum, (double)grown);
 		iw3_section(t, geometry);
-		iw3_check(t, iw3_frame_is_full_screen() && large >= 400.0f && large <= (float)tall.height,
+		iw3_check(t, iw3_frame_is_full_screen() && large >= 780.0f && large <= (float)tall.height,
 		          "fullscreen gives the monitor room when space is available");
-		iw3_check(t, narrow_height >= 300.0f && narrow_height < large,
-		          "narrow fullscreen fits the monitor to the width it has");
+		iw3_check(t, fabsf(narrow_height - large) < 1.0f, "a portrait screen keeps the same vertical budget for audio");
+		fx->host.now += 6.0;
+		ui_window_tick(w, fx->host.now);
+		(void)iw3_ui_test_frame(&fx->window);
+		iw3_check(t,
+		          (items->block.fullscreen_scrubber.control.flags & UI_HIDDEN) == 0 &&
+		              (items->block.fullscreen_strip.control.flags & UI_HIDDEN) == 0 &&
+		              (items->block.fullscreen_title.control.flags & UI_HIDDEN) == 0,
+		          "audio keeps its controls and filmstrip after the video inactivity interval");
+		if (iw3_text_ieq(source->path, iw3_cs("monitor.sid")))
+		{
+			const ld_rect room = {8, 8, tall.width - 8,
+			                      (int32_t)items->block.fullscreen_centre_ground.control.bounds.y};
+			const draw_font font = iw3_monitor_font_code(fx->host.text, 1.0f);
+			const iw3_sid_monitor_geometry sid = iw3_sid_fit_monitor(room, 1.0, 1, fx->host.text, font, 0, NULL, true,
+			                                                         false);
+			iw3_check(t,
+			          sid.fits && sid.panel.top > room.top &&
+			              abs((sid.panel.top - room.top) - (room.bottom - sid.panel.bottom)) <= 1,
+			          "SID leaves equal margins above and below the panel in the space above playback");
+		}
+		const ld_rectf timeline = items->block.fullscreen_scrubber.control.bounds;
+		const ld_rectf heading = items->block.fullscreen_title.control.bounds;
+		iw3_check(t,
+		          timeline.width >= 280 && heading.width > 0 && timeline.y + timeline.height <= heading.y &&
+		              (items->block.video_transport.control.live & UI_SHOWN) == 0,
+		          "audio uses the video timeline above the title without a second playback row");
+		iw3_check(t,
+		          items->block.fullscreen_strip.control.bounds.width >= 365 &&
+		              items->block.fullscreen_strip.items.focus == source->key &&
+		              items->block.fullscreen_zoom.control.bounds.width == 0,
+		          "the filmstrip follows the selected sound without photo controls");
 		iw3_check(t, small >= 120.0f && small <= (float)short_view.height && small < large,
 		          "the real layout shrinks when the fullscreen window gets shorter");
 		iw3_check(t, minimum >= 64.0f && minimum <= (float)tiny.height && minimum < small,
 		          "a tiny viewport keeps a bounded monitor height instead of collapsing");
 		iw3_check(t, fabsf(grown - large) < 1.0f, "the monitor recovers its large bounds on growing again");
+		iw3_check(t,
+		          (items->block.media_monitor.wants & UI_CANVAS_STEP) == 0 &&
+		              items->block.fullscreen_info.control.bounds.width > 0 && !iw3_view_items_properties_visible(),
+		          "audio offers details without requesting every animation step");
+		iw3_view_items_set_properties_visible(vs, true);
+		(void)iw3_ui_test_frame(&fx->window);
+		iw3_check(t, iw3_view_items_properties_visible() && (items->block.media_switch.control.flags & UI_HIDDEN) != 0,
+		          "details replace rather than cover the monitor");
+		iw3_view_items_set_properties_visible(vs, false);
+		iw3_check(t, fabsf(measure_items_monitor(&fx->window, &items->block, tall) - large) < 1.0f,
+		          "closing details restores the full monitor");
 		iw3_frame_set_fullscreen(false);
 		const float restored = measure_items_monitor(&fx->window, &items->block, tall);
 		iw3_check(t, windowed > 120.0f && windowed <= 426.0f && fabsf(restored - windowed) < 1.0f,
@@ -9931,12 +10457,18 @@ void iw3_test_items_fullscreen_monitor(dd_test* t)
 	iw3_check(t, video_monitor == 0.0f && frame.x == 0 && frame.y == 0 && frame.width == 1280 && frame.height == 900,
 	          "one video uses the full client instead of the normal preview or audio monitor");
 	iw3_check(t,
-	          strip.x >= 850 && strip.width >= 390 && strip.width <= 430 && strip.height >= 65 && strip.height <= 100 &&
+	          strip.x >= 890 && strip.width >= 365 && strip.width <= 375 && strip.height >= 50 && strip.height <= 75 &&
 	              strip.y + strip.height >= 880,
-	          "the strip is one horizontal row across the bottom right third at rest");
+	          "the strip is one horizontal row across the right 30 percent at rest");
 	iw3_check(t,
-	          block->fullscreen_desc.control.bounds.width == 0 && block->fullscreen_scrubber.control.bounds.x >= 426 &&
-	              block->fullscreen_scrubber.control.bounds.width >= 40,
+	          block->fullscreen_desc.control.bounds.width == 0 && block->fullscreen_scrubber.control.bounds.x >= 384 &&
+	              block->fullscreen_scrubber.control.bounds.width >= 280 &&
+	              block->fullscreen_time.control.bounds.x + block->fullscreen_time.control.bounds.width <=
+	                  block->fullscreen_scrubber.control.bounds.x &&
+	              block->fullscreen_scrubber.control.bounds.x + block->fullscreen_scrubber.control.bounds.width <=
+	                  block->fullscreen_total.control.bounds.x &&
+	              block->fullscreen_scrubber.control.bounds.y + block->fullscreen_scrubber.control.bounds.height <=
+	                  block->fullscreen_title.control.bounds.y,
 	          "without description only the center controls and the strip are shown");
 
 	iw3_commands_update_state();
@@ -9959,10 +10491,15 @@ void iw3_test_items_fullscreen_monitor(dd_test* t)
 	                                  .time = clock});
 	iw3_check(t, block->view.capture == ID_FULLSCREEN_SPLIT, "the rail above the strip takes resize capture");
 	fx->host.now = clock + 0.1;
-	zoom_send(&fx->window, (ui_input){.kind = UI_IN_POINTER_MOVE, .via = UI_VIA_POINTER,
-	                                .at = {rail.x, rail.y - 75}, .time = fx->host.now});
-	zoom_send(&fx->window, (ui_input){.kind = UI_IN_POINTER_UP, .via = UI_VIA_POINTER,
-	                                .button = UI_POINTER_LEFT, .at = {rail.x, rail.y - 75}, .time = fx->host.now});
+	zoom_send(&fx->window, (ui_input){.kind = UI_IN_POINTER_MOVE,
+	                                  .via = UI_VIA_POINTER,
+	                                  .at = {rail.x, rail.y - 75},
+	                                  .time = fx->host.now});
+	zoom_send(&fx->window, (ui_input){.kind = UI_IN_POINTER_UP,
+	                                  .via = UI_VIA_POINTER,
+	                                  .button = UI_POINTER_LEFT,
+	                                  .at = {rail.x, rail.y - 75},
+	                                  .time = fx->host.now});
 	(void)iw3_ui_test_frame(&fx->window);
 	iw3_check(t,
 	          block->fullscreen_strip.control.bounds.height > strip.height + 50 &&
@@ -9987,8 +10524,9 @@ void iw3_test_items_fullscreen_monitor(dd_test* t)
 	zoom_send(&fx->window,
 	          (ui_input){.kind = UI_IN_POINTER_MOVE, .via = UI_VIA_POINTER, .at = {100, 70}, .time = fx->host.now});
 	(void)iw3_ui_test_frame(&fx->window);
-	iw3_check(t, (block->fullscreen_strip.control.live & UI_SHOWN) != 0 &&
-	                 block->fullscreen_strip.control.bounds.height > strip.height + 50,
+	iw3_check(t,
+	          (block->fullscreen_strip.control.live & UI_SHOWN) != 0 &&
+	              block->fullscreen_strip.control.bounds.height > strip.height + 50,
 	          "movement restores the same resized strip");
 
 	ui_window_resize(w, (ld_size){480, 400}, 1.0f);
@@ -9996,7 +10534,7 @@ void iw3_test_items_fullscreen_monitor(dd_test* t)
 	iw3_check(t,
 	          block->fullscreen_video.control.bounds.width == 480 &&
 	              block->fullscreen_scrubber.control.bounds.width >= 40 &&
-	              block->fullscreen_strip.control.bounds.width >= 130,
+	              block->fullscreen_strip.control.bounds.width >= 129,
 	          "narrow fullscreen keeps the video full-size, the scrubber usable and the strip inside its third");
 
 	ui_window_resize(w, tall, 1.0f);

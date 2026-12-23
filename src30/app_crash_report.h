@@ -31,12 +31,9 @@ void iw3_keep_crash_report_text(bool reports);
 /* Compresses data as raw deflate (RFC 1951) into arena; answers true with *out set, or false on failure. */
 bool iw3_deflate_raw(void* ctx, dd_view_u8 data, dd_arena* arena, dd_view_u8* out);
 
-/* Startup hand-off: holds reports and policy until iw3_send_collected_crash_reports runs on a worker.
-   Takes ownership of *reports and zeroes *reports. */
-void iw3_collect_crash_reports(web_crash_reports* reports, const web_crash_policy* policy);
-
-/* Sends collected crash reports (once) and frees them. Returns how many were sent. */
-size_t iw3_send_collected_crash_reports(void);
+/* On the web worker. Tests supply their own transport and online state. */
+dd_status iw3_send_pending_crash_reports(dd_string folder, web_crash_policy policy,
+                                         const web_crash_transport* transport);
 
 #ifdef __cplusplus
 }

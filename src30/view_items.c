@@ -15,6 +15,7 @@
 
 #include "view_items.h"
 #include "view_items_internal.h"
+#include "av_sid.h"
 
 #include "app.h"
 #include "app_colors.h"
@@ -252,11 +253,8 @@ enum
 };
 
 static const ui_def items_def[] =
-	{{.kind = UI_SWITCH,
-      .children = 2,
-      .id = ID_ROOT_SWITCH,
-      .flags = UI_POINTER,
-      .state = offsetof(iw3_items_view_block, root_switch)},
+	{{.kind = UI_DOCK, .children = 2, .flags = UI_POINTER, .state = offsetof(iw3_items_view_block, root_dock)},
+     {.kind = UI_SWITCH, .children = 2, .id = ID_ROOT_SWITCH, .state = offsetof(iw3_items_view_block, root_switch)},
 
      /* Child 0: Normal split view (media pane | items pane) */
      {.kind = UI_SPLIT,
@@ -265,13 +263,83 @@ static const ui_def items_def[] =
       .style = UI_SPLIT_ROW,
       .state = offsetof(iw3_items_view_block, items_split)},
 
+     {.kind = UI_COLUMN, .children = 2},
+     {.kind = UI_COLUMN,
+      .children = 2,
+      .id = ID_BELOW_SECTION,
+      .gap = 4,
+      .pad = 8,
+      .grow = 3,
+      .flags = UI_HIDDEN,
+      .state = offsetof(iw3_items_view_block, below_section)},
+     {.kind = UI_ROW, .children = 7, .gap = 4},
+     {.kind = UI_BUTTON,
+      .id = ID_DOC_BACK,
+      .text = DD_STR("Back"),
+      .flags = UI_HIDDEN,
+      .state = offsetof(iw3_items_view_block, doc_back)},
+     {.kind = UI_LABEL,
+      .id = ID_DOC_TITLE,
+      .grow = 1,
+      .state = offsetof(iw3_items_view_block, doc_title),
+      .buffer = offsetof(iw3_items_view_block, doc_caption),
+      .capacity = sizeof(((iw3_items_view_block*)0)->doc_caption)},
+     {.kind = UI_BUTTON,
+      .id = ID_DOC_RENDER,
+      .text = DD_STR("Preview"),
+      .state = offsetof(iw3_items_view_block, doc_render)},
+     {.kind = UI_BUTTON, .id = ID_DOC_TEXT, .text = DD_STR("Text"), .state = offsetof(iw3_items_view_block, doc_text)},
+     {.kind = UI_BUTTON, .id = ID_DOC_HEX, .text = DD_STR("Hex"), .state = offsetof(iw3_items_view_block, doc_hex)},
+     {.kind = UI_BUTTON, .id = ID_DOC_WRAP, .text = DD_STR("Wrap"), .state = offsetof(iw3_items_view_block, doc_wrap)},
+     {.kind = UI_BUTTON,
+      .id = ID_DOC_EXPAND,
+      .command = IW3_CMD_FULLSCREEN,
+      .style = UI_BUTTON_ICON,
+      .icon = IW3_ICON_FULLSCREEN,
+      .state = offsetof(iw3_items_view_block, doc_expand)},
+     {.kind = UI_SWITCH,
+      .children = 5,
+      .id = ID_BELOW_SWITCH,
+      .grow = 1,
+      .state = offsetof(iw3_items_view_block, below_switch)},
+     {.kind = UI_SPACER, .id = ID_BELOW_NONE},
+     {.kind = UI_CODE,
+      .id = ID_BELOW_CODE,
+      .min_height = 200,
+      .flags = UI_READ_ONLY | UI_FOCUSABLE,
+      .buffer = offsetof(iw3_items_view_block, doc_find),
+      .capacity = 256,
+      .state = offsetof(iw3_items_view_block, below_code)},
+     {.kind = UI_HEX,
+      .id = ID_BELOW_HEX,
+      .min_height = 280,
+      .flags = UI_READ_ONLY | UI_FOCUSABLE,
+      .state = offsetof(iw3_items_view_block, below_hex)},
+     {.kind = UI_TABLE,
+      .id = ID_BELOW_LIST,
+      .min_height = 320,
+      .flags = UI_FOCUSABLE,
+      .state = offsetof(iw3_items_view_block, below_list)},
+     {.kind = UI_SCROLL,
+      .children = 1,
+      .id = ID_DOC_SCROLL,
+      .style = UI_SCROLL_VERTICAL,
+      .min_height = 280,
+      .state = offsetof(iw3_items_view_block, doc_scroll)},
+     {.kind = UI_MARKDOWN,
+      .id = ID_DOC_MARKDOWN,
+      .flags = UI_SELECTABLE | UI_FOCUSABLE,
+      .state = offsetof(iw3_items_view_block, doc_markdown)},
+
      /* Left pane: scrollable media & selection column */
      {.kind = UI_SCROLL,
       .children = 1,
+      .grow = 1,
       .id = ID_MEDIA_SCROLL,
       .style = UI_SCROLL_VERTICAL,
+      .flags = UI_SCROLL_SPLIT_RAIL,
       .state = offsetof(iw3_items_view_block, media_scroll)},
-     {.kind = UI_COLUMN, .children = 10, .pad = ITEMS_MEDIA_PAD, .gap = 8},
+     {.kind = UI_COLUMN, .children = 8, .pad = ITEMS_MEDIA_PAD, .gap = 8},
 
      {.kind = UI_SWITCH,
       .children = 5,
@@ -280,8 +348,17 @@ static const ui_def items_def[] =
       .flags = UI_SCROLL_FIT,
       .state = offsetof(iw3_items_view_block, media_switch)},
      {.kind = UI_SPACER, .id = ID_MEDIA_NONE},
+     /* Reserve the scroll-fit budget before either video frame arrives. */
+     {.kind = UI_DOCK, .children = 2},
+     {.kind = UI_SPACER,
+      .id = ID_VIDEO_PAIR_SPACE,
+      .height = INT16_MAX,
+      .flags = UI_HIDDEN,
+      .state = offsetof(iw3_items_view_block, video_pair_space)},
      {.kind = UI_VIEWER,
       .id = ID_MEDIA_VIEWER,
+      .gap = 16,
+      .dock = UI_OVER,
       .style = UI_VIEWER_CLICK_ZOOM,
       .flags = UI_FOCUSABLE,
       .min_height = 180,
@@ -293,27 +370,35 @@ static const ui_def items_def[] =
       .state = offsetof(iw3_items_view_block, media_collage)},
      {.kind = UI_CANVAS,
       .id = ID_MEDIA_MONITOR,
+      .flags = UI_FOCUSABLE | UI_TOOLTIP,
       .min_height = 120,
       .state = offsetof(iw3_items_view_block, media_monitor)},
 
      {.kind = UI_ROW,
-      .children = 6,
+      .children = 4,
       .id = ID_VIDEO_TRANSPORT,
-      .gap = 6,
+      .height = 32,
       .flags = UI_HIDDEN,
       .state = offsetof(iw3_items_view_block, video_transport)},
+     {.kind = UI_SPACER,
+      .id = ID_AUDIO_LEFT,
+      .grow = 3,
+      .flags = UI_HIDDEN,
+      .state = offsetof(iw3_items_view_block, audio_left)},
+     {.kind = UI_ROW,
+      .children = 5,
+      .gap = 4,
+      .grow = 4,
+      .align = UI_ALIGN_CENTRE,
+      .id = ID_TRANSPORT_ROW,
+      .motion = UI_MOTION_FADE,
+      .state = offsetof(iw3_items_view_block, transport_row)},
      {.kind = UI_BUTTON,
       .id = ID_VIDEO_PLAY_PAUSE,
       .width = 28,
       .style = UI_BUTTON_ICON,
       .icon = IW3_ICON_PLAY,
       .state = offsetof(iw3_items_view_block, video_play_pause)},
-     {.kind = UI_LABEL,
-      .id = ID_VIDEO_TIME,
-      .style = UI_TEXT_SMALL,
-      .state = offsetof(iw3_items_view_block, video_time),
-      .buffer = offsetof(iw3_items_view_block, video_time_buf),
-      .capacity = sizeof(((iw3_items_view_block*)0)->video_time_buf)},
      {.kind = UI_LABEL,
       .id = ID_VIDEO_ELAPSED,
       .style = UI_TEXT_SMALL,
@@ -323,9 +408,9 @@ static const ui_def items_def[] =
       .capacity = sizeof(((iw3_items_view_block*)0)->video_elapsed_buf)},
      {.kind = UI_SLIDER,
       .id = ID_VIDEO_SCRUBBER,
+      .grow = 1,
       .style = UI_SLIDER_TIMELINE,
       .flags = UI_TOOLTIP,
-      .grow = 1,
       .min = 0.0,
       .max = 1000.0,
       .step = 1.0,
@@ -345,7 +430,33 @@ static const ui_def items_def[] =
       .icon = IW3_ICON_MEDIA_OPTIONS,
       .group = IW3_MENU_PLAYBACK,
       .state = offsetof(iw3_items_view_block, video_options)},
+     {.kind = UI_ROW,
+      .children = 1,
+      .id = ID_AUDIO_RIGHT,
+      .grow = 3,
+      .align = UI_JUSTIFY_END,
+      .flags = UI_HIDDEN,
+      .motion = UI_MOTION_FADE,
+      .state = offsetof(iw3_items_view_block, audio_right)},
+     {.kind = UI_BUTTON,
+      .id = ID_AUDIO_INFO,
+      .width = 32,
+      .style = UI_BUTTON_ICON,
+      .command = IW3_CMD_FULLSCREEN_PROPERTIES,
+      .flags = UI_TOOLTIP,
+      .icon = IW3_ICON_INFO,
+      .state = offsetof(iw3_items_view_block, audio_info)},
+     {.kind = UI_BUTTON,
+      .id = ID_AUDIO_COMPACT_INFO,
+      .width = 32,
+      .style = UI_BUTTON_ICON,
+      .command = IW3_CMD_FULLSCREEN_PROPERTIES,
+      .flags = UI_HIDDEN | UI_TOOLTIP,
+      .motion = UI_MOTION_FADE,
+      .icon = IW3_ICON_INFO,
+      .state = offsetof(iw3_items_view_block, audio_compact_info)},
 
+     {.kind = UI_ROW, .children = 2, .gap = 4, .align = UI_JUSTIFY_BETWEEN, .flags = UI_WRAP},
      {.kind = UI_LABEL,
       .id = ID_SELECTION_FORM_TITLE,
       .style = UI_TEXT_HEADING,
@@ -455,7 +566,7 @@ static const ui_def items_def[] =
       .children = 2,
       .id = ID_DESC_SECTION,
       .gap = 4,
-      .pad = 8,
+      .pad = 12,
       .flags = UI_HIDDEN | UI_PANEL,
       .state = offsetof(iw3_items_view_block, desc_section)},
      {.kind = UI_ROW, .children = 4, .gap = 6, .align = UI_ALIGN_CENTRE},
@@ -489,32 +600,13 @@ static const ui_def items_def[] =
       .capacity = sizeof(((iw3_items_view_block*)0)->desc_body_buf)},
 
      {.kind = UI_COLUMN,
-      .children = 1,
-      .id = ID_BELOW_SECTION,
-      .flags = UI_HIDDEN,
-      .state = offsetof(iw3_items_view_block, below_section)},
-     {.kind = UI_SWITCH, .children = 4, .id = ID_BELOW_SWITCH, .state = offsetof(iw3_items_view_block, below_switch)},
-     {.kind = UI_SPACER, .id = ID_BELOW_NONE},
-     {.kind = UI_CODE,
-      .id = ID_BELOW_CODE,
-      .min_height = 180,
-      .flags = UI_READ_ONLY,
-      .state = offsetof(iw3_items_view_block, below_code)},
-     {.kind = UI_HEX,
-      .id = ID_BELOW_HEX,
-      .min_height = 180,
-      .flags = UI_READ_ONLY,
-      .state = offsetof(iw3_items_view_block, below_hex)},
-     {.kind = UI_LIST, .id = ID_BELOW_LIST, .min_height = 160, .state = offsetof(iw3_items_view_block, below_list)},
-
-     {.kind = UI_COLUMN,
       .children = 2,
       .id = ID_VERBOSE_SECTION,
       .gap = 4,
       .flags = UI_HIDDEN | UI_SCROLL_DETAIL,
       .state = offsetof(iw3_items_view_block, verbose_section)},
      {.kind = UI_COLUMN,
-      .children = 5,
+      .children = 2,
       .id = ID_VERBOSE_PANEL,
       .gap = 4,
       .pad = 8,
@@ -535,21 +627,8 @@ static const ui_def items_def[] =
       .state = offsetof(iw3_items_view_block, verbose_copy)},
      {.kind = UI_TREE,
       .id = ID_VERBOSE_TREE,
-      .flags = UI_SCROLL_CONTENT,
+      .flags = UI_SCROLL_CONTENT | UI_WRAP,
       .state = offsetof(iw3_items_view_block, verbose_tree)},
-     {.kind = UI_LABEL,
-      .id = ID_VERBOSE_TEXT,
-      .flags = UI_HIDDEN | UI_WRAP | UI_SELECTABLE | UI_FOCUSABLE,
-      .state = offsetof(iw3_items_view_block, verbose_text)},
-     {.kind = UI_HEX,
-      .id = ID_VERBOSE_HEX,
-      .flags = UI_HIDDEN | UI_READ_ONLY | UI_SCROLL_CONTENT,
-      .state = offsetof(iw3_items_view_block, verbose_hex)},
-     {.kind = UI_PICTURE,
-      .id = ID_VERBOSE_PICTURE,
-      .height = 180,
-      .flags = UI_HIDDEN,
-      .state = offsetof(iw3_items_view_block, verbose_picture)},
      {.kind = UI_ROW, .children = 1, .align = UI_JUSTIFY_CENTRE},
      {.kind = UI_BUTTON,
       .id = ID_VERBOSE_TOGGLE,
@@ -621,8 +700,7 @@ static const ui_def items_def[] =
       .buffer = (uint32_t)offsetof(iw3_items_view_block, footer_action_items[0].text),
       .capacity = (uint32_t)sizeof(((iw3_items_view_block*)0)->footer_action_items[0].text)},
 
-     /* Child 1: Full-client media, with controls only for one fitted photo or video. */
-     {.kind = UI_DOCK, .children = 2},
+     /* Child 1: Full-client photo or video. The overlay also serves the normal pane's audio monitor. */
      {.kind = UI_SWITCH,
       .children = 2,
       .id = ID_FULLSCREEN_MEDIA,
@@ -638,7 +716,7 @@ static const ui_def items_def[] =
       .state = offsetof(iw3_items_view_block, fullscreen_video)},
 
      {.kind = UI_ROW, .children = 3, .dock = UI_OVER, .pad = 12, .gap = 12},
-     {.kind = UI_DOCK, .children = 1, .grow = 1, .align = UI_ALIGN_STRETCH},
+     {.kind = UI_DOCK, .children = 1, .grow = 3, .align = UI_ALIGN_STRETCH},
      {.kind = UI_DOCK, .children = 2, .dock = UI_BOTTOM},
      {.kind = UI_CANVAS,
       .id = ID_FULLSCREEN_LEFT_GROUND,
@@ -647,9 +725,10 @@ static const ui_def items_def[] =
       .motion = UI_MOTION_FADE,
       .duration = IW3_FULLSCREEN_FADE_MS,
       .state = offsetof(iw3_items_view_block, fullscreen_left_ground)},
+     {.kind = UI_COLUMN, .children = 1, .dock = UI_FILL, .pad = 16},
      {.kind = UI_LABEL,
       .id = ID_FULLSCREEN_DESC,
-      .pad = 16,
+      .style = UI_TEXT_HEADING,
       .max_height = 180,
       .flags = UI_HIDDEN | UI_WRAP,
       .motion = UI_MOTION_FADE,
@@ -658,7 +737,7 @@ static const ui_def items_def[] =
       .buffer = offsetof(iw3_items_view_block, desc_body_buf),
       .capacity = sizeof(((iw3_items_view_block*)0)->desc_body_buf)},
 
-     {.kind = UI_DOCK, .children = 1, .grow = 1, .align = UI_ALIGN_STRETCH},
+     {.kind = UI_DOCK, .children = 1, .grow = 4, .align = UI_ALIGN_STRETCH},
      {.kind = UI_DOCK, .children = 2, .dock = UI_BOTTOM},
      {.kind = UI_CANVAS,
       .id = ID_FULLSCREEN_CENTRE_GROUND,
@@ -667,8 +746,58 @@ static const ui_def items_def[] =
       .motion = UI_MOTION_FADE,
       .duration = IW3_FULLSCREEN_FADE_MS,
       .state = offsetof(iw3_items_view_block, fullscreen_centre_ground)},
-     {.kind = UI_COLUMN, .children = 3, .pad = 6, .gap = 4},
-     {.kind = UI_ROW, .children = 2, .gap = 4, .flags = UI_WRAP, .align = UI_JUSTIFY_BETWEEN},
+     {.kind = UI_COLUMN, .children = 3, .pad = 12, .gap = 4},
+     {.kind = UI_ROW, .children = 5, .gap = 4},
+     {.kind = UI_BUTTON,
+      .id = ID_FULLSCREEN_PLAY,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .icon = IW3_ICON_PLAY,
+      .flags = UI_HIDDEN,
+      .motion = UI_MOTION_FADE,
+      .duration = IW3_FULLSCREEN_FADE_MS,
+      .state = offsetof(iw3_items_view_block, fullscreen_play)},
+     {.kind = UI_LABEL,
+      .id = ID_FULLSCREEN_TIME,
+      .style = UI_TEXT_SMALL,
+      .flags = UI_HIDDEN,
+      .motion = UI_MOTION_FADE,
+      .duration = IW3_FULLSCREEN_FADE_MS,
+      .state = offsetof(iw3_items_view_block, fullscreen_time),
+      .buffer = offsetof(iw3_items_view_block, video_elapsed_buf),
+      .capacity = sizeof(((iw3_items_view_block*)0)->video_elapsed_buf)},
+     {.kind = UI_SLIDER,
+      .id = ID_FULLSCREEN_SCRUBBER,
+      .style = UI_SLIDER_TIMELINE,
+      .grow = 1,
+      .max = 1000.0,
+      .step = 1.0,
+      .flags = UI_HIDDEN | UI_TOOLTIP,
+      .motion = UI_MOTION_FADE,
+      .duration = IW3_FULLSCREEN_FADE_MS,
+      .state = offsetof(iw3_items_view_block, fullscreen_scrubber)},
+     {.kind = UI_LABEL,
+      .id = ID_FULLSCREEN_TOTAL,
+      .style = UI_TEXT_SMALL,
+      .flags = UI_HIDDEN,
+      .motion = UI_MOTION_FADE,
+      .duration = IW3_FULLSCREEN_FADE_MS,
+      .state = offsetof(iw3_items_view_block, fullscreen_total),
+      .buffer = offsetof(iw3_items_view_block, video_total_buf),
+      .capacity = sizeof(((iw3_items_view_block*)0)->video_total_buf)},
+     {.kind = UI_BUTTON,
+      .id = ID_FULLSCREEN_OPTIONS,
+      .width = 28,
+      .text = DD_STR("Playback options"),
+      .style = UI_BUTTON_MENU,
+      .icon = IW3_ICON_MEDIA_OPTIONS,
+      .group = IW3_MENU_PLAYBACK,
+      .flags = UI_HIDDEN | UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
+      .motion = UI_MOTION_FADE,
+      .duration = IW3_FULLSCREEN_FADE_MS,
+      .state = offsetof(iw3_items_view_block, fullscreen_options)},
+
+     {.kind = UI_ROW, .children = 3, .gap = 4, .flags = UI_WRAP},
      {.kind = UI_LABEL,
       .id = ID_FULLSCREEN_TITLE,
       .min_width = 64,
@@ -679,7 +808,17 @@ static const ui_def items_def[] =
       .state = offsetof(iw3_items_view_block, fullscreen_title),
       .buffer = offsetof(iw3_items_view_block, selection_form_title_buf),
       .capacity = sizeof(((iw3_items_view_block*)0)->selection_form_title_buf)},
-     {.kind = UI_ROW, .children = 3, .gap = 2, .align = UI_ALIGN_CENTRE},
+     {.kind = UI_ROW, .children = 4, .gap = 2, .align = UI_ALIGN_CENTRE},
+     {.kind = UI_BUTTON,
+      .id = ID_FULLSCREEN_INFO,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .command = IW3_CMD_FULLSCREEN_PROPERTIES,
+      .flags = UI_HIDDEN | UI_TOOLTIP,
+      .motion = UI_MOTION_FADE,
+      .duration = IW3_FULLSCREEN_FADE_MS,
+      .icon = IW3_ICON_INFO,
+      .state = offsetof(iw3_items_view_block, fullscreen_info)},
      {.kind = UI_BUTTON,
       .id = ID_FULLSCREEN_ZOOM,
       .width = 28,
@@ -712,6 +851,27 @@ static const ui_def items_def[] =
       .motion = UI_MOTION_FADE,
       .duration = IW3_FULLSCREEN_FADE_MS,
       .state = offsetof(iw3_items_view_block, fullscreen_exit)},
+     {.kind = UI_ROW, .children = 2, .gap = 2, .align = UI_ALIGN_CENTRE},
+     {.kind = UI_BUTTON,
+      .id = ID_FULLSCREEN_ROTATE_LEFT,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .command = IW3_CMD_ROTATE_LEFT,
+      .icon = IW3_ICON_ROTATE_ANTICLOCKWISE,
+      .flags = UI_HIDDEN | UI_TOOLTIP,
+      .motion = UI_MOTION_FADE,
+      .duration = IW3_FULLSCREEN_FADE_MS,
+      .state = offsetof(iw3_items_view_block, fullscreen_rotate_left)},
+     {.kind = UI_BUTTON,
+      .id = ID_FULLSCREEN_ROTATE_RIGHT,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .command = IW3_CMD_ROTATE_RIGHT,
+      .icon = IW3_ICON_ROTATE_CLOCKWISE,
+      .flags = UI_HIDDEN | UI_TOOLTIP,
+      .motion = UI_MOTION_FADE,
+      .duration = IW3_FULLSCREEN_FADE_MS,
+      .state = offsetof(iw3_items_view_block, fullscreen_rotate_right)},
      {.kind = UI_PROPERTIES,
       .id = ID_FULLSCREEN_PROPS,
       .style = UI_PROPERTIES_INLINE,
@@ -720,48 +880,7 @@ static const ui_def items_def[] =
       .motion = UI_MOTION_FADE,
       .duration = IW3_FULLSCREEN_FADE_MS,
       .state = offsetof(iw3_items_view_block, fullscreen_props)},
-     {.kind = UI_ROW, .children = 4, .gap = 4, .align = UI_ALIGN_CENTRE},
-     {.kind = UI_BUTTON,
-      .id = ID_FULLSCREEN_PLAY,
-      .width = 28,
-      .style = UI_BUTTON_ICON,
-      .icon = IW3_ICON_PLAY,
-      .flags = UI_HIDDEN,
-      .motion = UI_MOTION_FADE,
-      .duration = IW3_FULLSCREEN_FADE_MS,
-      .state = offsetof(iw3_items_view_block, fullscreen_play)},
-     {.kind = UI_LABEL,
-      .id = ID_FULLSCREEN_TIME,
-      .style = UI_TEXT_SMALL,
-      .flags = UI_HIDDEN,
-      .motion = UI_MOTION_FADE,
-      .duration = IW3_FULLSCREEN_FADE_MS,
-      .state = offsetof(iw3_items_view_block, fullscreen_time),
-      .buffer = offsetof(iw3_items_view_block, video_time_buf),
-      .capacity = sizeof(((iw3_items_view_block*)0)->video_time_buf)},
-     {.kind = UI_SLIDER,
-      .id = ID_FULLSCREEN_SCRUBBER,
-      .style = UI_SLIDER_TIMELINE,
-      .grow = 1,
-      .max = 1000.0,
-      .step = 1.0,
-      .flags = UI_HIDDEN | UI_TOOLTIP,
-      .motion = UI_MOTION_FADE,
-      .duration = IW3_FULLSCREEN_FADE_MS,
-      .state = offsetof(iw3_items_view_block, fullscreen_scrubber)},
-     {.kind = UI_BUTTON,
-      .id = ID_FULLSCREEN_OPTIONS,
-      .width = 28,
-      .text = DD_STR("Playback options"),
-      .style = UI_BUTTON_MENU,
-      .icon = IW3_ICON_MEDIA_OPTIONS,
-      .group = IW3_MENU_PLAYBACK,
-      .flags = UI_HIDDEN | UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
-      .motion = UI_MOTION_FADE,
-      .duration = IW3_FULLSCREEN_FADE_MS,
-      .state = offsetof(iw3_items_view_block, fullscreen_options)},
-
-     {.kind = UI_DOCK, .children = 1, .grow = 1, .align = UI_ALIGN_STRETCH},
+     {.kind = UI_DOCK, .children = 1, .grow = 3, .align = UI_ALIGN_STRETCH},
      {.kind = UI_SPLIT,
       .id = ID_FULLSCREEN_SPLIT,
       .children = 2,
@@ -771,7 +890,7 @@ static const ui_def items_def[] =
       .min = 64,
       .flags = UI_HIDDEN,
       .state = offsetof(iw3_items_view_block, fullscreen_split)},
-     {.kind = UI_SPACER, .height = 184},
+     {.kind = UI_SPACER, .height = 204},
      {.kind = UI_DOCK, .children = 1},
      {.kind = UI_TILES,
       .id = ID_FULLSCREEN_STRIP,
@@ -791,7 +910,6 @@ static iw3_view_items_state state = {
                        .name = DD_STR("items")}},
 	.thumbnail_size = 128,
 	.sort_ascending = true,
-	.splitter_position = -1,
 	.properties_expanded = true,
 	.comparison_properties_expanded = true,
 	.playback = {.volume = 100, .resume = true, .repeat = IW3_REPEAT_NONE},
@@ -938,7 +1056,8 @@ static const ui_field items_fields[] =
       .at = 0,
       .text = DD_STR("Date modified"),
       .flags = UI_FIELD_RIGHT | UI_FIELD_SORT},
-     {.use = UI_USE_COLUMN, .type = UI_TYPE_QUERY, .at = 1, .text = DD_STR("Type"), .flags = UI_FIELD_SORT}};
+     {.use = UI_USE_COLUMN, .type = UI_TYPE_QUERY, .at = 1, .text = DD_STR("Type"), .flags = UI_FIELD_SORT},
+     {.use = UI_USE_COLOR, .type = UI_TYPE_COLOR, .at = offsetof(iw3_item, gallery_color)}};
 
 /* ---- Helpers ------------------------------------------------------------------------------------------------- */
 
@@ -985,6 +1104,80 @@ const iw3_image* iw3_items_displayed_image(const iw3_view_items_state* st)
 	return largest;
 }
 
+static void key_white_background(iw3_image* img)
+{
+	if (img == NULL || img->pixels.pixels == NULL || img->pixels.width <= 0 || img->pixels.height <= 0 ||
+	    img->pixels.format != DD_PIXEL_BGRA8)
+	{
+		return;
+	}
+	const int32_t w = img->pixels.width;
+	const int32_t h = img->pixels.height;
+	const size_t total = (size_t)w * (size_t)h;
+	if (total > 65536u)
+	{
+		return;
+	}
+	uint8_t* const visited = dd_alloc(iw3_alloc(), total);
+	int32_t* const queue = dd_alloc(iw3_alloc(), total * sizeof *queue);
+	if (visited == NULL || queue == NULL)
+	{
+		if (visited != NULL) dd_free(iw3_alloc(), visited, total);
+		if (queue != NULL) dd_free(iw3_alloc(), queue, total * sizeof *queue);
+		return;
+	}
+	memset(visited, 0, total);
+	size_t head = 0;
+	size_t tail = 0;
+	const int32_t seeds[4][2] = {{0, 0}, {w - 1, 0}, {0, h - 1}, {w - 1, h - 1}};
+	for (size_t s = 0; s < 4; ++s)
+	{
+		const int32_t sx = seeds[s][0];
+		const int32_t sy = seeds[s][1];
+		const size_t idx = (size_t)sy * (size_t)w + (size_t)sx;
+		uint8_t* const px = img->pixels.pixels + (size_t)sy * (size_t)img->pixels.stride + (size_t)sx * 4u;
+		if (!visited[idx] && px[0] >= 246u && px[1] >= 246u && px[2] >= 246u)
+		{
+			visited[idx] = 1;
+			queue[tail++] = (int32_t)idx;
+		}
+	}
+	while (head < tail)
+	{
+		const int32_t cur = queue[head++];
+		const int32_t cx = cur % w;
+		const int32_t cy = cur / w;
+		uint8_t* const px = img->pixels.pixels + (size_t)cy * (size_t)img->pixels.stride + (size_t)cx * 4u;
+		px[0] = 0;
+		px[1] = 0;
+		px[2] = 0;
+		px[3] = 0;
+		const int32_t dirs[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+		for (size_t d = 0; d < 4; ++d)
+		{
+			const int32_t nx = cx + dirs[d][0];
+			const int32_t ny = cy + dirs[d][1];
+			if (nx < 0 || nx >= w || ny < 0 || ny >= h)
+			{
+				continue;
+			}
+			const size_t nidx = (size_t)ny * (size_t)w + (size_t)nx;
+			if (visited[nidx])
+			{
+				continue;
+			}
+			uint8_t* const npx = img->pixels.pixels + (size_t)ny * (size_t)img->pixels.stride + (size_t)nx * 4u;
+			if (npx[0] >= 246u && npx[1] >= 246u && npx[2] >= 246u)
+			{
+				visited[nidx] = 1;
+				queue[tail++] = (int32_t)nidx;
+			}
+		}
+	}
+	dd_free(iw3_alloc(), queue, total * sizeof *queue);
+	dd_free(iw3_alloc(), visited, total);
+}
+
 static void ensure_type_icons(void)
 {
 	if (state.type_icons_loaded)
@@ -996,8 +1189,10 @@ static void ensure_type_icons(void)
 	for (size_t i = 0; i < IW3_TYPE_ICON_COUNT; ++i)
 	{
 		bool has_alpha = false;
-		state.type_icons[i] = iw3_embedded_bitmap(iw3_cs(s_res_names[i]), &has_alpha);
-		state.type_icon_alpha[i] = has_alpha;
+		iw3_image* const icon = iw3_embedded_bitmap(iw3_cs(s_res_names[i]), &has_alpha);
+		key_white_background(icon);
+		state.type_icons[i] = icon;
+		state.type_icon_alpha[i] = true;
 	}
 	state.type_icons_loaded = true;
 }
@@ -1332,6 +1527,7 @@ void iw3_view_items_free_graphics_resources(void)
 {
 	clear_video_previews(true);
 	state.fullscreen_overlay = false;
+	state.fullscreen_transport = false;
 	state.fullscreen_overlay_visible = false;
 	state.fullscreen_properties_bound = false;
 	unbind_fullscreen_strip();
@@ -1405,18 +1601,16 @@ void iw3_view_items_reflow_gallery(void)
 	}
 }
 
-static void thumb_stage_done(dd_view_u8 payload)
+static void free_thumb_stage(void* block)
 {
-	if (payload.len != sizeof(iw3_thumb_stage_result*))
-	{
-		return;
-	}
-	iw3_thumb_stage_result* res = NULL;
-	memcpy(&res, payload.p, sizeof res);
-	if (res == NULL)
-	{
-		return;
-	}
+	iw3_thumb_stage_task* task = block;
+	iw3_image_release(task->image);
+	dd_free(iw3_alloc(), task, sizeof *task);
+}
+
+static void thumb_stage_done(iw3_ui_parcel* parcel)
+{
+	iw3_thumb_stage_task* res = (iw3_thumb_stage_task*)((uint8_t*)parcel - offsetof(iw3_thumb_stage_task, parcel));
 
 	iw3_view_state* s = state.view_state;
 	if (s != NULL && res->view_generation == state.block.view.generation &&
@@ -1467,48 +1661,20 @@ static void thumb_stage_done(dd_view_u8 payload)
 		}
 	}
 
-	if (res->image != NULL)
-	{
-		iw3_image_release(res->image);
-	}
-	dd_free(iw3_alloc(), res, sizeof *res);
-}
-
-static void free_thumb_stage(void* block)
-{
-	dd_free(iw3_alloc(), block, sizeof(iw3_thumb_stage_task));
+	free_thumb_stage(res);
 }
 
 static void thumb_stage_worker(void* block)
 {
 	iw3_thumb_stage_task* task = block;
-	iw3_thumb_stage_result* res = (iw3_thumb_stage_result*)dd_alloc(iw3_alloc(), sizeof *res);
-	if (res != NULL)
+	if (!iw3_async_exiting())
 	{
-		memset(res, 0, sizeof *res);
-		res->item_key = task->item_key;
-		res->listing_generation = task->listing_generation;
-		res->view_generation = task->view_generation;
-		res->timestamp = task->timestamp;
-
-		if (!iw3_async_exiting())
-		{
-			const int32_t w = iw3_clamp_i32(task->wanted.width, 64, 512);
-			const int32_t h = iw3_clamp_i32(task->wanted.height, 64, 512);
-			res->image = iw3_load_thumbnail(task->path, w, h);
-		}
-
-		if (iw3_ui_post(thumb_stage_done, IW3_PAYLOAD(res)) != DD_OK)
-		{
-			if (res->image != NULL)
-			{
-				iw3_image_release(res->image);
-			}
-			dd_free(iw3_alloc(), res, sizeof *res);
-		}
+		const int32_t w = iw3_clamp_i32(task->wanted.width, 64, 512);
+		const int32_t h = iw3_clamp_i32(task->wanted.height, 64, 512);
+		task->image = iw3_load_thumbnail(task->path, w, h);
 	}
 
-	free_thumb_stage(task);
+	iw3_ui_post_parcel(&task->parcel, thumb_stage_done);
 }
 
 void iw3_items_request_thumbnail_stage(iw3_view_state* s, iw3_item* item, ld_size wanted)
@@ -1525,6 +1691,7 @@ void iw3_items_request_thumbnail_stage(iw3_view_state* s, iw3_item* item, ld_siz
 	iw3_thumb_stage_task* task = (iw3_thumb_stage_task*)dd_alloc(iw3_alloc(), sizeof *task);
 	if (task == NULL)
 	{
+		iw3_log(iw3_cs("thumbnail stage"), dd_status_name(DD_NO_MEMORY));
 		return;
 	}
 	memset(task, 0, sizeof *task);
@@ -2687,12 +2854,6 @@ static bool photo_compare_available(const iw3_view_state* s)
 	       state.comparison_image != NULL;
 }
 
-/* Only the two-DIP gap, not the adjoining photos, owns the held comparison. */
-static ld_rectf photo_compare_gap(ld_rectf b)
-{
-	return (ld_rectf){b.x + b.width * 0.5f - 1.0f, b.y + b.height / 7.0f, 2.0f, b.height * 5.0f / 7.0f};
-}
-
 static float photo_compare_split_at(void)
 {
 	const ld_rectf b = state.block.view.bounds;
@@ -2706,25 +2867,6 @@ static void release_photo_compare_capture(ui_view* view)
 	{
 		const ui_input lost = {.kind = UI_IN_CAPTURE_LOST};
 		(void)ui_window_input(view->window, &lost);
-	}
-}
-
-static void paint_photo_compare_gap(const ui_view* view, const ui_paint_event* p)
-{
-	ui_viewer_state* const viewer = &state.block.media_viewer;
-	const ld_rectf b = viewer->control.bounds;
-	/* Use the final layout: a pane splitter can move without resizing the view itself. */
-	viewer->hold = b.width > 2.0f ? photo_compare_gap((ld_rectf){0.0f, 0.0f, b.width, b.height}) : (ld_rectf){0};
-	const ld_rectf gap = photo_compare_gap(b);
-	const ld_pointf at = {state.photo_compare_pointer.x - view->bounds.x,
-	                      state.photo_compare_pointer.y - view->bounds.y};
-	if (viewer->hold_hot && ld_rectf_contains(gap, at))
-	{
-		const float x = ((float)p->pixels.left + (float)p->pixels.right) * 0.5f;
-		const float y = (float)p->pixels.top + gap.height * p->scale / 5.0f;
-		const ld_rect px = {(int32_t)lroundf(x - p->scale), (int32_t)lroundf(y), (int32_t)lroundf(x + p->scale),
-		                    (int32_t)lroundf(y + gap.height * p->scale)};
-		draw_list_fill_rect(p->rec, px, ui_color_draw(iw3_theme_current()->accent));
 	}
 }
 
@@ -2953,6 +3095,20 @@ static const ui_tiles_details* gallery_detail_header(const iw3_listing* listing,
 	return header;
 }
 
+static uint32_t gallery_color(iw3_item_kind kind)
+{
+	switch (kind)
+	{
+	case IW3_ITEM_FOLDER: return UINT32_C(0xFF54D9FF);
+	case IW3_ITEM_IMAGE: return UINT32_C(0xFF94DC80);
+	case IW3_ITEM_VIDEO: return UINT32_C(0xFFFFB877);
+	case IW3_ITEM_AUDIO: return UINT32_C(0xFFFF9FD2);
+	case IW3_ITEM_DOCUMENT:
+	case IW3_ITEM_OTHER:
+	default: return UINT32_C(0xFFCCCCCC);
+	}
+}
+
 static void rebuild_sections_and_bind(iw3_view_state* s)
 {
 	state.gallery_reveal_key = 0;
@@ -2994,11 +3150,22 @@ static void rebuild_sections_and_bind(iw3_view_state* s)
 	for (size_t i = 0; i < s->listing.items.count; ++i)
 	{
 		iw3_item* item = (iw3_item*)iw3_array_at(&s->listing.items, i);
+		item->gallery_color = gallery_color(item->kind);
 		if ((item->flags & IW3_ITEM_LAYOUT_ASPECT_KNOWN) != 0 && item->width > 0 && item->height > 0)
 		{
 			const bool swaps = dd_orientation_swaps_axes((dd_orientation)item->orientation);
-			item->layout_width = swaps ? item->height : item->width;
-			item->layout_height = swaps ? item->width : item->height;
+			uint32_t lw = swaps ? item->height : item->width;
+			uint32_t lh = swaps ? item->width : item->height;
+			if ((uint64_t)lw > (uint64_t)lh * 4u)
+			{
+				lw = lh * 4u;
+			}
+			else if ((uint64_t)lh > (uint64_t)lw * 4u)
+			{
+				lh = lw * 4u;
+			}
+			item->layout_width = lw;
+			item->layout_height = lh;
 		}
 		else
 		{
@@ -3133,6 +3300,12 @@ static float items_image_height_limit(bool fullscreen)
 
 static float audio_monitor_ratio(float width)
 {
+	if (iw3_items_retro_in_place(&state))
+	{
+		const float target = width > 0.0f ? fminf(0.85f, fmaxf(320.0f, items_image_height_limit(false)) / width)
+		                                  : 0.75f;
+		return target > 0.45f ? target : 0.75f;
+	}
 	const float aspect = 9.0f / 16.0f;
 	return width > 0.0f ? fminf(aspect, items_image_height_limit(false) / width) : aspect;
 }
@@ -3140,14 +3313,25 @@ static float audio_monitor_ratio(float width)
 static void sync_monitor_fit(const iw3_view_state* s)
 {
 	float ratio = 0.0f;
-	if (s != NULL && s->is_full_screen)
+	state.block.media_monitor.height_extra = 0.0f;
+	if (iw3_retro_is_commodore(state.displayed_path))
+	{
+		ratio = 1.0f;
+		state.block.media_monitor.height_extra = state.block.view.bounds.height;
+	}
+	else if (s != NULL && s->is_full_screen)
 	{
 		ratio = 9.0f / 16.0f;
+		if (state.displayed_kind == IW3_ITEM_AUDIO)
+		{
+			state.block.media_monitor.height_extra = state.block.view.bounds.height;
+		}
 	}
-	else if (state.block.media_switch.shown == 4u && state.displayed_kind == IW3_ITEM_AUDIO)
+	else if (state.block.media_switch.shown == 4u &&
+	         (state.displayed_kind == IW3_ITEM_AUDIO || iw3_items_retro_in_place(&state)))
 	{
 		const ui_scroll_state* const pane = &state.block.media_scroll;
-		const float width = pane->scroll.content.width - 2.0f * ITEMS_MEDIA_PAD;
+		const float width = (float)pane->scroll.content.width - 2.0f * ITEMS_MEDIA_PAD;
 		ratio = audio_monitor_ratio(width);
 	}
 	state.block.media_monitor.height_per_width = ratio;
@@ -3196,20 +3380,25 @@ static void fullscreen_visibility(void)
 	const bool show = state.fullscreen_overlay && state.fullscreen_overlay_visible;
 	const bool desc = show && state.block.desc_body_buf[0] != '\0';
 	const bool props = show && state.fullscreen_properties_bound;
-	const bool video = show && state.block.fullscreen_media.shown == 1;
+	const bool photo = show && state.displayed_kind == IW3_ITEM_IMAGE;
+	const bool transport = show && state.fullscreen_transport;
 	const bool strip = show && state.fullscreen_strip_bound && !state.fullscreen_strip_hidden;
 	ui_show(view, ID_FULLSCREEN_LEFT_GROUND, desc);
 	ui_show(view, ID_FULLSCREEN_DESC, desc);
 	ui_show(view, ID_FULLSCREEN_CENTRE_GROUND, show);
 	ui_show(view, ID_FULLSCREEN_TITLE, show && state.block.selection_form_title_buf[0] != '\0');
-	ui_show(view, ID_FULLSCREEN_ZOOM, show && !video);
+	ui_show(view, ID_FULLSCREEN_ZOOM, photo);
+	ui_show(view, ID_FULLSCREEN_INFO, transport && state.fullscreen_audio_key != 0);
 	ui_show(view, ID_FULLSCREEN_SLIDESHOW, show);
 	ui_show(view, ID_FULLSCREEN_EXIT, show);
+	ui_show(view, ID_FULLSCREEN_ROTATE_LEFT, photo);
+	ui_show(view, ID_FULLSCREEN_ROTATE_RIGHT, photo);
 	ui_show(view, ID_FULLSCREEN_PROPS, props);
-	ui_show(view, ID_FULLSCREEN_PLAY, video);
-	ui_show(view, ID_FULLSCREEN_TIME, video && view->bounds.width >= 720.0f);
-	ui_show(view, ID_FULLSCREEN_SCRUBBER, video);
-	ui_show(view, ID_FULLSCREEN_OPTIONS, video);
+	ui_show(view, ID_FULLSCREEN_PLAY, transport);
+	ui_show(view, ID_FULLSCREEN_TIME, transport && view->bounds.width >= 720.0f);
+	ui_show(view, ID_FULLSCREEN_TOTAL, transport && view->bounds.width >= 720.0f);
+	ui_show(view, ID_FULLSCREEN_SCRUBBER, transport);
+	ui_show(view, ID_FULLSCREEN_OPTIONS, transport);
 	if (strip || !state.fullscreen_overlay || state.fullscreen_strip_hidden || !state.fullscreen_strip_bound)
 	{
 		ui_show(view, ID_FULLSCREEN_SPLIT, strip);
@@ -3231,7 +3420,7 @@ static void reveal_fullscreen_controls(void)
 	state.fullscreen_overlay_visible = true;
 	fullscreen_timer(IW3_TIMER_FULLSCREEN_RAIL, 0);
 	fullscreen_visibility();
-	fullscreen_timer(IW3_TIMER_FULLSCREEN_REST, IW3_FULLSCREEN_REST_MS);
+	fullscreen_timer(IW3_TIMER_FULLSCREEN_REST, state.fullscreen_audio_key != 0 ? 0 : IW3_FULLSCREEN_REST_MS);
 }
 
 static void sync_fullscreen_strip(iw3_view_state* s, uint64_t key, bool changed)
@@ -3241,7 +3430,11 @@ static void sync_fullscreen_strip(iw3_view_state* s, uint64_t key, bool changed)
 		{.use = UI_USE_TITLE, .type = UI_TYPE_STRING, .at = offsetof(iw3_item, title)},
 		{.use = UI_USE_ASPECT, .type = UI_TYPE_WH32, .at = offsetof(iw3_item, layout_width)},
 	};
-	static const ui_template tile = {gallery_tile_rows, 2, 70, 64};
+	static const ui_def strip_rows[] = {
+		{.kind = UI_COLUMN, .children = 1, .pad = 1, .align = UI_ALIGN_STRETCH},
+		{.kind = UI_PICTURE, .grow = 1, .field = IW3_GALLERY_ASPECT_FIELD, .style = UI_PICTURE_ICON_FALLBACK},
+	};
+	static const ui_template tile = {strip_rows, 2, 70, 64};
 	ui_view* const view = &state.block.view;
 	if (!state.fullscreen_overlay || s == NULL || s->listing.order.count == 0)
 	{
@@ -3308,16 +3501,27 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 	const bool single = one != NULL && one->kind != IW3_ITEM_FOLDER && iw3_text_ieq(one->path, state.displayed_path);
 	const bool video = single && one->kind == IW3_ITEM_VIDEO && iw3_items_media_preview(&state);
 	const bool photo = single && one->kind == IW3_ITEM_IMAGE && !iw3_items_retro_in_place(&state);
-	const bool overlay = fullscreen && !zoom_imm && !holding && !iw3_items_comparison_active(s) && (photo || video);
+	const bool audio = fullscreen && single && one->kind == IW3_ITEM_AUDIO && iw3_items_media_preview(&state);
+	const uint64_t audio_key = audio ? one->key : 0;
+	const bool audio_changed = state.fullscreen_audio_key != audio_key;
+	if (audio_changed)
+	{
+		state.fullscreen_audio_key = audio_key;
+		state.audio_details = false;
+	}
+	const bool overlay = fullscreen && !zoom_imm && !holding && !iw3_items_comparison_active(s) &&
+	                     (photo || video || (audio && !state.audio_details));
+	const bool transport = overlay && (video || (audio && state.block.view.bounds.width >= 720.0f));
 	const bool entering_overlay = overlay && !state.fullscreen_overlay;
 	const uint64_t overlay_key = overlay ? one->key : 0;
 	const bool replacing = overlay_key != state.fullscreen_key ||
 	                       state.fullscreen_image_generation != state.image_generation;
-	if (overlay != state.fullscreen_overlay || (overlay && replacing))
+	if (overlay != state.fullscreen_overlay || (overlay && replacing) || transport != state.fullscreen_transport)
 	{
 		state.fullscreen_key = 0;
 		cancel_fullscreen_capture();
 		state.fullscreen_overlay = overlay;
+		state.fullscreen_transport = transport;
 		state.fullscreen_key = overlay_key;
 		state.fullscreen_image_generation = state.image_generation;
 		if (!overlay)
@@ -3327,7 +3531,7 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 			fullscreen_timer(IW3_TIMER_FULLSCREEN_RAIL, 0);
 		}
 	}
-	const bool across_client = zoom_imm || holding || overlay;
+	const bool across_client = zoom_imm || holding || (overlay && !audio);
 	const bool entering_zoom = zoom_imm && state.block.root_switch.shown == 0;
 	state.block.root_switch.shown = across_client ? 1u : 0u;
 	state.block.fullscreen_media.shown = overlay && video ? 1u : 0u;
@@ -3339,7 +3543,7 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 	}
 
 	sync_fullscreen_strip(s, overlay_key, replacing);
-	if (entering_overlay)
+	if (entering_overlay || (overlay && audio_changed))
 	{
 		reveal_fullscreen_controls();
 	}
@@ -3353,17 +3557,13 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 	}
 	ui_show(&state.block.view, ID_ITEMS_PANE,
 	        state.mode == IW3_ITEM_MODE_ITEMS && !across_client &&
-	            (!fullscreen || state.fullscreen_thumbnails_expanded));
+	            (!fullscreen || (!overlay && state.fullscreen_thumbnails_expanded)));
 	thumb_cache_set_ranges(state.thumb_gallery_range, state.thumb_strip_range);
-	if (state.splitter_position > 0)
-	{
-		state.block.items_split.position = (float)state.splitter_position;
-		ui_update(&state.block.view, ID_ITEMS_SPLIT);
-	}
 
 	/* Update media switch child */
 	const bool comparison = iw3_items_comparison_active(s) && !comparing_kind(s, IW3_ITEM_AUDIO);
 	const bool video_pair = comparison && iw3_items_comparing_videos(s);
+	ui_show(&state.block.view, ID_VIDEO_PAIR_SPACE, video_pair);
 	const iw3_item* a;
 	const iw3_item* b;
 	const bool has_frames = video_pair && pair_video_frames[0] != NULL && iw3_items_active_pair(s, &a, &b) &&
@@ -3384,13 +3584,30 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 	{
 		media_child = 4u;
 	}
-	else if ((single || comparison) && (has_frames || iw3_items_displayed_image(&state) != NULL))
+	else if (single && (state.displayed_kind == IW3_ITEM_DOCUMENT || state.displayed_kind == IW3_ITEM_OTHER))
+	{
+		media_child = 0u; /* Document preview renders directly in ID_BELOW_SECTION */
+	}
+	else if (video_pair || ((single || comparison) && iw3_items_displayed_image(&state) != NULL))
 	{
 		media_child = 1u; /* ID_MEDIA_VIEWER */
 	}
 	state.block.media_switch.shown = media_child;
+	const bool reader = single && media_child == 0 &&
+	                    (state.displayed_kind == IW3_ITEM_DOCUMENT || state.displayed_kind == IW3_ITEM_OTHER);
+	ui_show(&state.block.view, ID_BELOW_SECTION, reader);
+	ui_show(&state.block.view, ID_MEDIA_SCROLL, !reader || !fullscreen);
+	if (audio || audio_changed)
+	{
+		iw3_items_update_transport(s);
+	}
 	sync_monitor_fit(s);
-	ui_show(&state.block.view, ID_MEDIA_SWITCH, media_child != 0);
+	if (state.block.below_hex.bytes.bytes.len != 0)
+	{
+		state.block.below_hex.bytes.row = iw3_preview_hex_row(state.block.below_section.control.bounds.width);
+		ui_update(&state.block.view, ID_BELOW_HEX);
+	}
+	ui_show(&state.block.view, ID_MEDIA_SWITCH, media_child != 0 && !(audio && state.audio_details));
 	ui_update(&state.block.view, ID_MEDIA_SWITCH);
 
 	state.block.media_viewer.measure_max_height = items_image_height_limit(fullscreen);
@@ -3420,6 +3637,12 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 		state.block.zoom_viewer.size = state.block.media_viewer.size;
 		state.block.zoom_viewer.orientation = disp->orientation;
 		state.block.zoom_viewer.pending = state.block.media_viewer.pending;
+	}
+	else if (video_pair)
+	{
+		state.block.media_viewer.texture = (draw_texture_ref){0};
+		state.block.media_viewer.size = (ld_size){0};
+		state.block.media_viewer.pending = 1u;
 	}
 	const iw3_image* other = has_frames ? pair_video_frames[1] : comparison ? state.comparison_image : NULL;
 	if (other != state.comparison_tex_image)
@@ -3476,10 +3699,6 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 	{
 		viewer->overlay = photo_compare && viewer->texture.generation != 0 && viewer->other.generation != 0;
 		viewer->hold_cursor = UI_CURSOR_SIZE_H;
-		if (!viewer->overlay)
-		{
-			viewer->hold = (ld_rectf){0};
-		}
 	}
 	if (entering_zoom)
 	{
@@ -3956,7 +4175,7 @@ void iw3_items_tick_zoom_nav(void)
 	{
 		iw3_zoom_nav_tick(&state.zoom_nav, &state.block.view, ID_ZOOM_VIEWER, &state.block.zoom_viewer);
 	}
-	if (sync_view_bounds(iw3_items_immersive_zoom(&state) || state.fullscreen_overlay))
+	if (sync_view_bounds(iw3_items_immersive_zoom(&state) || (state.fullscreen_overlay && !state.fullscreen_audio_key)))
 	{
 		iw3_items_rebuild_layout(state.view_state);
 		iw3_items_update_shown(state.view_state);
@@ -4063,7 +4282,11 @@ int32_t iw3_view_items_thumbnail_size(void)
 
 void iw3_view_items_set_splitter_position(iw3_view_state* s, int32_t position)
 {
-	state.splitter_position = position;
+	state.block.items_split.position = position > 0 ? (float)position : 0.0f;
+	if (ui_view_shown(&state.block.view))
+	{
+		ui_update(&state.block.view, ID_ITEMS_SPLIT);
+	}
 	iw3_items_rebuild_layout(s);
 }
 
@@ -4073,11 +4296,20 @@ int32_t iw3_view_items_splitter_position(void)
 	{
 		return (int32_t)llroundf(state.block.items_split.position);
 	}
-	return state.splitter_position;
+	return -1;
 }
 
 void iw3_view_items_set_properties_visible(iw3_view_state* s, bool visible)
 {
+	if (state.fullscreen_audio_key != 0)
+	{
+		state.audio_details = visible;
+		state.block.media_scroll.scroll.offset.y = 0.0f;
+		iw3_items_rebuild_properties(s);
+		iw3_items_update_transport(s);
+		iw3_items_rebuild_layout(s);
+		return;
+	}
 	if (state.properties_expanded == visible && state.comparison_properties_expanded == visible)
 	{
 		return;
@@ -4089,7 +4321,7 @@ void iw3_view_items_set_properties_visible(iw3_view_state* s, bool visible)
 
 bool iw3_view_items_properties_visible(void)
 {
-	return state.properties_expanded;
+	return state.fullscreen_audio_key != 0 ? state.audio_details : state.properties_expanded;
 }
 
 void iw3_view_items_set_verbose_metadata(iw3_view_state* s, bool visible)
@@ -4560,7 +4792,7 @@ void iw3_view_items_clear_preview(void)
 	iw3_view_state* const s = items_vs();
 	clear_displayed_image(s);
 	iw3_zoom_view_state_fit(&state.primary_view.zoom);
-	state.block.media_scroll.scroll.offset = (ld_pointf){0.0f, 0.0f};
+	state.block.media_scroll.scroll.offset = (ui_scroll_point){0.0, 0.0};
 	iw3_items_rebuild_layout(s);
 }
 
@@ -4579,6 +4811,7 @@ void iw3_view_items_set_fullscreen(bool fullscreen)
 		state.fullscreen_strip_hidden = false;
 		state.block.media_scroll.scroll.offset.y = 0.0f;
 		state.block.media_scroll.control.flags |= UI_FOCUSABLE;
+		state.block.doc_expand.control.flags |= UI_CANCEL;
 		if (iw3_item_set_is_empty(&s->selected) && s->listing.order.count > 0)
 		{
 			iw3_view_items_select_next(s);
@@ -4588,6 +4821,7 @@ void iw3_view_items_set_fullscreen(bool fullscreen)
 	else
 	{
 		state.block.media_scroll.control.flags &= ~(uint32_t)UI_FOCUSABLE;
+		state.block.doc_expand.control.flags &= ~(uint64_t)UI_CANCEL;
 		const uint64_t auto_selected = state.fullscreen_auto_selected;
 		state.fullscreen_auto_selected = 0;
 		if (auto_selected != 0 && iw3_item_set_count(&s->selected) == 1 &&
@@ -4601,10 +4835,22 @@ void iw3_view_items_set_fullscreen(bool fullscreen)
 	iw3_items_update_transport(s);
 	iw3_items_rebuild_layout(s);
 	/* When the gallery hides, don't hand Enter to the first preview button. */
-	const uint32_t focus = state.fullscreen_overlay
-	                           ? state.block.fullscreen_media.shown == 1 ? ID_FULLSCREEN_VIDEO : ID_ZOOM_VIEWER
-	                       : fullscreen ? ID_MEDIA_SCROLL
-	                                    : ID_ITEMS_TILES;
+	uint32_t focus = fullscreen ? ID_MEDIA_SCROLL : ID_ITEMS_TILES;
+	if (state.fullscreen_overlay && state.fullscreen_audio_key == 0)
+	{
+		focus = state.block.fullscreen_media.shown == 1 ? ID_FULLSCREEN_VIDEO : ID_ZOOM_VIEWER;
+	}
+	else if (fullscreen && (state.block.below_section.control.flags & UI_HIDDEN) == 0)
+	{
+		switch (state.block.below_switch.shown)
+		{
+		case 1: focus = ID_BELOW_CODE; break;
+		case 2: focus = ID_BELOW_HEX; break;
+		case 3: focus = ID_BELOW_LIST; break;
+		case 4: focus = ID_DOC_MARKDOWN; break;
+		default: focus = ID_DOC_EXPAND; break;
+		}
+	}
 	(void)ui_focus(&state.block.view, focus);
 }
 
@@ -4796,6 +5042,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 	switch (e->type)
 	{
 	case UI_Q_PICTURE:
+		if (e->id == ID_VERBOSE_TREE) return iw3_items_handle_view_event(s, e, reply);
 		if ((e->id == ID_ITEMS_TILES || (e->id == ID_FULLSCREEN_STRIP && state.fullscreen_strip_bound)) && s != NULL)
 		{
 			iw3_item* item = iw3_listing_find(&s->listing, e->item);
@@ -4831,7 +5078,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 				return UI_DEFAULT;
 			}
 			char buf[256];
-			if (e->in.value == 0)
+			if (e->in.value == IW3_GALLERY_MODIFIED_FIELD - 1)
 			{
 				if (item->modified != 0)
 				{
@@ -4839,7 +5086,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 					return UI_ANSWERED;
 				}
 			}
-			else if (e->in.value == 1)
+			else if (e->in.value == IW3_GALLERY_TYPE_FIELD - 1)
 			{
 				(void)ui_reply_text(reply, item_kind_name(item->kind));
 				return UI_ANSWERED;
@@ -4864,10 +5111,17 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			const int32_t seconds = (int32_t)(fraction * (double)state.timeline_duration / IW3_TICKS_PER_SECOND);
 			(void)ui_reply_text(reply, iw3_format_duration(seconds, dd_slice_of(time, sizeof time)));
 			ui_reply_tooltip_anchor(reply, (ld_rectf){slider->pointer_at, b.y, 1.0f, b.height});
-			if (timeline_video_tex.generation != 0 &&
+			if (timeline_preview.wanted.key != 0 &&
 			    dd_string_eq(timeline_preview.wanted.paths[0], state.displayed_path))
 			{
-				ui_reply_picture(reply, timeline_video_tex, timeline_video_size);
+				if (timeline_video_tex.generation != 0)
+				{
+					ui_reply_picture(reply, timeline_video_tex, timeline_video_size);
+				}
+				else if (timeline_preview.busy)
+				{
+					ui_reply_pending(reply);
+				}
 			}
 			return UI_ANSWERED;
 		}
@@ -4928,12 +5182,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		{
 			const ui_paint_event* p = &e->in.paint;
 			draw_list_fill_rounded_rect(p->rec, p->pixels, (int32_t)lroundf(6.0f * p->scale),
-			                            draw_color_with_alpha(ui_color_draw(iw3_theme_current()->panel), 0.86f));
-			return UI_DONE;
-		}
-		if (e->id == ID_MEDIA_VIEWER)
-		{
-			paint_photo_compare_gap(view, &e->in.paint);
+			                            draw_color_with_alpha(ui_color_draw(iw3_theme_current()->panel), 0.80f));
 			return UI_DONE;
 		}
 		if (e->id == ID_ZOOM_VIEWER)
@@ -4953,7 +5202,8 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		}
 		if (e->id == ID_MEDIA_MONITOR)
 		{
-			if (s != NULL && !s->is_full_screen && state.displayed_kind == IW3_ITEM_AUDIO)
+			if (s != NULL && !s->is_full_screen &&
+			    (state.displayed_kind == IW3_ITEM_AUDIO || iw3_items_retro_in_place(&state)))
 			{
 				ui_canvas_state* const monitor = &state.block.media_monitor;
 				const float width = monitor->control.bounds.width;
@@ -4978,7 +5228,7 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		return UI_DEFAULT;
 
 	case UI_EV_POINTER:
-		if (state.fullscreen_overlay && e->in.input.kind == UI_IN_POINTER_MOVE &&
+		if (state.fullscreen_overlay && state.fullscreen_audio_key == 0 && e->in.input.kind == UI_IN_POINTER_MOVE &&
 		    (e->id == 0 || view->capture == e->id))
 		{
 			if (state.fullscreen_overlay_visible)
@@ -5117,6 +5367,10 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		if (e->id == IW3_TIMER_FULLSCREEN_REST)
 		{
 			fullscreen_timer(IW3_TIMER_FULLSCREEN_REST, 0);
+			if (state.fullscreen_audio_key != 0)
+			{
+				return UI_DONE;
+			}
 			if (state.fullscreen_overlay && fullscreen_has_capture())
 			{
 				fullscreen_timer(IW3_TIMER_FULLSCREEN_REST, IW3_FULLSCREEN_REST_MS);
@@ -5298,6 +5552,11 @@ static void items_activate(iw3_view_state* s, ld_size extent)
 	{
 		rebuild_sections_and_bind(s);
 		iw3_items_notify_selection(s);
+		/* A preview control can disappear as soon as the next selection starts loading. */
+		if (!s->is_full_screen && ui_view_shown(&state.block.view))
+		{
+			(void)ui_focus(&state.block.view, ID_ITEMS_TILES);
+		}
 	}
 }
 

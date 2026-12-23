@@ -14,6 +14,7 @@
 
 #include "media_edit.h"
 
+#include "files.h"
 #include "iw3_async.h"
 #include "libdesktop/draw/surface.h"
 #include "libdesktop/sys/file.h"
@@ -2954,6 +2955,7 @@ static void remux_source_clear_error(remux_source* self)
 typedef struct remux_destination
 {
 	sys_file file;
+	bool created;
 	uint64_t pos;
 	uint64_t read_pos;
 	AVIOContext* pb;
@@ -3177,7 +3179,7 @@ static bool remux_destination_create(remux_destination* self, dd_string path, dd
 
 	const sys_open_mode mode = {
 		.access = SYS_ACCESS_READ | SYS_ACCESS_WRITE,
-		.disposition = SYS_CREATE_ALWAYS,
+		.disposition = SYS_CREATE_NEW,
 		.share = SYS_SHARE_READ,
 		.sequential = false,
 	};
@@ -3186,6 +3188,7 @@ static bool remux_destination_create(remux_destination* self, dd_string path, dd
 		remux_destination_close(self);
 		return false;
 	}
+	self->created = true;
 
 	enum
 	{
@@ -4537,8 +4540,8 @@ static void remux_run(remux_ctx* ctx, dd_string source, dd_string destination, c
 	ctx->result.status = IW3_AV_REMUX_DONE;
 }
 
-iw3_av_remux_result iw3_av_remux(dd_string source, dd_string destination, const iw3_av_edits* edits,
-                                 const iw3_cancel* cancel, uint32_t cancel_gen)
+iw3_av_remux_result iw3_av_remux_stage(dd_string source, dd_string destination, dd_slice_u8 stage,
+                                       const iw3_av_edits* edits, const iw3_cancel* cancel, uint32_t cancel_gen)
 {
 	remux_ctx ctx;
 	memset(&ctx, 0, sizeof ctx);
@@ -4554,9 +4557,21 @@ iw3_av_remux_result iw3_av_remux(dd_string source, dd_string destination, const 
 	iw3_array_init(&ctx.awaits_key, sizeof(uint8_t));
 	iw3_array_init(&ctx.goes_on, sizeof(uint8_t));
 
-	if (edits != NULL)
+	char suffix_buf[40];
+	const dd_string suffix = iw3_unique_suffix(dd_slice_of(suffix_buf, sizeof suffix_buf));
+	const dd_string ext = sys_path_extension(destination);
+	const int n = snprintf((char*)stage.p, stage.len, "%.*s.iw3tmp.%.*s%.*s", (int)destination.len,
+	                       (const char*)destination.p, (int)suffix.len, (const char*)suffix.p, (int)ext.len,
+	                       (const char*)ext.p);
+	dd_string path = iw3_string_empty();
+	if (n <= 0 || (size_t)n >= stage.len || ext.len == 0)
 	{
-		remux_run(&ctx, source, destination, cancel, cancel_gen);
+		remux_fail(&ctx, "Choose a shorter filename with a supported media extension.");
+	}
+	else if (edits != NULL)
+	{
+		path = dd_string_make(stage.p, (size_t)n);
+		remux_run(&ctx, source, path, cancel, cancel_gen);
 	}
 	else
 	{
@@ -4574,6 +4589,10 @@ iw3_av_remux_result iw3_av_remux(dd_string source, dd_string destination, const 
 	av_dict_free(&ctx.options);
 	remux_destination_close(&ctx.out);
 	remux_source_close(&ctx.in);
+	if (ctx.out.created && ctx.result.status != IW3_AV_REMUX_DONE)
+	{
+		(void)sys_path_delete(path, NULL);
+	}
 	return ctx.result;
 }
 

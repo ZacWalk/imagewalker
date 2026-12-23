@@ -267,18 +267,7 @@ size_t iw3_rendered_audio_stream_read_at(iw3_rendered_audio_stream* stream, uint
 	{
 		return 0;
 	}
-
-	size_t done = 0;
-	while (done < out.len)
-	{
-		const size_t got = read_some(stream, offset + (uint64_t)done, dd_slice_of(out.p + done, out.len - done));
-		if (got == 0)
-		{
-			break;
-		}
-		done += got;
-	}
-	return done;
+	return read_some(stream, offset, out);
 }
 
 static uint64_t reader_size_cb(void* ctx)

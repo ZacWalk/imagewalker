@@ -14,6 +14,7 @@
 #include "app.h"
 #include "app_tools.h"
 #include "app_undo.h"
+#include "app_updates.h"
 #include "app_util.h"
 #include "model.h"
 #include "libdesktop/sys/sync.h"
@@ -85,7 +86,8 @@ typedef struct iw3_app_state
 	bool send_crash_reports;
 	bool first_run_today;
 	bool first_run_ever;
-	bool checking_for_updates;
+	bool update_pending;       /* Daily or interactive request in flight. */
+	bool checking_for_updates; /* The user is waiting for its answer. */
 	bool file_operation_active;
 	int32_t min_show_update_day;
 	char available_version[64];
@@ -131,6 +133,9 @@ typedef struct iw3_app_state
 	bool show_mode_bar;
 	uint32_t detail_kinds;
 	int32_t saved_splitter_pos;
+	int32_t edit_tools_width;
+	int32_t rename_tools_width;
+	int32_t convert_tools_width;
 
 	/* Other screen */
 	bool show_other_screen;
@@ -159,6 +164,10 @@ typedef struct iw3_app_state
 
 /* Returns the singleton app state. UI thread (atomic fields safe from any thread). */
 iw3_app_state* iw3_app_state_get(void);
+
+typedef iw3_update_check_result iw3_update_fetch(dd_string version, bool has_first_run, bool first_run_ever,
+                                                 bool include_environment);
+dd_status iw3_frame_queue_update_check(iw3_update_fetch* fetch);
 
 /* Updates status bar text/progress immediately. UI thread. */
 void iw3_frame_show_status(void);

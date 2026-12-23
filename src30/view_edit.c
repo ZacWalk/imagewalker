@@ -67,8 +67,6 @@ enum
 	IW3_EDIT_HISTOGRAM_PLOT_H = 60,
 	IW3_EDIT_HISTOGRAM_TRACK_H = 18,
 	IW3_EDIT_HISTOGRAM_PAD = 7,
-	IW3_EDIT_PANEL_WIDTH = 380,
-	IW3_EDIT_MEDIA_PANEL_WIDTH = 400,
 	IW3_EDIT_SCRUBBER_HEIGHT = 64
 };
 
@@ -163,7 +161,9 @@ enum
 	ID_EDIT_JXL_QUALITY,
 	ID_EDIT_JXL_LOSSLESS,
 	ID_EDIT_AVIF_QUALITY,
-	ID_EDIT_AVIF_LOSSLESS
+	ID_EDIT_AVIF_LOSSLESS,
+	ID_EDIT_SPLIT,
+	ID_EDIT_CARD_ICON
 };
 
 /* ---- Helpers ------------------------------------------------------------------------------------------------- */
@@ -715,6 +715,9 @@ typedef struct iw3_edit_view_block
 	ui_canvas_state scrubber_canvas;
 
 	ui_scroll_state panel_scroll;
+	ui_split_state split;
+	ui_box_state header;
+	ui_canvas_state info_icon;
 	ui_label_state card_title;
 	char card_title_buf[32];
 	ui_label_state card_desc;
@@ -806,6 +809,7 @@ typedef struct iw3_edit_view_block
 	ui_label_state hdr_notice_label;
 	char hdr_notice_buf[IW3_LINE_CAP];
 	ui_label_state backup_note_label;
+	char backup_note_buf[IW3_LINE_CAP];
 	ui_check_state index_first_check;
 	ui_check_state repair_check;
 	ui_box_state quality_group;
@@ -929,7 +933,8 @@ typedef struct iw3_edit_view_module
 	iw3_edit_save_action pending_action;
 	iw3_photo_edit_version pending_close_version;
 	uint64_t picker_token;
-	uint64_t photo_save_id;
+	uint64_t save_id;
+	uint64_t av_revision;
 	uint64_t photo_revision;
 	char pending_dst_path[IW3_PATH_CAP];
 	iw3_item pending_select_item;
@@ -1363,7 +1368,7 @@ static void edit_update_panel_visibility(void)
 			dd_slice_of(b->card_desc_buf, sizeof b->card_desc_buf),
 			av_edit
 				? iw3_cs(
-					  "Lossless editing: the video and sound are copied into a new file without being re-encoded, so nothing is lost - in the format of the file they came from where it can hold the result, or as MP4. Save keeps the original beside the edited file, and Save as with no changes writes a rebuilt copy. Nothing is written to disk until you save.")
+					  "Lossless editing: the video and sound are copied into a new file without being re-encoded, so nothing is lost - in the format of the file they came from where it can hold the result, or as MP4. Save replaces the original (recoverable with Undo), and Save as with no changes writes a rebuilt copy. Nothing is written to disk until you save.")
 				: iw3_cs("Space: play/pause. F7: mute/unmute. Left/Right: seek 5 seconds."));
 	}
 	else
@@ -1374,8 +1379,13 @@ static void edit_update_panel_visibility(void)
 			iw3_cs(
 				"Adjust the crop, rotation, perspective, and colour of a photo. Nothing is written to disk until you save."));
 	}
+	iw3_text_copy(dd_slice_of(b->backup_note_buf, sizeof b->backup_note_buf),
+	              av_edit
+	                  ? iw3_cs("Save replaces the original (recoverable with Undo). Save as writes a separate file.")
+	                  : iw3_cs("Save keeps the original beside the edited photo. Save as writes a separate file."));
 	ui_update(&b->view, ID_EDIT_CARD_TITLE);
 	ui_update(&b->view, ID_EDIT_CARD_DESC);
+	ui_update(&b->view, ID_EDIT_BACKUP_NOTE);
 
 	/* Photo sections */
 	ui_show(&b->view, ID_EDIT_GEO_GROUP, !is_av);
@@ -2049,7 +2059,11 @@ static void edit_start_playback(void)
 	{
 		iw3_av_player_set_picture_handler(g_edit.player, edit_av_on_picture, NULL);
 		const iw3_av_open_options opt = iw3_av_open_options_default(!g_edit.av_editing);
+		iw3_av_player_volume(g_edit.player, g_edit.av_edits.remove_audio
+		                                        ? 0.0f
+		                                        : (float)g_edit.block.media_volume_slider.value / 100.0f);
 		iw3_av_player_open(g_edit.player, g_edit.path, &opt);
+		iw3_av_player_turn(g_edit.player, g_edit.av_edits.quarter_turns);
 	}
 }
 
@@ -2078,14 +2092,18 @@ static void edit_push_av_undo(iw3_av_draft_snapshot before)
 static void edit_apply_av_draft(iw3_av_draft_snapshot next, bool record_undo)
 {
 	const iw3_av_draft_snapshot prev = edit_av_snapshot();
-	if (record_undo)
-	{
-		edit_push_av_undo(prev);
-	}
 	g_edit.av_edits.start = next.trim_start;
 	g_edit.av_edits.end = next.trim_end;
 	g_edit.av_edits.remove_audio = next.remove_sound;
 	g_edit.av_edits.quarter_turns = next.quarter_turns;
+	if (!av_draft_eq(prev, next))
+	{
+		++g_edit.av_revision;
+		if (record_undo)
+		{
+			edit_push_av_undo(prev);
+		}
+	}
 	if (g_edit.player != NULL)
 	{
 		if (prev.quarter_turns != next.quarter_turns)
@@ -2212,7 +2230,10 @@ typedef struct iw3_edit_save_task
 {
 	iw3_ui_parcel completion;
 	iw3_photo_edit_version photo_version;
-	uint64_t photo_save_id;
+	uint64_t save_id;
+	uint64_t av_revision;
+	uint64_t av_view;
+	uint32_t av_inspection;
 	bool delivery_refused;
 	bool is_av;
 	bool in_place;
@@ -2289,6 +2310,7 @@ static void edit_finish_action(iw3_edit_save_action action, dd_string saved_path
 		iw3_image_edits_init(&g_edit.edits);
 		memset(&g_edit.av_edits, 0, sizeof g_edit.av_edits);
 		iw3_view_state_set_view_mode(vs, IW3_VIEW_TYPE_ITEMS);
+		(void)iw3_frame_close_task();
 		break;
 	case IW3_EDIT_SAVE_SELECT_ITEM:
 		if (g_edit.has_pending_select_item)
@@ -2302,15 +2324,12 @@ static void edit_finish_action(iw3_edit_save_action action, dd_string saved_path
 
 static void edit_apply_save_result(iw3_edit_save_task* task)
 {
-	if (task->photo_save_id != 0 && task->photo_save_id != g_edit.photo_save_id)
+	if (task->save_id != g_edit.save_id)
 	{
 		free_edit_save(task);
 		return;
 	}
-	if (task->photo_save_id != 0)
-	{
-		g_edit.photo_save_id = 0;
-	}
+	g_edit.save_id = 0;
 	g_edit.saving = false;
 	iw3_dialog_status_close();
 	edit_populate_controls();
@@ -2321,8 +2340,25 @@ static void edit_apply_save_result(iw3_edit_save_task* task)
 		iw3_diagnostics_write(iw3_cs(task->warning));
 	}
 
-	if (task->photo_save_id != 0 && (!edit_photo_version_current(task->photo_version) ||
-	                                 !iw3_image_edits_eq(&task->photo_edits, &g_edit.edits) || task->delivery_refused))
+	if (task->is_av)
+	{
+		const bool current = g_edit.is_av_mode && g_edit.av_editing && task->av_view == g_edit.block.view.generation &&
+		                     !iw3_cancelled(&g_edit.metadata_cancel, task->av_inspection) &&
+		                     dd_string_eq(g_edit.path, iw3_cs(task->src_path));
+		if (!current || task->av_revision != g_edit.av_revision || task->delivery_refused)
+		{
+			if (current)
+			{
+				edit_start_playback();
+				edit_set_status(iw3_cs(task->success ? "Media saved. The current draft has been kept."
+				                                     : "Nothing was saved. The current draft has been kept."));
+			}
+			free_edit_save(task);
+			return;
+		}
+	}
+	if (!task->is_av && (!edit_photo_version_current(task->photo_version) ||
+	                     !iw3_image_edits_eq(&task->photo_edits, &g_edit.edits) || task->delivery_refused))
 	{
 		if (iw3_frame_active_view() == IW3_VIEW_TYPE_EDIT && !g_edit.is_av_mode)
 		{
@@ -2498,7 +2534,11 @@ static void edit_save_worker(void* block)
 
 	if (task->is_av)
 	{
-		if (iw3_cancelled(&g_edit.save_cancel, task->cancel_gen) || !iw3_matches_snapshot(src, &task->src_snapshot))
+		if (iw3_cancelled(&g_edit.save_cancel, task->cancel_gen))
+		{
+			task->av_result.status = IW3_AV_REMUX_CANCELLED;
+		}
+		else if (!iw3_matches_snapshot(src, &task->src_snapshot))
 		{
 			iw3_text_copy(dd_slice_of(task->error, sizeof task->error),
 			              iw3_cs("The input changed or the operation was cancelled. Nothing was saved."));
@@ -2511,8 +2551,9 @@ static void edit_save_worker(void* block)
 			const dd_string targets[1] = {dst};
 			char err_buf[IW3_LINE_CAP];
 			err_buf[0] = 0;
-			if (undo_hist != NULL && (journal == NULL || !iw3_undo_batch_protect(journal, (dd_view_string){targets, 1},
-			                                                                     dd_slice_of(err_buf, sizeof err_buf))))
+			if ((task->in_place || undo_hist != NULL) &&
+			    (journal == NULL ||
+			     !iw3_undo_batch_protect(journal, (dd_view_string){targets, 1}, dd_slice_of(err_buf, sizeof err_buf))))
 			{
 				iw3_text_copy(dd_slice_of(task->error, sizeof task->error),
 				              err_buf[0] != 0 ? iw3_cs(err_buf) : iw3_cs("Undo protection failed."));
@@ -2520,9 +2561,8 @@ static void edit_save_worker(void* block)
 			else
 			{
 				char staged[IW3_PATH_CAP];
-				snprintf(staged, sizeof staged, "%.*s.iw3-tmp", (int)dst.len, (const char*)dst.p);
-				task->av_result = iw3_av_remux(src, iw3_cs(staged), &task->av_edits, &g_edit.save_cancel,
-				                               task->cancel_gen);
+				task->av_result = iw3_av_remux_stage(src, dst, dd_slice_of(staged, sizeof staged), &task->av_edits,
+				                                     &g_edit.save_cancel, task->cancel_gen);
 				if (task->av_result.status == IW3_AV_REMUX_DONE)
 				{
 					uint8_t digest[32];
@@ -2531,9 +2571,14 @@ static void edit_save_worker(void* block)
 					    !iw3_file_digest(src, &g_edit.save_cancel, task->cancel_gen, digest) ||
 					    memcmp(digest, task->src_digest, 32) != 0 ||
 					    (journal != NULL && !iw3_undo_batch_validate_before(journal, (dd_view_string){targets, 1},
-					                                                        dd_slice_of(err_buf, sizeof err_buf))))
+					                                                        dd_slice_of(err_buf, sizeof err_buf))) ||
+					    iw3_cancelled(&g_edit.save_cancel, task->cancel_gen))
 					{
 						sys_path_delete(iw3_cs(staged), NULL);
+						if (iw3_cancelled(&g_edit.save_cancel, task->cancel_gen))
+						{
+							task->av_result.status = IW3_AV_REMUX_CANCELLED;
+						}
 						iw3_text_copy(dd_slice_of(task->error, sizeof task->error),
 						              err_buf[0] != 0 ? iw3_cs(err_buf)
 						                              : iw3_cs("The input changed or the operation was cancelled."));
@@ -2561,7 +2606,6 @@ static void edit_save_worker(void* block)
 				}
 				else
 				{
-					sys_path_delete(iw3_cs(staged), NULL);
 					iw3_text_copy(dd_slice_of(task->error, sizeof task->error), iw3_cs(task->av_result.error));
 				}
 			}
@@ -2579,15 +2623,8 @@ static void edit_save_worker(void* block)
 
 	if (iw3_ui_post(edit_save_ui, IW3_PAYLOAD(task)) != DD_OK)
 	{
-		if (task->photo_save_id != 0)
-		{
-			task->delivery_refused = true;
-			iw3_ui_post_parcel(&task->completion, edit_save_ui_after_refusal);
-		}
-		else
-		{
-			free_edit_save(task);
-		}
+		task->delivery_refused = true;
+		iw3_ui_post_parcel(&task->completion, edit_save_ui_after_refusal);
 	}
 }
 
@@ -2694,8 +2731,8 @@ static bool edit_start_photo_save(dd_string dst, bool in_place, iw3_edit_save_ac
 	}
 
 	task->photo_version = edit_photo_version();
-	task->photo_save_id = ++s_edit_request_id;
-	g_edit.photo_save_id = task->photo_save_id;
+	task->save_id = ++s_edit_request_id;
+	g_edit.save_id = task->save_id;
 	g_edit.saving = true;
 	edit_populate_controls();
 	char st_buf[IW3_LINE_CAP];
@@ -2706,7 +2743,7 @@ static bool edit_start_photo_save(dd_string dst, bool in_place, iw3_edit_save_ac
 
 	if (iw3_async_post_owned(IW3_QUEUE_TASK, edit_save_worker, task, free_edit_save) != DD_OK)
 	{
-		g_edit.photo_save_id = 0;
+		g_edit.save_id = 0;
 		g_edit.saving = false;
 		iw3_dialog_status_close();
 		edit_populate_controls();
@@ -2719,8 +2756,16 @@ static bool edit_start_photo_save(dd_string dst, bool in_place, iw3_edit_save_ac
 
 static bool edit_start_media_save(dd_string dst, bool in_place, iw3_edit_save_action next_action)
 {
-	if (!iw3_edit_view_edits_av() || !g_edit.has_source_snapshot || !g_edit.has_source_digest)
+	if (g_edit.saving || !iw3_edit_view_edits_av() || !g_edit.has_source_snapshot || !g_edit.has_source_digest)
 	{
+		return false;
+	}
+	if (in_place && iw3_undo_history_instance() == NULL)
+	{
+		iw3_dialog_message(
+			IW3_ICON_ERROR, iw3_cs("Edit media"),
+			iw3_cs("Session Undo is unavailable. The original was not replaced. Use Save As to save a copy."), NULL,
+			NULL);
 		return false;
 	}
 	iw3_file_snapshot dst_snap;
@@ -2733,19 +2778,19 @@ static bool edit_start_media_save(dd_string dst, bool in_place, iw3_edit_save_ac
 		                   NULL, NULL);
 		return false;
 	}
-	if (g_edit.player != NULL)
-	{
-		iw3_av_player_destroy(g_edit.player);
-		g_edit.player = NULL;
-	}
-
 	iw3_edit_save_task* task = (iw3_edit_save_task*)dd_alloc(iw3_alloc(), sizeof *task);
 	if (task == NULL)
 	{
+		edit_set_status(iw3_cs("Not enough memory to save. The draft has been kept."));
 		return false;
 	}
 	memset(task, 0, sizeof *task);
 	task->is_av = true;
+	task->save_id = ++s_edit_request_id;
+	g_edit.save_id = task->save_id;
+	task->av_revision = g_edit.av_revision;
+	task->av_view = g_edit.block.view.generation;
+	task->av_inspection = g_edit.metadata_cancel_gen;
 	task->in_place = in_place;
 	iw3_text_copy(dd_slice_of(task->src_path, sizeof task->src_path), g_edit.path);
 	iw3_text_copy(dd_slice_of(task->dst_path, sizeof task->dst_path), dst);
@@ -2760,6 +2805,10 @@ static bool edit_start_media_save(dd_string dst, bool in_place, iw3_edit_save_ac
 	g_edit.save_cancel_gen = task->cancel_gen;
 	task->av_result.repairs.ended_at = -1.0;
 
+	iw3_av_player_destroy(g_edit.player);
+	g_edit.player = NULL;
+	edit_release_tex(&g_edit.video_texture);
+	g_edit.video_frame_gen = 0;
 	g_edit.saving = true;
 	edit_populate_controls();
 	char st_buf[IW3_LINE_CAP];
@@ -2770,8 +2819,12 @@ static bool edit_start_media_save(dd_string dst, bool in_place, iw3_edit_save_ac
 
 	if (iw3_async_post_owned(IW3_QUEUE_TASK, edit_save_worker, task, free_edit_save) != DD_OK)
 	{
+		g_edit.save_id = 0;
 		g_edit.saving = false;
 		iw3_dialog_status_close();
+		edit_populate_controls();
+		edit_start_playback();
+		edit_set_status(iw3_cs("Could not start saving. The draft has been kept."));
 		return false;
 	}
 	return true;
@@ -2816,7 +2869,6 @@ static void edit_start_save_as_dialog(iw3_edit_save_action after_select, dd_stri
 	pf_file_dialog dlg;
 	memset(&dlg, 0, sizeof dlg);
 	dlg.kind = PF_DIALOG_SAVE;
-	dlg.flags = PF_DIALOG_OVERWRITE_PROMPT;
 	dlg.window = IW3_WINDOW_MAIN;
 	dlg.view = &g_edit.block.view;
 	g_edit.picker_token = ++s_edit_request_id;
@@ -2901,6 +2953,8 @@ static void edit_on_unsaved_choice(void* ctx, uint32_t button)
 	}
 	else if (button == IW3_DIALOG_NO)
 	{
+		iw3_image_edits_init(&g_edit.edits);
+		memset(&g_edit.av_edits, 0, sizeof g_edit.av_edits);
 		edit_finish_action(action, g_edit.path);
 	}
 	else
@@ -3004,6 +3058,9 @@ void iw3_edit_view_set_photo(dd_string path)
 void iw3_edit_view_open_media(dd_string path, bool edit)
 {
 	edit_ensure_init();
+	++g_edit.load_generation;
+	g_edit.loading = false;
+	++g_edit.av_revision;
 	if (g_edit.player != NULL)
 	{
 		iw3_av_player_destroy(g_edit.player);
@@ -3157,7 +3214,7 @@ void iw3_edit_view_save_as(void)
 	}
 	if (!g_edit.is_av_mode && !edit_can_save(g_edit.path))
 	{
-		g_edit.pending_action = IW3_EDIT_SAVE_NONE;
+		g_edit.pending_action = IW3_EDIT_SAVE_AS;
 		edit_on_fallback_confirm(NULL, IW3_DIALOG_OK);
 		return;
 	}
@@ -3456,6 +3513,16 @@ void iw3_edit_view_auto_document(void)
 	edit_commit_photo_change(&prev, 0);
 }
 
+bool iw3_edit_view_save_media_copy_for_tests(dd_string path)
+{
+	return edit_start_media_save(path, false, IW3_EDIT_SAVE_AS);
+}
+
+const iw3_playback_status* iw3_edit_view_playback_for_tests(void)
+{
+	return iw3_av_player_status(g_edit.player);
+}
+
 void iw3_edit_view_set_av_plan_for_tests(const iw3_av_edit_plan* plan)
 {
 	edit_ensure_init();
@@ -3633,8 +3700,7 @@ static void edit_draw_text(const ui_paint_event* p, draw_text_style style, dd_st
 	const draw_text_layout* layout = NULL;
 	if (draw_text_layout_build(p->text, p->scratch, font, style, text, w, h, &layout) == DD_OK && layout != NULL)
 	{
-		const int32_t y = px.top + (h - layout->extent.height) / 2;
-		draw_list_text(p->rec, layout, (ld_point){px.left, y}, colour, (draw_highlight_view){NULL, 0});
+		draw_list_text(p->rec, layout, (ld_point){px.left, px.top}, colour, (draw_highlight_view){NULL, 0});
 	}
 }
 
@@ -3722,14 +3788,24 @@ static void edit_paint_strip_rails(const ui_paint_event* p, size_t capacity)
 	const ui_theme* theme = iw3_theme_current();
 	const ld_rect photo = scale_rect(g_edit.photo_bounds, p->scale);
 	const int32_t width = rect_w(photo);
-	const int32_t gap = (int32_t)lroundf((float)width * 0.07f);
+	const int32_t gap = (int32_t)lroundf((float)width * 0.03f);
 	const int32_t y = photo.bottom;
-	draw_list_fill_rect(p->rec, rect_xywh(photo.left + gap, y, width - 2 * gap, 1), ui_color_draw(theme->divider));
 	const bool resize_hot = g_edit.strip_resize_hot || g_edit.strip_resizing;
-	const int32_t grip = min_i32(width, (int32_t)lroundf((float)theme->metrics.scroll_thumb * p->scale));
-	const int32_t thick = max_i32(1, (int32_t)lroundf((resize_hot ? 7.0f : 3.0f) * p->scale));
-	draw_list_fill_rounded_rect(p->rec, rect_xywh(photo.left + (width - grip) / 2, y - thick / 2, grip, thick),
-	                            thick / 2, ui_color_draw(resize_hot ? theme->scroll_thumb_hover : theme->scroll_thumb));
+	const int32_t centre = photo.left + width / 2;
+	const int32_t step = max_i32(1, (int32_t)lroundf(6.0f * p->scale));
+	const int32_t half = max_i32(1, (int32_t)((resize_hot ? 4.5f : 3.0f) * p->scale * 0.5f));
+	const int32_t size = 2 * half + 1;
+	const int32_t length = width / 2 - gap - 2 * step;
+	if (length > 0)
+	{
+		draw_list_fill_rect(p->rec, rect_xywh(photo.left + gap, y, length, 1), ui_color_draw(theme->divider));
+		draw_list_fill_rect(p->rec, rect_xywh(centre + 2 * step, y, length, 1), ui_color_draw(theme->divider));
+	}
+	for (int32_t i = -1; i <= 1; ++i)
+	{
+		draw_list_fill_rounded_rect(p->rec, rect_xywh(centre + i * step - half, y - half, size, size), half + 1,
+		                            ui_color_draw(resize_hot ? theme->scroll_thumb_hover : theme->scroll_thumb));
+	}
 
 	ld_rect thumb = scale_rect(edit_strip_thumb(capacity), p->scale);
 	if (rect_w(thumb) > 0)
@@ -4332,7 +4408,7 @@ static const iw3_view_bars* edit_bars(iw3_view_state* s)
 {
 	(void)s;
 	static iw3_view_bars bars;
-	if (iw3_frame_active_view() == IW3_VIEW_TYPE_MEDIA_EDIT)
+	if (iw3_frame_active_view() == IW3_VIEW_TYPE_MEDIA_EDIT || g_edit.is_av_mode)
 	{
 		static const iw3_bar_entry av_cmds[5] = {
 			{IW3_CMD_PLAY, 0},         {IW3_CMD_EDIT_UNDO, 0}, {IW3_CMD_TASK_CANCEL, 0},
@@ -4429,8 +4505,8 @@ static bool edit_key_down(iw3_view_state* s, uint16_t key, uint16_t mods)
 			}
 			return true;
 		}
-		const bool back = (key == UI_KEY_LEFT || key == ',');
-		if ((back || key == UI_KEY_RIGHT || key == '.') && !ctrl && !alt && !shift && g_edit.player != NULL)
+		const bool back = (key == UI_KEY_LEFT || key == UI_KEY_COMMA);
+		if ((back || key == UI_KEY_RIGHT || key == UI_KEY_PERIOD) && !ctrl && !alt && !shift && g_edit.player != NULL)
 		{
 			const int64_t step = (int64_t)5 * IW3_TICKS_PER_SECOND;
 			const int64_t dur = g_edit.av_editing
@@ -4678,6 +4754,10 @@ static bool edit_photo_canvas_pointer(const ui_input* in)
 static uint32_t edit_view_fn(void* app, ui_view* view, const ui_event* e, ui_reply* reply)
 {
 	(void)app;
+	if (iw3_frame_task_event(view, e, IW3_VIEW_TYPE_EDIT))
+	{
+		return UI_DONE;
+	}
 
 	switch (e->type)
 	{
@@ -4965,12 +5045,20 @@ static uint32_t edit_view_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 		}
 		if (e->id == ID_EDIT_INDEX_FIRST_CHECK)
 		{
+			if (g_edit.media_index_first != (e->in.value != 0))
+			{
+				++g_edit.av_revision;
+			}
 			g_edit.media_index_first = (e->in.value != 0);
 			edit_persist_options();
 			return UI_DONE;
 		}
 		if (e->id == ID_EDIT_REPAIR_CHECK)
 		{
+			if (g_edit.media_repair != (e->in.value != 0))
+			{
+				++g_edit.av_revision;
+			}
 			g_edit.media_repair = (e->in.value != 0);
 			edit_persist_options();
 			iw3_frame_invalidate_view(IW3_VIEW_INVALID_COMMAND_STATE);
@@ -5122,12 +5210,14 @@ static uint32_t edit_view_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 /* ---- View Definition ----------------------------------------------------------------------------------------- */
 
 static const ui_def edit_view_def[] = {
-	{.kind = UI_DOCK, .children = 2, .gap = 0},
-	{.kind = UI_SWITCH,
-     .id = ID_EDIT_MAIN_SWITCH,
+	{.kind = UI_SPLIT,
      .children = 2,
-     .dock = UI_FILL,
-     .state = offsetof(iw3_edit_view_block, main_switch)},
+     .id = ID_EDIT_SPLIT,
+     .state = offsetof(iw3_edit_view_block, split),
+     .style = UI_SPLIT_ROW,
+     .flags = UI_SPLIT_RATIO,
+     .min = 260.0},
+	{.kind = UI_SWITCH, .id = ID_EDIT_MAIN_SWITCH, .children = 2, .state = offsetof(iw3_edit_view_block, main_switch)},
 	{.kind = UI_CANVAS,
      .id = ID_EDIT_CANVAS,
      .grow = 1,
@@ -5150,18 +5240,30 @@ static const ui_def edit_view_def[] = {
 	{.kind = UI_SCROLL,
      .id = ID_EDIT_PANEL_SCROLL,
      .children = 1,
-     .dock = UI_RIGHT,
-     .width = IW3_EDIT_PANEL_WIDTH,
      .state = offsetof(iw3_edit_view_block, panel_scroll),
-     .style = UI_SCROLL_VERTICAL,
-     .flags = UI_PANEL},
-	{.kind = UI_COLUMN, .children = 12, .pad = 12, .gap = 8},
+     .style = UI_SCROLL_VERTICAL},
+	{.kind = UI_COLUMN, .children = 11, .pad = 12, .gap = 8},
+	{.kind = UI_COLUMN,
+     .children = 2,
+     .pad = 8,
+     .gap = 4,
+     .flags = UI_PANEL,
+     .state = offsetof(iw3_edit_view_block, header)},
+	{.kind = UI_ROW, .children = 2, .gap = 8},
+	{.kind = UI_CANVAS,
+     .id = ID_EDIT_CARD_ICON,
+     .width = 36,
+     .height = 36,
+     .icon = IW3_ICON_EDIT,
+     .state = offsetof(iw3_edit_view_block, info_icon)},
 	{.kind = UI_LABEL,
      .id = ID_EDIT_CARD_TITLE,
+     .grow = 1,
+     .style = UI_TEXT_HEADING,
+     .flags = UI_WRAP,
      .state = offsetof(iw3_edit_view_block, card_title),
      .buffer = offsetof(iw3_edit_view_block, card_title_buf),
-     .capacity = (uint32_t)sizeof(((iw3_edit_view_block*)0)->card_title_buf),
-     .icon = IW3_ICON_EDIT},
+     .capacity = (uint32_t)sizeof(((iw3_edit_view_block*)0)->card_title_buf)},
 	{.kind = UI_LABEL,
      .id = ID_EDIT_CARD_DESC,
      .state = offsetof(iw3_edit_view_block, card_desc),
@@ -5186,6 +5288,7 @@ static const ui_def edit_view_def[] = {
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[1])},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_STRAIGHTEN_SLIDER,
+     .text = DD_STR("Angle"),
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, straighten_slider),
      .min = -449.0,
@@ -5193,6 +5296,7 @@ static const ui_def edit_view_def[] = {
      .step = 1.0},
 	{.kind = UI_EDIT,
      .id = ID_EDIT_STRAIGHTEN_EDIT,
+     .text = DD_STR("Angle value"),
      .width = 52,
      .state = offsetof(iw3_edit_view_block, straighten_edit),
      .buffer = offsetof(iw3_edit_view_block, straighten_buf),
@@ -5203,6 +5307,7 @@ static const ui_def edit_view_def[] = {
 	{.kind = UI_ROW, .children = 2, .gap = 6},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_PERSP_H_SLIDER,
+     .text = DD_STR("Horizontal perspective"),
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, persp_h_slider),
      .min = -60.0,
@@ -5210,6 +5315,7 @@ static const ui_def edit_view_def[] = {
      .step = 1.0},
 	{.kind = UI_EDIT,
      .id = ID_EDIT_PERSP_H_EDIT,
+     .text = DD_STR("Horizontal perspective value"),
      .width = 52,
      .state = offsetof(iw3_edit_view_block, persp_h_edit),
      .buffer = offsetof(iw3_edit_view_block, persp_h_buf),
@@ -5220,6 +5326,7 @@ static const ui_def edit_view_def[] = {
 	{.kind = UI_ROW, .children = 2, .gap = 6},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_PERSP_V_SLIDER,
+     .text = DD_STR("Vertical perspective"),
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, persp_v_slider),
      .min = -60.0,
@@ -5227,6 +5334,7 @@ static const ui_def edit_view_def[] = {
      .step = 1.0},
 	{.kind = UI_EDIT,
      .id = ID_EDIT_PERSP_V_EDIT,
+     .text = DD_STR("Vertical perspective value"),
      .width = 52,
      .state = offsetof(iw3_edit_view_block, persp_v_edit),
      .buffer = offsetof(iw3_edit_view_block, persp_v_buf),
@@ -5261,13 +5369,13 @@ static const ui_def edit_view_def[] = {
      .state = offsetof(iw3_edit_view_block, perspective_btn),
      .icon = IW3_ICON_CORNERS,
      .style = UI_BUTTON_TOGGLE,
-     .flags = UI_TOOLTIP},
+     .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY},
 	{.kind = UI_BUTTON,
      .id = ID_EDIT_CROP_BTN,
      .state = offsetof(iw3_edit_view_block, crop_btn),
      .icon = IW3_ICON_CROP,
      .style = UI_BUTTON_TOGGLE,
-     .flags = UI_TOOLTIP},
+     .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY},
 	{.kind = UI_BUTTON,
      .id = ID_EDIT_RESET_CROP_BTN,
      .state = offsetof(iw3_edit_view_block, reset_crop_btn),
@@ -5303,6 +5411,7 @@ static const ui_def edit_view_def[] = {
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[5])},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_VIBRANCE_SLIDER,
+     .text = DD_STR("Vibrance"),
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, vibrance_slider),
      .min = -100.0,
@@ -5310,6 +5419,7 @@ static const ui_def edit_view_def[] = {
      .step = 1.0},
 	{.kind = UI_EDIT,
      .id = ID_EDIT_VIBRANCE_EDIT,
+     .text = DD_STR("Vibrance value"),
      .width = 52,
      .state = offsetof(iw3_edit_view_block, vibrance_edit),
      .buffer = offsetof(iw3_edit_view_block, vibrance_buf),
@@ -5321,6 +5431,7 @@ static const ui_def edit_view_def[] = {
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[6])},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_DARKS_SLIDER,
+     .text = DD_STR("Darks"),
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, darks_slider),
      .min = -100.0,
@@ -5328,6 +5439,7 @@ static const ui_def edit_view_def[] = {
      .step = 1.0},
 	{.kind = UI_EDIT,
      .id = ID_EDIT_DARKS_EDIT,
+     .text = DD_STR("Darks value"),
      .width = 52,
      .state = offsetof(iw3_edit_view_block, darks_edit),
      .buffer = offsetof(iw3_edit_view_block, darks_buf),
@@ -5339,6 +5451,7 @@ static const ui_def edit_view_def[] = {
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[7])},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_MIDTONES_SLIDER,
+     .text = DD_STR("Midtones"),
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, midtones_slider),
      .min = -100.0,
@@ -5346,6 +5459,7 @@ static const ui_def edit_view_def[] = {
      .step = 1.0},
 	{.kind = UI_EDIT,
      .id = ID_EDIT_MIDTONES_EDIT,
+     .text = DD_STR("Midtones value"),
      .width = 52,
      .state = offsetof(iw3_edit_view_block, midtones_edit),
      .buffer = offsetof(iw3_edit_view_block, midtones_buf),
@@ -5357,6 +5471,7 @@ static const ui_def edit_view_def[] = {
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[8])},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_LIGHTS_SLIDER,
+     .text = DD_STR("Lights"),
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, lights_slider),
      .min = -100.0,
@@ -5364,6 +5479,7 @@ static const ui_def edit_view_def[] = {
      .step = 1.0},
 	{.kind = UI_EDIT,
      .id = ID_EDIT_LIGHTS_EDIT,
+     .text = DD_STR("Lights value"),
      .width = 52,
      .state = offsetof(iw3_edit_view_block, lights_edit),
      .buffer = offsetof(iw3_edit_view_block, lights_buf),
@@ -5375,6 +5491,7 @@ static const ui_def edit_view_def[] = {
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[9])},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_CONTRAST_SLIDER,
+     .text = DD_STR("Contrast"),
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, contrast_slider),
      .min = -100.0,
@@ -5382,6 +5499,7 @@ static const ui_def edit_view_def[] = {
      .step = 1.0},
 	{.kind = UI_EDIT,
      .id = ID_EDIT_CONTRAST_EDIT,
+     .text = DD_STR("Contrast value"),
      .width = 52,
      .state = offsetof(iw3_edit_view_block, contrast_edit),
      .buffer = offsetof(iw3_edit_view_block, contrast_buf),
@@ -5393,6 +5511,7 @@ static const ui_def edit_view_def[] = {
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[10])},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_BRIGHTNESS_SLIDER,
+     .text = DD_STR("Brightness"),
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, brightness_slider),
      .min = -100.0,
@@ -5400,6 +5519,7 @@ static const ui_def edit_view_def[] = {
      .step = 1.0},
 	{.kind = UI_EDIT,
      .id = ID_EDIT_BRIGHTNESS_EDIT,
+     .text = DD_STR("Brightness value"),
      .width = 52,
      .state = offsetof(iw3_edit_view_block, brightness_edit),
      .buffer = offsetof(iw3_edit_view_block, brightness_buf),
@@ -5411,6 +5531,7 @@ static const ui_def edit_view_def[] = {
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[11])},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_SATURATION_SLIDER,
+     .text = DD_STR("Saturation"),
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, saturation_slider),
      .min = -100.0,
@@ -5418,6 +5539,7 @@ static const ui_def edit_view_def[] = {
      .step = 1.0},
 	{.kind = UI_EDIT,
      .id = ID_EDIT_SATURATION_EDIT,
+     .text = DD_STR("Saturation value"),
      .width = 52,
      .state = offsetof(iw3_edit_view_block, saturation_edit),
      .buffer = offsetof(iw3_edit_view_block, saturation_buf),
@@ -5429,6 +5551,7 @@ static const ui_def edit_view_def[] = {
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[12])},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_TEMPERATURE_SLIDER,
+     .text = DD_STR("Temperature"),
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, temperature_slider),
      .min = -100.0,
@@ -5436,6 +5559,7 @@ static const ui_def edit_view_def[] = {
      .step = 1.0},
 	{.kind = UI_EDIT,
      .id = ID_EDIT_TEMPERATURE_EDIT,
+     .text = DD_STR("Temperature value"),
      .width = 52,
      .state = offsetof(iw3_edit_view_block, temperature_edit),
      .buffer = offsetof(iw3_edit_view_block, temperature_buf),
@@ -5447,6 +5571,7 @@ static const ui_def edit_view_def[] = {
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[13])},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_TINT_SLIDER,
+     .text = DD_STR("Tint"),
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, tint_slider),
      .min = -100.0,
@@ -5454,6 +5579,7 @@ static const ui_def edit_view_def[] = {
      .step = 1.0},
 	{.kind = UI_EDIT,
      .id = ID_EDIT_TINT_EDIT,
+     .text = DD_STR("Tint value"),
      .width = 52,
      .state = offsetof(iw3_edit_view_block, tint_edit),
      .buffer = offsetof(iw3_edit_view_block, tint_buf),
@@ -5532,6 +5658,7 @@ static const ui_def edit_view_def[] = {
      .capacity = (uint32_t)sizeof(((iw3_edit_view_block*)0)->media_seek_buf)},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_MEDIA_SEEK_SLIDER,
+     .text = DD_STR("Seek"),
      .state = offsetof(iw3_edit_view_block, media_seek_slider),
      .min = 0.0,
      .max = 1000.0,
@@ -5546,6 +5673,7 @@ static const ui_def edit_view_def[] = {
 	/* Media Volume & Sound */
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_MEDIA_VOLUME_SLIDER,
+     .text = DD_STR("Volume"),
      .state = offsetof(iw3_edit_view_block, media_volume_slider),
      .min = 0.0,
      .max = 100.0,
@@ -5569,17 +5697,17 @@ static const ui_def edit_view_def[] = {
 	{.kind = UI_BUTTON,
      .id = ID_EDIT_TURN_LEFT,
      .state = offsetof(iw3_edit_view_block, turn_left_btn),
-     .text = DD_STR("Rotate left"),
+     .text = DD_STR("Left"),
      .icon = IW3_ICON_ROTATE_ANTICLOCKWISE},
 	{.kind = UI_BUTTON,
      .id = ID_EDIT_TURN_RIGHT,
      .state = offsetof(iw3_edit_view_block, turn_right_btn),
-     .text = DD_STR("Rotate right"),
+     .text = DD_STR("Right"),
      .icon = IW3_ICON_ROTATE_CLOCKWISE},
 	{.kind = UI_BUTTON,
      .id = ID_EDIT_TURN_RESET,
      .state = offsetof(iw3_edit_view_block, turn_reset_btn),
-     .text = DD_STR("Reset rotation"),
+     .text = DD_STR("Reset"),
      .icon = IW3_ICON_UNDO},
 
 	/* Save options */
@@ -5602,7 +5730,8 @@ static const ui_def edit_view_def[] = {
 	{.kind = UI_LABEL,
      .id = ID_EDIT_BACKUP_NOTE,
      .state = offsetof(iw3_edit_view_block, backup_note_label),
-     .text = DD_STR("Save keeps the original beside the edited photo. Save as writes a separate file."),
+     .buffer = offsetof(iw3_edit_view_block, backup_note_buf),
+     .capacity = (uint32_t)sizeof(((iw3_edit_view_block*)0)->backup_note_buf),
      .flags = UI_WRAP},
 	{.kind = UI_CHECK,
      .id = ID_EDIT_INDEX_FIRST_CHECK,

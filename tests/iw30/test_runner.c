@@ -100,6 +100,7 @@ static const dd_test_case iw3_all_cases[] = {
 	{"window_bars", iw3_test_window_bars},
 	{"title_path_completions", iw3_test_title_path_completions},
 	{"updates", iw3_test_updates},
+	{"update_completion", iw3_test_update_completion},
 	{"crash_reports", iw3_test_crash_reports},
 	{"breadcrumbs", iw3_test_breadcrumbs},
 	{"item_count", iw3_test_item_count},
@@ -133,6 +134,7 @@ static const dd_test_case iw3_all_cases[] = {
 	{"view_list_completion", iw3_test_view_list_completion},
 	{"file_services", iw3_test_file_services},
 	{"media", iw3_test_media},
+	{"audio_visualizer", iw3_test_audio_visualizer},
 	{"subtitle_sidecar_offers", iw3_test_subtitle_sidecar_offers},
 	{"rename_tokens", iw3_test_rename_tokens},
 	{"convert_sizing", iw3_test_convert_sizing},
@@ -360,6 +362,10 @@ int iw3_test_run_isolated(const char* name)
 {
 	static const dd_test_case allowed[] = {
 		{"async_ownership", iw3_test_async_ownership},
+		{"audio_visualizer", iw3_test_audio_visualizer},
+		{"convert_sizing", iw3_test_convert_sizing},
+		{"crash_delivery", iw3_test_crash_delivery},
+		{"update_completion", iw3_test_update_completion},
 		{"details_picture_fallback", iw3_test_details_picture_fallback},
 		{"thumbnail_cache_bounds", iw3_test_thumbnail_cache_bounds},
 		{"dialog_chooser_input", iw3_test_dialog_chooser_input},
@@ -367,6 +373,8 @@ int iw3_test_run_isolated(const char* name)
 		{"dialog_preview_strip", iw3_test_dialog_preview_strip},
 		{"dialog_view_definitions", iw3_test_dialog_view_definitions},
 		{"edit_command_preview", iw3_test_edit_command_preview},
+		{"edit_panel", iw3_test_edit_panel},
+		{"media_stage", iw3_test_media_stage},
 		{"frame_keyboard_routing", iw3_test_frame_keyboard_routing},
 		{"frame_view_definitions", iw3_test_frame_view_definitions},
 		{"items_details_headers", iw3_test_items_details_headers},
@@ -375,12 +383,15 @@ int iw3_test_run_isolated(const char* name)
 		{"items_minimap_tooltip", iw3_test_items_minimap_tooltip},
 		{"items_normal_media", iw3_test_items_normal_media},
 		{"items_photo_compare_hold", iw3_test_items_photo_compare_hold},
+		{"items_scrollbar_map", iw3_test_items_scrollbar_map},
+		{"mode_bar", iw3_test_mode_bar},
 		{"presentation_audio", iw3_test_presentation_audio},
 		{"presentation_video", iw3_test_presentation_video},
 		{"scheduler_disposal", iw3_test_scheduler_disposal},
 		{"subtitle_sidecar_offers", iw3_test_subtitle_sidecar_offers},
 		{"title_path_completions", iw3_test_title_path_completions},
 		{"view_list_completion", iw3_test_view_list_completion},
+		{"window_bars", iw3_test_window_bars},
 	};
 	for (size_t i = 0; i < sizeof allowed / sizeof allowed[0]; ++i)
 	{
@@ -393,12 +404,12 @@ int iw3_test_run_isolated(const char* name)
 		}
 	}
 	iw3_test_emit_cstr(
-		"Use -test-isolated:<case> alone, with async_ownership, details_picture_fallback, thumbnail_cache_bounds, dialog_chooser_input, "
-		"dialog_picker_results, dialog_preview_strip, dialog_view_definitions, edit_command_preview, frame_keyboard_routing, "
+		"Use -test-isolated:<case> alone, with async_ownership, audio_visualizer, convert_sizing, crash_delivery, details_picture_fallback, thumbnail_cache_bounds, dialog_chooser_input, "
+		"dialog_picker_results, dialog_preview_strip, dialog_view_definitions, edit_command_preview, edit_panel, media_stage, frame_keyboard_routing, "
 		"frame_view_definitions, items_details_headers, items_f2_rename, items_fullscreen_monitor, "
-		"items_minimap_tooltip, items_normal_media, items_photo_compare_hold, presentation_audio, "
+		"items_minimap_tooltip, items_normal_media, items_photo_compare_hold, items_scrollbar_map, mode_bar, presentation_audio, "
 		"presentation_video, "
-		"scheduler_disposal, subtitle_sidecar_offers, title_path_completions, or view_list_completion.");
+		"scheduler_disposal, subtitle_sidecar_offers, title_path_completions, update_completion, view_list_completion, or window_bars.");
 	return 2;
 }
 

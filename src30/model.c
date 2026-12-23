@@ -1629,6 +1629,8 @@ void iw3_view_state_free(iw3_view_state* self)
 	iw3_listing_free(&self->listing);
 	iw3_item_set_free(&self->display_items);
 	iw3_item_set_free(&self->selected);
+	iw3_display_state_release(self->display);
+	self->display = NULL;
 	iw3_common_display_state_free(&self->common_display_state);
 	iw3_history_state_free(&self->history);
 }

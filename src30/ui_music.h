@@ -123,8 +123,11 @@ void iw3_monitor_draw_icon(const ui_paint_event* p, draw_font icon_font, uint32_
 
 /* ---- Music visualiser canvas --------------------------------------------------------------------------------- */
 
-/* Measures the visualiser band height in pixels for inner_width and scale. UI thread. */
-int32_t iw3_music_visualizer_band_height(int32_t inner_width, float scale, bool fullscreen);
+/* The centred spectrum inside the available preview, in device pixels. */
+ld_rect iw3_music_visualizer_band(ld_rect bounds);
+
+/* Maps the FFT peak to a fraction of the available bar height. */
+float iw3_music_visualizer_level(int32_t peak, int32_t bar);
 
 /* Paints the resting line and 32-bar stereo spectrum into p. UI thread (paint). */
 struct iw3_av_visualizer_frame;

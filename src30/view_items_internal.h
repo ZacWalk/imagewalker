@@ -17,6 +17,7 @@
 #include "app_command_ids.h"
 #include "app_icons.h"
 #include "files.h"
+#include "iw3_async.h"
 #include "libdesktop/draw/textures.h"
 #include "libdesktop/ui/bind.h"
 #include "libdesktop/ui/controls.h"
@@ -46,7 +47,7 @@ enum
 	ID_VIDEO_TRANSPORT,
 	ID_VIDEO_PLAY_PAUSE,
 	ID_VIDEO_OPTIONS,
-	ID_VIDEO_TIME,
+	ID_FULLSCREEN_TOTAL,
 	ID_VIDEO_SCRUBBER,
 	ID_SELECTION_FORM_TITLE,
 	ID_SELECTION_ACTIONS,
@@ -77,13 +78,19 @@ enum
 	ID_BELOW_CODE,
 	ID_BELOW_HEX,
 	ID_BELOW_LIST,
+	ID_DOC_TITLE,
+	ID_DOC_BACK,
+	ID_DOC_TEXT,
+	ID_DOC_HEX,
+	ID_DOC_WRAP,
+	ID_DOC_RENDER,
+	ID_DOC_EXPAND,
+	ID_DOC_SCROLL,
+	ID_DOC_MARKDOWN,
 	ID_VERBOSE_SECTION,
 	ID_VERBOSE_PANEL,
 	ID_VERBOSE_COPY,
 	ID_VERBOSE_TREE,
-	ID_VERBOSE_TEXT,
-	ID_VERBOSE_HEX,
-	ID_VERBOSE_PICTURE,
 	ID_VERBOSE_TOGGLE,
 	ID_ITEMS_PANE,
 	ID_ITEMS_TILES,
@@ -103,6 +110,7 @@ enum
 	ID_FULLSCREEN_DESC,
 	ID_FULLSCREEN_TITLE,
 	ID_FULLSCREEN_ZOOM,
+	ID_FULLSCREEN_INFO,
 	ID_FULLSCREEN_SLIDESHOW,
 	ID_FULLSCREEN_EXIT,
 	ID_FULLSCREEN_PROPS,
@@ -111,7 +119,15 @@ enum
 	ID_FULLSCREEN_SCRUBBER,
 	ID_FULLSCREEN_OPTIONS,
 	ID_FULLSCREEN_SPLIT,
-	ID_FULLSCREEN_STRIP
+	ID_FULLSCREEN_STRIP,
+	ID_AUDIO_INFO,
+	ID_TRANSPORT_ROW,
+	ID_AUDIO_LEFT,
+	ID_AUDIO_RIGHT,
+	ID_VIDEO_PAIR_SPACE,
+	ID_AUDIO_COMPACT_INFO,
+	ID_FULLSCREEN_ROTATE_LEFT,
+	ID_FULLSCREEN_ROTATE_RIGHT
 };
 
 enum
@@ -178,16 +194,9 @@ typedef struct iw3_thumb_stage_task
 	dd_string path; /* interned */
 	int64_t timestamp;
 	ld_size wanted;
-} iw3_thumb_stage_task;
-
-typedef struct iw3_thumb_stage_result
-{
-	uint64_t item_key;
-	uint64_t listing_generation;
-	uint64_t view_generation;
-	int64_t timestamp;
 	const iw3_image* image; /* retained by worker, released by UI thread */
-} iw3_thumb_stage_result;
+	iw3_ui_parcel parcel;
+} iw3_thumb_stage_task;
 
 /* ---- Image decoding, retention, and collage ------------------------------------------------------------------ */
 
@@ -297,19 +306,25 @@ typedef struct iw3_footer_action_item
 typedef struct iw3_items_view_block
 {
 	ui_view view;
+	ui_box_state root_dock;
 	ui_switch_state root_switch;
 	ui_split_state items_split;
 	ui_scroll_state media_scroll;
 	ui_switch_state media_switch;
+	ui_spacer_state video_pair_space;
 	ui_viewer_state media_viewer;
 	ui_video_state media_video;
 	ui_canvas_state media_collage;
 	ui_canvas_state media_monitor;
 
 	ui_box_state video_transport;
+	ui_box_state transport_row;
+	ui_spacer_state audio_left;
+	ui_box_state audio_right;
+	ui_button_state audio_info;
+	ui_button_state audio_compact_info;
 	ui_button_state video_play_pause;
 	ui_button_state video_options;
-	ui_label_state video_time;
 	char video_time_buf[64];
 	ui_label_state video_elapsed;
 	char video_elapsed_buf[32];
@@ -351,16 +366,20 @@ typedef struct iw3_items_view_block
 	ui_switch_state below_switch;
 	ui_code_state below_code;
 	ui_hex_state below_hex;
-	ui_list_state below_list;
+	ui_table_state below_list;
+	ui_label_state doc_title;
+	char doc_caption[512];
+	char doc_find[256];
+	ui_button_state doc_text, doc_hex, doc_wrap, doc_render, doc_expand;
+	ui_button_state doc_back;
+	ui_scroll_state doc_scroll;
+	ui_markdown_state doc_markdown;
 
 	ui_box_state verbose_section;
 	ui_box_state verbose_panel;
 	ui_label_state verbose_title;
 	ui_button_state verbose_copy;
 	ui_tree_state verbose_tree;
-	ui_label_state verbose_text;
-	ui_hex_state verbose_hex;
-	ui_picture_state verbose_picture;
 	ui_button_state verbose_toggle;
 	char verbose_toggle_buf[64];
 
@@ -386,11 +405,15 @@ typedef struct iw3_items_view_block
 	ui_label_state fullscreen_desc;
 	ui_label_state fullscreen_title;
 	ui_button_state fullscreen_zoom;
+	ui_button_state fullscreen_info;
 	ui_button_state fullscreen_slideshow;
 	ui_button_state fullscreen_exit;
+	ui_button_state fullscreen_rotate_left;
+	ui_button_state fullscreen_rotate_right;
 	ui_properties_state fullscreen_props;
 	ui_button_state fullscreen_play;
 	ui_label_state fullscreen_time;
+	ui_label_state fullscreen_total;
 	ui_slider_state fullscreen_scrubber;
 	ui_button_state fullscreen_options;
 	ui_split_state fullscreen_split;
@@ -406,13 +429,15 @@ typedef struct iw3_view_items_state
 	iw3_item_mode mode;
 	uint32_t detail_kinds;
 	int32_t thumbnail_size;
-	int32_t splitter_position;
 	bool properties_expanded;
 	bool comparison_properties_expanded;
 	bool verbose_metadata;
 	bool fullscreen_thumbnails_expanded;
 	bool fullscreen_overlay;
+	bool fullscreen_transport;
 	bool fullscreen_overlay_visible;
+	bool audio_details;
+	uint64_t fullscreen_audio_key;
 	bool fullscreen_properties_bound;
 	bool fullscreen_strip_bound;
 	bool fullscreen_strip_hidden;
@@ -424,7 +449,7 @@ typedef struct iw3_view_items_state
 
 	iw3_array sections; /* ui_section */
 	uint64_t gallery_reveal_key;
-	float gallery_reveal_offset;
+	double gallery_reveal_offset;
 
 	/* Type icons (6 file kinds) */
 	const iw3_image* type_icons[IW3_TYPE_ICON_COUNT];
@@ -569,6 +594,12 @@ void iw3_items_request_thumbnail_stage(iw3_view_state* s, iw3_item* item, ld_siz
 
 bool iw3_items_media_preview(const iw3_view_items_state* st);
 bool iw3_items_retro_in_place(const iw3_view_items_state* st);
+
+static inline uint32_t iw3_preview_hex_row(float width)
+{
+	return width >= 2560.0f ? 64u : width >= 1280.0f ? 32u : width >= 680.0f ? 16u : 8u;
+}
+
 bool iw3_items_plays_on_open(const iw3_view_items_state* st);
 void iw3_items_open_player(iw3_view_state* s, bool play);
 void iw3_items_publish_video_frame(dd_string source, const iw3_image* picture, uint32_t generation);

@@ -801,85 +801,89 @@ static void write_task_snapshot(ui_agent_result* result, size_t offset, size_t l
 		}
 		txt_json_writer_end_array(json);
 
-		size_t table_idx = SIZE_MAX;
-		for (size_t i = 0; i < nodes.len; ++i)
+		const iw3_task_ops* const tops = iw3_task_ops_for_view(app->active_view);
+		bool can_run = false;
+		char block_buf[IW3_LINE_CAP];
+		dd_string block_reason = iw3_string_empty();
+		if (tops != NULL && tops->plan_rows != NULL)
 		{
-			if (nodes.p[i].view == client_view_idx && nodes.p[i].role == UI_ROLE_TABLE)
+			dd_arena scratch;
+			dd_arena_init_growable(&scratch, iw3_alloc(), 0);
+			iw3_task_plan_counts counts = {0};
+			const size_t cap = limit > 0 ? limit : 1;
+			iw3_task_plan_row_info* const rows = (iw3_task_plan_row_info*)
+				dd_arena_alloc(&scratch, cap * sizeof *rows, _Alignof(iw3_task_plan_row_info));
+			const size_t got = rows != NULL && limit > 0
+			                       ? tops->plan_rows(offset, (iw3_task_plan_row_info_slice){rows, limit}, &counts,
+			                                         &scratch)
+			                       : 0;
+			if (limit == 0)
 			{
-				table_idx = i;
-				break;
+				(void)tops->plan_rows(0, (iw3_task_plan_row_info_slice){NULL, 0}, &counts, &scratch);
 			}
-		}
+			total_rows = counts.total;
+			collisions = counts.collisions;
+			skips = counts.skips;
 
-		size_t row_indices[1024];
-		if (table_idx != SIZE_MAX)
-		{
-			const size_t table_end = table_idx + 1 + nodes.p[table_idx].children;
-			for (size_t i = table_idx + 1; i < table_end && i < nodes.len; ++i)
+			txt_json_writer_key(json, iw3_cs("plan_rows"));
+			txt_json_writer_array(json);
+			for (size_t r = 0; r < got; ++r)
 			{
-				if (nodes.p[i].role == UI_ROLE_ROW && total_rows < 1024)
+				const iw3_task_plan_row_info* const row = &rows[r];
+				if (row->replace)
 				{
-					row_indices[total_rows++] = i;
+					++replacements;
 				}
-			}
-		}
-
-		const size_t first = offset < total_rows ? offset : total_rows;
-		const size_t last = (first + limit) < total_rows ? (first + limit) : total_rows;
-
-		txt_json_writer_key(json, iw3_cs("plan_rows"));
-		txt_json_writer_array(json);
-		for (size_t r = first; r < last; ++r)
-		{
-			const size_t ri = row_indices[r];
-			const size_t rend = ri + 1 + nodes.p[ri].children;
-			dd_string cells[6];
-			size_t ci = 0;
-			for (size_t k = ri + 1; k < rend && k < nodes.len && ci < 6; ++k)
-			{
-				if (nodes.p[k].role == UI_ROLE_CELL)
+				if (dd_string_eq(row->state, iw3_cs("blocked")))
 				{
-					cells[ci++] = ui_snapshot_string(snapshot, nodes.p[k].text);
+					++blocked_rows;
 				}
+				txt_json_writer_object(json);
+				txt_json_writer_member_text(json, iw3_cs("source"), row->source);
+				txt_json_writer_member_text(json, iw3_cs("destination"), row->destination);
+				txt_json_writer_member_text(json, iw3_cs("state"), row->state);
+				txt_json_writer_member_text(json, iw3_cs("change"), row->change);
+				txt_json_writer_member_boolean(json, iw3_cs("replace"), row->replace);
+				if (row->detail.len != 0)
+				{
+					txt_json_writer_member_text(json, iw3_cs("detail"), row->detail);
+				}
+				txt_json_writer_end_object(json);
 			}
-			const dd_string src = ci > 0 ? cells[0] : iw3_string_empty();
-			const dd_string dst = ci > 1 ? cells[1] : iw3_string_empty();
-			const dd_string st = ci > 2 ? cells[2] : iw3_cs("ready");
-			const dd_string chg = ci > 3 ? cells[3] : iw3_string_empty();
-			const dd_string det = ci > 4 ? cells[4] : iw3_string_empty();
-			size_t find_at = 0;
-			const bool is_replace = txt_ifind(chg, iw3_cs("replace"), &find_at);
-			if (is_replace)
-			{
-				++replacements;
-			}
-			if (txt_ifind(st, iw3_cs("skip"), &find_at))
-			{
-				++skips;
-			}
-			if (txt_ifind(st, iw3_cs("block"), &find_at))
-			{
-				++blocked_rows;
-			}
-			if (txt_ifind(chg, iw3_cs("collision"), &find_at))
-			{
-				++collisions;
-			}
+			txt_json_writer_end_array(json);
+			txt_json_writer_member_boolean(json, iw3_cs("more_rows"), offset + got < total_rows);
+			dd_arena_free(&scratch);
 
-			txt_json_writer_object(json);
-			txt_json_writer_member_text(json, iw3_cs("source"), src);
-			txt_json_writer_member_text(json, iw3_cs("destination"), dst);
-			txt_json_writer_member_text(json, iw3_cs("state"), st);
-			txt_json_writer_member_text(json, iw3_cs("change"), chg);
-			txt_json_writer_member_boolean(json, iw3_cs("replace"), is_replace);
-			if (det.len != 0)
+			can_run = tops->can_run != NULL ? tops->can_run() : (blocked_rows == 0 && total_rows > 0);
+			if (!can_run && tops->block_reason != NULL)
 			{
-				txt_json_writer_member_text(json, iw3_cs("detail"), det);
+				block_reason = tops->block_reason(dd_slice_of(block_buf, sizeof block_buf));
 			}
-			txt_json_writer_end_object(json);
 		}
-		txt_json_writer_end_array(json);
-		txt_json_writer_member_boolean(json, iw3_cs("more_rows"), last < total_rows);
+		else
+		{
+			txt_json_writer_key(json, iw3_cs("plan_rows"));
+			txt_json_writer_array(json);
+			txt_json_writer_end_array(json);
+			txt_json_writer_member_boolean(json, iw3_cs("more_rows"), false);
+			can_run = false;
+		}
+		txt_json_writer_member_integer(json, iw3_cs("rows"), (int64_t)total_rows);
+		txt_json_writer_member_boolean(json, iw3_cs("can_run"), can_run);
+		if (block_reason.len != 0)
+		{
+			txt_json_writer_member_text(json, iw3_cs("block_reason"), block_reason);
+		}
+		txt_json_writer_member_integer(json, iw3_cs("collisions"), (int64_t)collisions);
+		txt_json_writer_member_integer(json, iw3_cs("replacements"), (int64_t)replacements);
+		txt_json_writer_member_integer(json, iw3_cs("skips"), (int64_t)skips);
+		txt_json_writer_end_object(json);
+
+		if (pack.allocated && snapshot != NULL)
+		{
+			dd_block_free(&snapshot->block, iw3_alloc());
+		}
+		return;
 	}
 	else
 	{
@@ -1039,6 +1043,15 @@ static void tool_task_set(void* ctx, ui_agent_call* call)
 	if (pack.allocated && snapshot != NULL)
 	{
 		dd_block_free(&snapshot->block, iw3_alloc());
+	}
+
+	if (!applied)
+	{
+		const iw3_task_ops* const tops = iw3_task_ops_for_view(app->active_view);
+		if (tops != NULL && tops->set_control != NULL)
+		{
+			applied = tops->set_control(label, value);
+		}
 	}
 
 	if (!applied)
@@ -1218,8 +1231,7 @@ static void write_snapshot_overlays(txt_json_writer* json, ui_window* window)
 				{
 					const dd_string rname = ui_snapshot_string(snap, c->name);
 					dd_string row_text = rname;
-					if (txt_icmp(title, iw3_cs("Copy to folder")) == 0 ||
-					    txt_icmp(title, iw3_cs("Move to folder")) == 0)
+					if (txt_icmp(title, iw3_cs("Copy to")) == 0 || txt_icmp(title, iw3_cs("Move to")) == 0)
 					{
 						const dd_string fpath = iw3_folder_search_row_path(c->key);
 						if (fpath.len != 0)
@@ -2173,8 +2185,14 @@ static void tool_dialog_respond(void* ctx, ui_agent_call* call)
 							if (c->role == UI_ROLE_EDIT || c->role == UI_ROLE_SPIN_BOX || c->role == UI_ROLE_COMBO_BOX)
 							{
 								const dd_string fname = ui_snapshot_string(snap, c->name);
+								const ui_view* dialog = iw3_dialog_current();
+								const ui_def* field = dialog != NULL && dialog->surface == c->surface
+								                          ? ui_def_find(dialog, c->id)
+								                          : NULL;
+								const bool search = field != NULL && field->kind == UI_EDIT &&
+								                    field->style == UI_EDIT_SEARCH;
 								if (txt_icmp(fname, cur_key) == 0 ||
-								    (fname.len == 0 && txt_icmp(cur_key, iw3_cs("Search")) == 0))
+								    ((fname.len == 0 || search) && txt_icmp(cur_key, iw3_cs("Search")) == 0))
 								{
 									ui_action act = {.via = UI_VIA_AGENT,
 									                 .view = c->view,

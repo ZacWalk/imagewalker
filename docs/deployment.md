@@ -245,7 +245,7 @@ and its Readme names them:
 
 - **Both**: ImageWalker (MIT); libfiles (MPL 2.0), and `LGPL-2.1.txt` for the
   parts of libfiles that keep the LGPL 2.1; GIFLIB, libjpeg-turbo with the IJG's
-  notice, libpng, libtiff, libwebp with its patent grant, and zlib-ng.
+  notice, libpng, libtiff, libwebp with its patent grant, LibRaw's X3F reader (BSD-3-Clause), and zlib-ng.
 - **ImageWalker 3.0** adds libdesktop (MPL 2.0), RapidJSON, libopenmpt
   (BSD-3-Clause), bzip2, liblzma (0BSD), lib64 (MIT), the Fluent UI System Icons (MIT), and
   `FFmpeg.txt`, which the package script writes with FFmpeg's attribution,

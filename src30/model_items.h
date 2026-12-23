@@ -180,6 +180,7 @@ typedef struct iw3_item
 	uint32_t height;       /* picture height as laid out */
 	uint32_t layout_width; /* aspect-known, orientation-adjusted dimensions bound to UI_USE_ASPECT */
 	uint32_t layout_height;
+	uint32_t gallery_color;
 	uint32_t flags; /* IW3_ITEM_* */
 	uint32_t thumbnail_state;
 	uint32_t shell_retry_count;

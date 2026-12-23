@@ -282,10 +282,18 @@ static void paint_preview_strip(const ui_paint_event* p, const iw3_preview_strip
 	draw_list_fill_rounded_rect(p->rec, p->pixels, (int32_t)(4.0f * s), ui_color_draw(theme->panel));
 
 	const size_t n = strip->count;
-	const int32_t thumb_s = (int32_t)(56.0f * s);
 	const int32_t gap = (int32_t)(6.0f * s);
-	int32_t x = p->pixels.left + (int32_t)(8.0f * s);
-	const int32_t top = p->pixels.top + (int32_t)(6.0f * s);
+	const int32_t pad = (int32_t)(8.0f * s);
+	const int32_t cells = (int32_t)n + (total_count > n ? 1 : 0);
+	const int32_t width = p->pixels.right - p->pixels.left - 2 * pad;
+	if (cells == 0 || width < cells + (cells - 1) * gap)
+	{
+		return;
+	}
+	const int32_t fit = (width - (cells - 1) * gap) / cells;
+	const int32_t thumb_s = fit < (int32_t)(56.0f * s) ? fit : (int32_t)(56.0f * s);
+	int32_t x = p->pixels.left + pad;
+	const int32_t top = p->pixels.top + (p->pixels.bottom - p->pixels.top - thumb_s) / 2;
 
 	for (size_t i = 0; i < n; i++)
 	{
@@ -305,8 +313,7 @@ static void paint_preview_strip(const ui_paint_event* p, const iw3_preview_strip
 
 enum
 {
-	IW3_FS_ICON = 1,
-	IW3_FS_TITLE,
+	IW3_FS_TITLE = 2,
 	IW3_FS_MESSAGE,
 	IW3_FS_PREVIEWS,
 	IW3_FS_EDIT,
@@ -357,7 +364,7 @@ typedef struct iw3_folder_search_block
 	ui_view view;
 	ui_box_state caption;
 	ui_button_state caption_close;
-	ui_icon_state icon;
+	ui_separator_state sep;
 	ui_label_state title;
 	char title_buf[IW3_LINE_CAP];
 	ui_label_state message;
@@ -367,7 +374,6 @@ typedef struct iw3_folder_search_block
 	char edit_buf[IW3_PATH_CAP];
 	char edit_undo[IW3_PATH_CAP];
 	ui_button_state browse;
-	char browse_buf[64];
 	ui_list_state list;
 	ui_label_state status;
 	char status_buf[IW3_LINE_CAP];
@@ -380,16 +386,8 @@ typedef struct iw3_folder_search_block
 } iw3_folder_search_block;
 
 static const ui_def iw3_folder_search_def[] = {
-	{.kind = UI_COLUMN, .children = 8, .pad = 16, .gap = 8},
-	{.kind = UI_ROW, .children = 1, .flags = UI_CAPTION, .state = offsetof(iw3_folder_search_block, caption)},
-	{.kind = UI_BUTTON,
-     .id = IW3_FS_CAPTION_CLOSE,
-     .icon = IW3_ICON_CLOSE,
-     .text = DD_STR("Close"),
-     .flags = UI_NO_FOCUS,
-     .state = offsetof(iw3_folder_search_block, caption_close)},
-	{.kind = UI_ROW, .children = 2, .gap = 8, .align = UI_ALIGN_CENTRE},
-	{.kind = UI_ICON, .id = IW3_FS_ICON, .width = 24, .height = 24, .state = offsetof(iw3_folder_search_block, icon)},
+	{.kind = UI_COLUMN, .children = 7, .pad = 16, .gap = 10},
+	{.kind = UI_ROW, .children = 2, .flags = UI_CAPTION, .state = offsetof(iw3_folder_search_block, caption)},
 	{.kind = UI_LABEL,
      .id = IW3_FS_TITLE,
      .grow = 1,
@@ -397,16 +395,32 @@ static const ui_def iw3_folder_search_def[] = {
      .buffer = offsetof(iw3_folder_search_block, title_buf),
      .capacity = sizeof(((iw3_folder_search_block*)0)->title_buf),
      .style = UI_TEXT_HEADING},
+	{.kind = UI_BUTTON,
+     .id = IW3_FS_CAPTION_CLOSE,
+     .icon = IW3_ICON_CLOSE,
+     .text = DD_STR("Close"),
+     .width = 32,
+     .height = 32,
+     .style = UI_BUTTON_ICON,
+     .flags = UI_NO_FOCUS | UI_BUTTON_ICON_ONLY,
+     .state = offsetof(iw3_folder_search_block, caption_close)},
+	{.kind = UI_ROW, .children = 2, .gap = 12},
+	{.kind = UI_CANVAS,
+     .id = IW3_FS_PREVIEWS,
+     .width = 196,
+     .height = 68,
+     .state = offsetof(iw3_folder_search_block, previews)},
 	{.kind = UI_LABEL,
      .id = IW3_FS_MESSAGE,
+     .grow = 1,
      .state = offsetof(iw3_folder_search_block, message),
      .buffer = offsetof(iw3_folder_search_block, message_buf),
      .capacity = sizeof(((iw3_folder_search_block*)0)->message_buf),
      .flags = UI_WRAP},
-	{.kind = UI_CANVAS, .id = IW3_FS_PREVIEWS, .height = 68, .state = offsetof(iw3_folder_search_block, previews)},
-	{.kind = UI_ROW, .children = 2, .gap = 6, .align = UI_ALIGN_CENTRE},
+	{.kind = UI_ROW, .children = 2, .gap = 8},
 	{.kind = UI_EDIT,
      .id = IW3_FS_EDIT,
+     .text = DD_STR("Search folders or enter a path"),
      .grow = 1,
      .state = offsetof(iw3_folder_search_block, edit),
      .buffer = offsetof(iw3_folder_search_block, edit_buf),
@@ -420,13 +434,12 @@ static const ui_def iw3_folder_search_def[] = {
      .width = 32,
      .icon = IW3_ICON_FOLDER,
      .state = offsetof(iw3_folder_search_block, browse),
-     .buffer = offsetof(iw3_folder_search_block, browse_buf),
-     .capacity = sizeof(((iw3_folder_search_block*)0)->browse_buf),
+     .text = DD_STR("Choose the destination folder"),
      .style = UI_BUTTON_ICON,
-     .flags = UI_TOOLTIP},
+     .flags = UI_FOCUSABLE | UI_TOOLTIP | UI_BUTTON_ICON_ONLY},
 	{.kind = UI_LIST,
      .id = IW3_FS_LIST,
-     .height = 320,
+     .height = 300,
      .grow = 1,
      .state = offsetof(iw3_folder_search_block, list),
      .flags = UI_BORDER | UI_FOCUSABLE},
@@ -437,7 +450,8 @@ static const ui_def iw3_folder_search_def[] = {
      .capacity = sizeof(((iw3_folder_search_block*)0)->status_buf),
      .style = UI_TEXT_MUTED,
      .flags = UI_WRAP},
-	{.kind = UI_ROW, .children = 3, .gap = 8, .align = UI_ALIGN_CENTRE},
+	{.kind = UI_SEPARATOR, .state = offsetof(iw3_folder_search_block, sep)},
+	{.kind = UI_ROW, .children = 3, .gap = 8},
 	{.kind = UI_CHECK,
      .id = IW3_FS_CHECK_OPEN,
      .grow = 1,
@@ -1350,8 +1364,9 @@ static uint32_t folder_search_fn(void* app, ui_view* view, const ui_event* e, ui
 
 static dd_status show_folder_search(ui_window* w, dd_string title)
 {
+	iw3_text_copy(dd_slice_of(fs_state.block.title_buf, sizeof fs_state.block.title_buf), title);
 	const ui_dialog_desc desc = {.title = title,
-	                             .size = {640.0f, 0.0f},
+	                             .size = {600.0f, 540.0f},
 	                             .flags = UI_DIALOG_MODAL | UI_DIALOG_DRAWN_CAPTION};
 	const dd_status result = ui_dialog_show(w, &fs_state.block.view, folder_search_fn, NULL, &desc);
 	if (result != DD_OK)
@@ -1364,6 +1379,8 @@ static dd_status show_folder_search(ui_window* w, dd_string title)
 	ui_show(&fs_state.block.view, IW3_FS_PREVIEWS, fs_state.previews.count > 0);
 	refresh_folder_results();
 	(void)ui_focus(&fs_state.block.view, IW3_FS_EDIT);
+	fs_state.block.edit.line.anchor = 0;
+	fs_state.block.edit.line.caret = fs_state.block.edit.line.len;
 	ui_update_view(&fs_state.block.view);
 	return DD_OK;
 }
@@ -1542,34 +1559,28 @@ void iw3_dialog_folder_search(bool move, dd_view_string selected, uint64_t total
 		}
 	}
 
-	fs_state.block.icon.icon = move ? IW3_ICON_MOVE_TO_FOLDER : IW3_ICON_COPY_TO_FOLDER;
-	const dd_string title = move ? iw3_cs("Move to folder") : iw3_cs("Copy to folder");
-	iw3_text_copy(dd_slice_of(fs_state.block.title_buf, sizeof fs_state.block.title_buf), title);
+	const dd_string title = move ? iw3_cs("Move to") : iw3_cs("Copy to");
 
 	char size_buf[64];
 	const dd_string sz = iw3_format_size(total_size, dd_slice_of(size_buf, sizeof size_buf));
 	if (selected.len == 1)
 	{
 		const dd_string fname = sys_path_file_name(selected.p[0]);
-		snprintf(fs_state.block.message_buf, sizeof fs_state.block.message_buf, "%.*s will be %s to a folder (%.*s).",
-		         (int)fname.len, (const char*)fname.p, move ? "moved" : "copied", (int)sz.len, (const char*)sz.p);
+		snprintf(fs_state.block.message_buf, sizeof fs_state.block.message_buf, "%.*s (%.*s)", (int)fname.len,
+		         (const char*)fname.p, (int)sz.len, (const char*)sz.p);
 	}
 	else
 	{
-		snprintf(fs_state.block.message_buf, sizeof fs_state.block.message_buf,
-		         "%zu items will be %s to a folder (%.*s).", selected.len, move ? "moved" : "copied", (int)sz.len,
-		         (const char*)sz.p);
+		snprintf(fs_state.block.message_buf, sizeof fs_state.block.message_buf, "%zu items selected (%.*s)",
+		         selected.len, (int)sz.len, (const char*)sz.p);
 	}
 
 	const dd_string seeded = app->recent_transfer_count > 0 ? app->recent_transfer_folders[0]
 	                                                        : app->last_transfer_folder;
 	iw3_text_copy(dd_slice_of(fs_state.block.edit_buf, sizeof fs_state.block.edit_buf), seeded);
-	fs_state.block.edit.line.len = (uint32_t)strlen(fs_state.block.edit_buf);
-	fs_state.block.edit.line.anchor = 0;
-	fs_state.block.edit.line.caret = fs_state.block.edit.line.len;
 
 	iw3_text_copy(dd_slice_of(fs_state.block.check_buf, sizeof fs_state.block.check_buf),
-	              iw3_cs("&Open the destination folder afterwards"));
+	              iw3_cs("&Open folder afterwards"));
 	fs_state.block.check_open.value = app->open_destination_after_transfer ? UI_CHECK_ON : UI_CHECK_OFF;
 
 	iw3_text_copy(dd_slice_of(fs_state.block.accept_buf, sizeof fs_state.block.accept_buf),
@@ -1605,8 +1616,7 @@ void iw3_dialog_folder_search(bool move, dd_view_string selected, uint64_t total
 
 enum
 {
-	IW3_OW_ICON = 1,
-	IW3_OW_TITLE,
+	IW3_OW_TITLE = 2,
 	IW3_OW_MESSAGE,
 	IW3_OW_PREVIEWS,
 	IW3_OW_EDIT,
@@ -1669,7 +1679,7 @@ typedef struct iw3_ow_block
 	ui_view view;
 	ui_box_state caption;
 	ui_button_state caption_close;
-	ui_icon_state icon;
+	ui_separator_state sep;
 	ui_label_state title;
 	char title_buf[IW3_LINE_CAP];
 	ui_label_state message;
@@ -1688,16 +1698,8 @@ typedef struct iw3_ow_block
 } iw3_ow_block;
 
 static const ui_def iw3_ow_def[] = {
-	{.kind = UI_COLUMN, .children = 8, .pad = 16, .gap = 8},
-	{.kind = UI_ROW, .children = 1, .flags = UI_CAPTION, .state = offsetof(iw3_ow_block, caption)},
-	{.kind = UI_BUTTON,
-     .id = IW3_OW_CAPTION_CLOSE,
-     .icon = IW3_ICON_CLOSE,
-     .text = DD_STR("Close"),
-     .flags = UI_NO_FOCUS,
-     .state = offsetof(iw3_ow_block, caption_close)},
-	{.kind = UI_ROW, .children = 2, .gap = 8, .align = UI_ALIGN_CENTRE},
-	{.kind = UI_ICON, .id = IW3_OW_ICON, .width = 24, .height = 24, .state = offsetof(iw3_ow_block, icon)},
+	{.kind = UI_COLUMN, .children = 7, .pad = 16, .gap = 10},
+	{.kind = UI_ROW, .children = 2, .flags = UI_CAPTION, .state = offsetof(iw3_ow_block, caption)},
 	{.kind = UI_LABEL,
      .id = IW3_OW_TITLE,
      .grow = 1,
@@ -1705,15 +1707,27 @@ static const ui_def iw3_ow_def[] = {
      .buffer = offsetof(iw3_ow_block, title_buf),
      .capacity = sizeof(((iw3_ow_block*)0)->title_buf),
      .style = UI_TEXT_HEADING},
+	{.kind = UI_BUTTON,
+     .id = IW3_OW_CAPTION_CLOSE,
+     .icon = IW3_ICON_CLOSE,
+     .text = DD_STR("Close"),
+     .width = 32,
+     .height = 32,
+     .style = UI_BUTTON_ICON,
+     .flags = UI_NO_FOCUS | UI_BUTTON_ICON_ONLY,
+     .state = offsetof(iw3_ow_block, caption_close)},
+	{.kind = UI_ROW, .children = 2, .gap = 12},
+	{.kind = UI_CANVAS, .id = IW3_OW_PREVIEWS, .width = 196, .height = 68, .state = offsetof(iw3_ow_block, previews)},
 	{.kind = UI_LABEL,
      .id = IW3_OW_MESSAGE,
+     .grow = 1,
      .state = offsetof(iw3_ow_block, message),
      .buffer = offsetof(iw3_ow_block, message_buf),
      .capacity = sizeof(((iw3_ow_block*)0)->message_buf),
      .flags = UI_WRAP},
-	{.kind = UI_CANVAS, .id = IW3_OW_PREVIEWS, .height = 68, .state = offsetof(iw3_ow_block, previews)},
 	{.kind = UI_EDIT,
      .id = IW3_OW_EDIT,
+     .text = DD_STR("Search apps and tools"),
      .state = offsetof(iw3_ow_block, edit),
      .buffer = offsetof(iw3_ow_block, edit_buf),
      .capacity = sizeof(((iw3_ow_block*)0)->edit_buf),
@@ -1734,7 +1748,9 @@ static const ui_def iw3_ow_def[] = {
      .capacity = sizeof(((iw3_ow_block*)0)->status_buf),
      .style = UI_TEXT_MUTED,
      .flags = UI_WRAP},
-	{.kind = UI_ROW, .children = 2, .gap = 8, .align = UI_JUSTIFY_CENTRE},
+	{.kind = UI_SEPARATOR, .state = offsetof(iw3_ow_block, sep)},
+	{.kind = UI_ROW, .children = 3, .gap = 8},
+	{.kind = UI_SPACER, .grow = 1},
 	{.kind = UI_BUTTON,
      .id = IW3_OW_ACCEPT,
      .min_width = 88,
@@ -2148,9 +2164,10 @@ static void append_ow_internal(dd_string name, dd_string desc, uint32_t icon, dd
 static dd_status show_open_with(ui_window* w)
 {
 	ow_state.block.view = open_with_view;
-	const ui_dialog_desc desc = {.title = DD_STR("Open with app or tool"),
-	                             .size = {580.0f, 0.0f},
+	const ui_dialog_desc desc = {.title = DD_STR("Open with"),
+	                             .size = {600.0f, 540.0f},
 	                             .flags = UI_DIALOG_MODAL | UI_DIALOG_DRAWN_CAPTION};
+	iw3_text_copy(dd_slice_of(ow_state.block.title_buf, sizeof ow_state.block.title_buf), desc.title);
 	const dd_status result = ui_dialog_show(w, &ow_state.block.view, ow_dialog_fn, NULL, &desc);
 	if (result != DD_OK)
 	{
@@ -2317,20 +2334,14 @@ void iw3_dialog_open_with_chooser(dd_view_string selected, dd_string focused)
 		                   IW3_ICON_OPEN_FOLDER, iw3_cs("internal:show_in_folder"), IW3_OW_ACT_SHOW_IN_FOLDER);
 	}
 
-	ow_state.block.icon.icon = IW3_ICON_OPEN_WITH;
-	iw3_text_copy(dd_slice_of(ow_state.block.title_buf, sizeof ow_state.block.title_buf),
-	              iw3_cs("Open with app or tool"));
 	const dd_string first_name = sys_path_file_name(sel_view.p[0]);
 	if (sel_view.len == 1)
 	{
-		snprintf(ow_state.block.message_buf, sizeof ow_state.block.message_buf, "Choose what opens %.*s.",
-		         (int)first_name.len, (const char*)first_name.p);
+		iw3_text_copy(dd_slice_of(ow_state.block.message_buf, sizeof ow_state.block.message_buf), first_name);
 	}
 	else
 	{
-		snprintf(ow_state.block.message_buf, sizeof ow_state.block.message_buf,
-		         "Choose what opens %zu selected files. The first item is %.*s.", sel_view.len, (int)first_name.len,
-		         (const char*)first_name.p);
+		snprintf(ow_state.block.message_buf, sizeof ow_state.block.message_buf, "%zu items selected", sel_view.len);
 	}
 	iw3_text_copy(dd_slice_of(ow_state.block.accept_buf, sizeof ow_state.block.accept_buf), iw3_cs("Open"));
 	iw3_text_copy(dd_slice_of(ow_state.block.cancel_buf, sizeof ow_state.block.cancel_buf), iw3_cs("Cancel"));
@@ -2406,6 +2417,7 @@ static const ui_def iw3_rename_def[] = {
 	{.kind = UI_CANVAS, .id = IW3_RN_PREVIEWS, .height = 68, .state = offsetof(iw3_rename_block, previews)},
 	{.kind = UI_EDIT,
      .id = IW3_RN_EDIT,
+     .text = DD_STR("New name"),
      .state = offsetof(iw3_rename_block, edit),
      .buffer = offsetof(iw3_rename_block, edit_buf),
      .capacity = sizeof(((iw3_rename_block*)0)->edit_buf),
@@ -2726,7 +2738,7 @@ static const ui_def iw3_tr_def[] = {
      .state = offsetof(iw3_tr_block, close_btn),
      .buffer = offsetof(iw3_tr_block, close_buf),
      .capacity = sizeof(((iw3_tr_block*)0)->close_buf),
-     .flags = UI_PRIMARY | UI_CANCEL | UI_NO_FOCUS},
+     .flags = UI_PRIMARY | UI_CANCEL},
 	{.kind = UI_LABEL,
      .id = IW3_TR_TITLE,
      .state = offsetof(iw3_tr_block, title),
@@ -2898,7 +2910,7 @@ ui_view* iw3_dialog_test_folder_search(ui_window* w, dd_view_string candidates, 
 		}
 		*c = make_folder_candidate(candidates.p[i], iw3_cs("Recent"), iw3_cs("Recent"), IW3_ICON_FOLDER, 0, 100);
 	}
-	if (show_folder_search(w, iw3_cs("Copy to folder")) != DD_OK)
+	if (show_folder_search(w, iw3_cs("Copy to")) != DD_OK)
 	{
 		iw3_array_free(&fs_state.base);
 		return NULL;

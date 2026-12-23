@@ -69,6 +69,8 @@ typedef struct iw3_display_state
 	double position_override;
 
 	iw3_array selected_item_data; /* uint8_t */
+	int32_t disk_first_row;
+	int32_t disk_selection;
 	iw3_document_state document;
 	bool has_document;
 
@@ -122,7 +124,7 @@ typedef struct iw3_display_state
 	bool invalid_whole;
 	ld_rect scrubber_bounds;
 
-	iw3_av_sid_render* sid; /* retained */
+	const iw3_av_sid_render* sid; /* retained */
 	int32_t sid_song;
 	c64_sid_voice_mix sid_mix;
 	struct iw3_sid_monitor_motion* sid_motion;

@@ -82,6 +82,9 @@ written twice: `IW30_VERSION` in `src30/CMakeLists.txt` gives the version resour
 - **Visible thumbnails stay resident.** The gallery and fullscreen strip's viewport ranges protect their textures.
   The cache evicts off-screen textures first; its normal byte and slot budgets are soft only for the visible
   screenful, and it trims back when the viewport shrinks or moves.
+- **Thumbnail completion is delivered.** The worker returns its original request block as a UI parcel, retaining
+  the decoded image until delivery. A full mailbox delays the completion rather than stranding the item's loading
+  flags; the UI still rejects results for a replaced view or listing.
 - **The allocator.** `iw3_alloc()` (`iw3_base.h`) is the run's allocator; the test program installs a tally around each
   case with `iw3_alloc_use`, and `iw3_alloc_process()` serves what lives as long as the process. Only `iw3_base.c`
   calls the C runtime's allocator: `cmake/alloc-sites.cmake` fails a test when another file does.

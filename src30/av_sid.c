@@ -20,6 +20,7 @@
 #include "libdesktop/sys/path.h"
 #include "libdesktop/sys/sync.h"
 #include "libdesktop/sys/thread.h"
+#include "libdesktop/sys/time.h"
 
 #include <string.h>
 
@@ -145,7 +146,9 @@ typedef struct sid_cancel_ctx
 	const iw3_cancel* cancel;
 	uint32_t generation;
 	uint32_t shown_generation;
+	uint64_t deadline_ns;
 	bool check_shown;
+	bool timed_out;
 } sid_cancel_ctx;
 
 static uint32_t g_shown_generation = 0;
@@ -154,13 +157,18 @@ static bool sid_progress_cb(void* ctx, uint64_t done, uint64_t total)
 {
 	(void)done;
 	(void)total;
-	const sid_cancel_ctx* c = (const sid_cancel_ctx*)ctx;
+	sid_cancel_ctx* c = (sid_cancel_ctx*)ctx;
 	if (c->cancel != NULL && iw3_cancelled(c->cancel, c->generation))
 	{
 		return false;
 	}
 	if (c->check_shown && sys_atomic_load_u32(&g_shown_generation) != c->shown_generation)
 	{
+		return false;
+	}
+	if (c->deadline_ns != 0 && sys_monotonic_ns() >= c->deadline_ns)
+	{
+		c->timed_out = true;
 		return false;
 	}
 	return true;
@@ -391,7 +399,7 @@ typedef struct iw3_retro_shown
 	int32_t song;
 	const iw3_av_sid_render* sid;
 	bool scanning;
-	const iw3_tracker_tune_render* trackers[IW3_RETRO_TRACKED_RENDERS];
+	iw3_tracker_tune_render* trackers[IW3_RETRO_TRACKED_RENDERS];
 	size_t tracker_count;
 } iw3_retro_shown;
 
@@ -508,7 +516,7 @@ const iw3_av_sid_render* iw3_retro_current_sid(void)
 	return res;
 }
 
-const iw3_tracker_tune_render* iw3_retro_playing_tracker(dd_string path)
+iw3_tracker_tune_render* iw3_retro_playing_tracker(dd_string path)
 {
 	sys_mutex_lock_shared(&g_shown_mutex);
 	if (!iw3_text_ieq(g_shown.path, path))
@@ -516,11 +524,11 @@ const iw3_tracker_tune_render* iw3_retro_playing_tracker(dd_string path)
 		sys_mutex_unlock_shared(&g_shown_mutex);
 		return NULL;
 	}
-	const iw3_tracker_tune_render* best = NULL;
+	iw3_tracker_tune_render* best = NULL;
 	uint64_t best_rev = 0;
 	for (size_t i = 0; i < g_shown.tracker_count; ++i)
 	{
-		const iw3_tracker_tune_render* r = g_shown.trackers[i];
+		iw3_tracker_tune_render* r = g_shown.trackers[i];
 		if (r != NULL)
 		{
 			const uint64_t rev = iw3_tracker_tune_render_revision(r);
@@ -531,7 +539,7 @@ const iw3_tracker_tune_render* iw3_retro_playing_tracker(dd_string path)
 			}
 		}
 	}
-	const iw3_tracker_tune_render* res = iw3_tracker_tune_render_retain(best);
+	iw3_tracker_tune_render* res = iw3_tracker_tune_render_retain(best);
 	sys_mutex_unlock_shared(&g_shown_mutex);
 	return res;
 }
@@ -539,11 +547,11 @@ const iw3_tracker_tune_render* iw3_retro_playing_tracker(dd_string path)
 const iw3_tracker_tune_render* iw3_retro_current_tracker(void)
 {
 	sys_mutex_lock_shared(&g_shown_mutex);
-	const iw3_tracker_tune_render* best = NULL;
+	iw3_tracker_tune_render* best = NULL;
 	uint64_t best_rev = 0;
 	for (size_t i = 0; i < g_shown.tracker_count; ++i)
 	{
-		const iw3_tracker_tune_render* r = g_shown.trackers[i];
+		iw3_tracker_tune_render* r = g_shown.trackers[i];
 		if (r != NULL)
 		{
 			const uint64_t rev = iw3_tracker_tune_render_revision(r);
@@ -621,6 +629,7 @@ static iw3_rendered_audio_stream* shown_sid_stream(dd_string path, const iw3_can
 		cctx.cancel = cancel;
 		cctx.generation = generation;
 		cctx.shown_generation = shown_gen;
+		cctx.deadline_ns = sys_monotonic_ns() + UINT64_C(2500000000);
 		cctx.check_shown = true;
 
 		dd_progress progress;
@@ -647,6 +656,10 @@ static iw3_rendered_audio_stream* shown_sid_stream(dd_string path, const iw3_can
 			{
 				c64_sid_render_set_length(render->render, length);
 			}
+		}
+		else if (cctx.timed_out && !aborted)
+		{
+			render = iw3_own_sid_render(path, song, (double)C64_SID_TUNE_SECONDS);
 		}
 	}
 

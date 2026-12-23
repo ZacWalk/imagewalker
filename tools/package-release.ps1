@@ -171,6 +171,7 @@ try {
         'IJG.txt' = "$deps\libjpeg_turbo-src\README.ijg"
         'libpng.txt' = "$deps\libpng-src\LICENSE"
         'libtiff.txt' = "$deps\libtiff-src\LICENSE.md"
+        'X3F.txt' = 'third-party\X3F.txt'
         'libwebp.txt' = "$deps\libwebp-src\COPYING"
         'libwebp-patents.txt' = "$deps\libwebp-src\PATENTS"
         'libzlib-ng.txt' = "$deps\zlib_ng-src\LICENSE.md"

@@ -153,6 +153,7 @@ void iw3_av_visualizer_clear(iw3_av_visualizer* self)
 	self->count = 0;
 	memset(&self->current, 0, sizeof(self->current));
 	memset(&self->target, 0, sizeof(self->target));
+	memset(self->levels, 0, sizeof self->levels);
 	self->last_step_time = 0.0;
 	self->has_stepped = false;
 }
@@ -203,7 +204,7 @@ size_t iw3_av_visualizer_update(iw3_av_visualizer* self, dd_view_i16 stereo, int
 	{
 		iw3_av_visualizer_frame frame;
 		memset(&frame, 0, sizeof(frame));
-		frame.time = time + (double)consumed / (double)sample_rate;
+		frame.time = time + ((double)consumed + IW3_AV_FFT_BUFFER_SIZE / 2.0) / (double)sample_rate;
 
 		for (size_t ch = 0; ch < 2u; ++ch)
 		{
@@ -243,7 +244,7 @@ size_t iw3_av_visualizer_update_float(iw3_av_visualizer* self, dd_view_f32 stere
 	{
 		iw3_av_visualizer_frame frame;
 		memset(&frame, 0, sizeof(frame));
-		frame.time = time + (double)consumed / (double)sample_rate;
+		frame.time = time + ((double)consumed + IW3_AV_FFT_BUFFER_SIZE / 2.0) / (double)sample_rate;
 
 		for (size_t ch = 0; ch < 2u; ++ch)
 		{
@@ -275,7 +276,7 @@ bool iw3_av_visualizer_step_dt(iw3_av_visualizer* self, double time, double elap
 	{
 		dt = iw3_clamp_f64(elapsed, 0.0, 0.25);
 	}
-	else if (self->has_stepped && time > self->last_step_time)
+	else if (self->has_stepped)
 	{
 		dt = iw3_clamp_f64(time - self->last_step_time, 0.0, 0.25);
 	}
@@ -286,37 +287,38 @@ bool iw3_av_visualizer_step_dt(iw3_av_visualizer* self, double time, double elap
 	memset(&target, 0, sizeof(target));
 	bool have_target = false;
 
+	/* Decode runs ahead of the speakers. Keep future windows queued even on a second paint. */
 	while (self->count > 0)
 	{
 		const iw3_av_visualizer_frame* front = &self->queue[self->head];
-		if (front->time > time && have_target)
+		if (front->time > time)
 		{
 			break;
 		}
-		for (size_t ch = 0; ch < 2u; ++ch)
+		/* Preserve short transients between paints, not peaks from before a UI stall. */
+		if (!have_target || time - self->target.time > 0.050)
 		{
-			for (size_t b = 0; b < IW3_AV_VISUALIZER_BAR_COUNT; ++b)
+			target = *front;
+		}
+		else
+		{
+			for (size_t ch = 0; ch < 2u; ++ch)
 			{
-				if (front->data[ch][b] > target.data[ch][b])
+				for (size_t b = 0; b < IW3_AV_VISUALIZER_BAR_COUNT; ++b)
 				{
-					target.data[ch][b] = front->data[ch][b];
+					target.data[ch][b] = iw3_max_i32(target.data[ch][b], front->data[ch][b]);
 				}
 			}
 		}
+		self->target = *front;
 		have_target = true;
-		if (front->time > time)
-		{
-			self->head = (self->head + 1u) % IW3_AV_VISUALIZER_QUEUE_CAP;
-			--self->count;
-			break;
-		}
 		self->head = (self->head + 1u) % IW3_AV_VISUALIZER_QUEUE_CAP;
 		--self->count;
 	}
 
-	if (have_target)
+	if (!have_target && self->count != 0 && time - self->target.time <= 0.050)
 	{
-		self->target = target;
+		target = self->target;
 	}
 
 	const double attack_alpha = 1.0 - exp(-dt / 0.020);
@@ -327,15 +329,13 @@ bool iw3_av_visualizer_step_dt(iw3_av_visualizer* self, double time, double elap
 	{
 		for (size_t b = 0; b < IW3_AV_VISUALIZER_BAR_COUNT; ++b)
 		{
-			const double cur = (double)self->current.data[ch][b];
-			const double tgt = (double)self->target.data[ch][b];
+			const double cur = self->levels[ch][b];
+			const double tgt = (double)target.data[ch][b];
 			const double alpha = tgt > cur ? attack_alpha : decay_alpha;
-			const int32_t next = iw3_clamp_i32((int32_t)llround(cur + (tgt - cur) * alpha), 0, 1000);
+			self->levels[ch][b] = cur + (tgt - cur) * alpha;
+			const int32_t next = iw3_clamp_i32((int32_t)llround(self->levels[ch][b]), 0, 1000);
+			any_active = any_active || self->current.data[ch][b] != 0 || next > 0;
 			self->current.data[ch][b] = next;
-			if (next > 0)
-			{
-				any_active = true;
-			}
 		}
 	}
 

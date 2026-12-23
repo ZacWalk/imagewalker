@@ -75,7 +75,7 @@ int32_t iw3_retro_shown_song(dd_string path);
 /* Returns a retained reference to the active render for path if it is the shown tune, or NULL. Caller must release. */
 const iw3_av_sid_render* iw3_retro_playing_sid(dd_string path);
 const iw3_av_sid_render* iw3_retro_current_sid(void);
-const iw3_tracker_tune_render* iw3_retro_playing_tracker(dd_string path);
+iw3_tracker_tune_render* iw3_retro_playing_tracker(dd_string path);
 const iw3_tracker_tune_render* iw3_retro_current_tracker(void);
 
 /* Opens a WAV-framed rendered stream for path if it is a SID or tracker file, else NULL.
