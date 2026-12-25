@@ -128,6 +128,11 @@ Linux and macOS; [known-issues.md](known-issues.md#imagewalker-30-on-linux) list
 
 [versions.md](versions.md#what-the-selection-displays) says what each selection shows as.
 
+- **The left pane** keeps its share of the window when resized. A photo fits the space above its controls and
+  details. The whole stack is centred when it fits; long details scroll rather than shrinking a tall photo below
+  half the pane. Zoom presets sit beside the heading for a single photo or a pair.
+- **Ctrl+wheel** zooms about the pointer. The wheel alone scrolls the pane when it overflows; otherwise it steps
+  through the items over the picture. Hold Shift to extend the selection.
 - **One item** shows its title - the metadata's, or else the file name - and its rating; its name, type and size;
   when it was taken and modified; its pixels and colour profile, or a video's pixels, duration, frame rate and codec;
   the camera, lens and exposure; the music's artist, album, genre and year; the sound's codec, rate, channels and
@@ -146,7 +151,8 @@ Linux and macOS; [known-issues.md](known-issues.md#imagewalker-30-on-linux) list
   **Split compare** (C) separately toggles the split layout, and two videos play frame against frame.
 - **Pin item for comparison** (P) holds the focused item, so that selecting another compares the two; clicking its pin
   badge lets it go.
-- **Three or more files**, with no folder among them, show as a collage of up to 24.
+- **Three or more files**, with no folder among them, show as a collage of up to 24 cells. Pictures fill their
+  cells, the pinned picture comes first, and the last cell counts files without a preview or room to show one.
 
 ### Full screen and another screen
 
@@ -159,12 +165,17 @@ Linux and macOS; [known-issues.md](known-issues.md#imagewalker-30-on-linux) list
   their playback controls above the heading. A single row of whole thumbnails in the right 30% keeps the current item centered.
   Drag the top rail up for fewer, larger thumbnails, or click a thumbnail to select that item. Photo and video controls fade after
   five seconds without pointer motion and return on movement without resizing the picture.
-- The sound visualizer colours each stereo pair by frequency and level. The bars follow playback rather than
+- Playback updates leave unchanged controls and layout alone, including the position of a scrubber being dragged.
+- The sound visualizer reuses precomputed FFT tables and repaints the bounds of changed stereo pairs.
+  It colours each pair by frequency and level. The bars follow playback rather than
   decoded sound waiting to play, and stay low during quiet passages. The band sits centred with margins and
-  grows in whole steps up to 768 by 288 pixels. The visualizer, SID and tracker monitors share video's full-screen
+  grows in whole steps up to 768 by 288 pixels. In full screen its background follows the band with 8 DIP of
+  padding on each side. The visualizer, SID and tracker monitors share video's full-screen
   title, properties, playback controls and filmstrip. Below 720 DIP the playback row moves to a separate strip,
   hiding the clocks only below 320 DIP. File properties switches between the monitor and its details.
-  Audio controls stay visible. The SID monitor is centred in the space above them.
+  Audio controls stay visible. The description uses body text. SID and tracker monitors stay centred above the
+  controls without enlarging. SID uses up to 896 DIP of width. The tracker shows up to 33 rows, with 640 DIP
+  for four channels and more width for additional channels.
   Compact previews keep complete tracker rows or SID voices; click Full screen if
   the preview is too small. Zoom and comparisons use their own layouts.
 - **Show on another screen** shows the selection full screen on a second screen: a photo, a video with its subtitles,
@@ -178,6 +189,11 @@ Linux and macOS; [known-issues.md](known-issues.md#imagewalker-30-on-linux) list
 
 ### Playback
 
+- On Windows with GPU rendering, playback uses Direct3D 11 video decoding where the adapter supports the stream.
+  After a crash during hardware playback the next run uses software. Supported progressive NV12 and P010 pictures
+  stay on the GPU through conversion, scaling and display on either screen. The player falls back to memory
+  when necessary and maps PQ and HLG to SDR on the GPU or in software. The display holds the
+  prepared picture until its replacement. Edit keeps packed pixels for rotation.
 - Videos and sounds play in the selection panel, full screen and the slideshow, with play and pause, the time, a
   scrubber that shows a video's picture under the pointer, the volume, and a menu of the video tracks, audio tracks and
   subtitles. The scrubber reserves a compact frame while the preview loads so the time stays in place.
@@ -201,7 +217,8 @@ Linux and macOS; [known-issues.md](known-issues.md#imagewalker-30-on-linux) list
   program, select it and press **Start** to run it on lib64's emulator. The picture fills the space above the centred
   Back and joystick buttons without stretching. The arrows and Space are the joystick, in the port its button names; Page Up is RESTORE and
   Pause or F9 RUN/STOP; Escape stops it.
-- **A SID tune** plays as a sound does, with a chip for each of its tunes ("Tune N of M"), each voice's waveform,
+- **A SID tune** plays as a sound does. For multiple tunes, select a numbered button at the top. Use the wheel
+  or horizontal scroll bar to see more tunes. The monitor shows each voice's waveform,
   note, envelope and ADSR with Mute and Solo, and the output, the filter, the volume and the register writes.
 - **A tracker module**, in any format libopenmpt reads, plays as a sound does, with its pattern grid, each channel's
   level with Mute and Solo, Follow, and its samples and instruments.
@@ -253,10 +270,13 @@ side.
   edited upright, by its orientation.
 - **Edit** (E) opens the selected photo, video or sound. Photo Edit straightens, corrects perspective, crops and
   adjusts colour, by hand or automatically, with a histogram, a before and after comparison and draft Undo and Redo;
-  a Save in place keeps the original at an `-original` name. Media Edit trims a video or sound without re-encoding,
+  the compared after image is fitted to the result that will be saved. A Save in place keeps the original at an
+  `-original` name. Media Edit trims a video or sound without re-encoding,
   removes a video's sound, and rotates MP4 and QuickTime video. SID tunes and tracker modules are not edited.
 - **Convert or resize** and **Batch rename** review every file before they run, and show each collision and each
-  file's result.
+  file's result. Each encoder-quality row fills the available view width and puts its label, slider and
+  editable number from 1 to 100 on one line; WebP, JPEG XL and AVIF show Lossless compression beneath it
+  and retain the previous quality while lossless is selected.
 - **Copy to folder** and **Move to folder**, and items dropped on a folder, carry their sidecars, ask what to do with
   a collision, and can be undone.
 - **Open with** offers the configured tools and ImageWalker's own commands; a tool that takes every selected file

@@ -223,6 +223,7 @@ static void queue_metadata(iw3_view_state* s, iw3_array paths, bool aggregate, s
 static iw3_display_state* current_display(iw3_view_state* s);
 static void free_c64_tex(void);
 static void sync_display_retro(iw3_view_state* s);
+static void sync_transport(iw3_view_state* s, bool sync_visibility);
 static void clear_bitmap_captions(void);
 
 /* ---- Small helpers ------------------------------------------------------------------------------------------- */
@@ -330,10 +331,10 @@ static void player_host_invalidate(void* ctx, uint32_t invalid)
 	iw3_frame_invalidate_view(invalid);
 }
 
-static dd_status player_host_queue_ui(void* ctx, iw3_task_fn* fn, dd_view_u8 payload)
+static dd_status player_host_queue_ui(void* ctx, const iw3_disposable_task* task, dd_view_u8 payload)
 {
 	(void)ctx;
-	return iw3_ui_post(fn, payload);
+	return iw3_ui_post_disposable(task, payload);
 }
 
 static void clear_video_frame(iw3_view_items_state* st)
@@ -347,9 +348,9 @@ static void clear_video_frame(iw3_view_items_state* st)
 	s_media.video_tex = (draw_texture_ref){0};
 	s_media.video_tex_gen = 0;
 	s_media.video_source = iw3_string_empty();
-	st->block.media_video.frame = (draw_texture_ref){0};
+	st->block.media_video.texture = (draw_texture_ref){0};
 	st->block.media_video.size = (ld_size){0};
-	st->block.fullscreen_video.frame = (draw_texture_ref){0};
+	st->block.fullscreen_video.texture = (draw_texture_ref){0};
 	st->block.fullscreen_video.size = (ld_size){0};
 	if (had_frame)
 	{
@@ -401,8 +402,9 @@ static void on_player_status(void* ctx, const iw3_playback_status* status)
 		(void)iw3_text_copy(dd_slice_of(st->played_output, sizeof st->played_output),
 		                    iw3_text_of(dd_view_of(status->audio_output, sizeof status->audio_output)));
 	}
-	iw3_items_update_transport(st->view_state);
-	if ((int32_t)status->state != s_media.shown_state)
+	const bool state_changed = (int32_t)status->state != s_media.shown_state;
+	sync_transport(st->view_state, state_changed);
+	if (state_changed)
 	{
 		s_media.shown_state = (int32_t)status->state;
 		if (iw3_retro_is_rendered(st->displayed_path) && status->state != IW3_PLAYBACK_OPENING)
@@ -438,14 +440,7 @@ void iw3_items_publish_video_frame(dd_string source, const iw3_image* picture, u
 	{
 		return;
 	}
-	draw_textures* textures = iw3_items_textures();
-	if (textures != NULL && s_media.video_tex.generation != 0)
-	{
-		draw_textures_remove(textures, s_media.video_tex);
-	}
-	s_media.video_tex = (draw_texture_ref){0};
-	const dd_status result = textures != NULL ? draw_textures_put(textures, iw3_image_view(picture), &s_media.video_tex)
-	                                          : DD_NOT_FOUND;
+	const dd_status result = iw3_items_put_video_frame(&s_media.video_tex, picture);
 	if (result != DD_OK)
 	{
 		iw3_log(iw3_cs("video texture"), dd_status_name(result));
@@ -453,11 +448,11 @@ void iw3_items_publish_video_frame(dd_string source, const iw3_image* picture, u
 	const bool ready = result == DD_OK;
 	s_media.video_tex_gen = generation;
 	s_media.video_source = st->displayed_path;
-	st->block.media_video.frame = s_media.video_tex;
+	st->block.media_video.texture = s_media.video_tex;
 	st->block.media_video.overlay = true;
 	st->block.media_video.size = ready ? (ld_size){picture->pixels.width, picture->pixels.height} : (ld_size){0};
 	st->block.media_video.pending = !ready;
-	st->block.fullscreen_video.frame = st->block.media_video.frame;
+	st->block.fullscreen_video.texture = st->block.media_video.texture;
 	st->block.fullscreen_video.overlay = true;
 	st->block.fullscreen_video.size = st->block.media_video.size;
 	st->block.fullscreen_video.pending = st->block.media_video.pending;
@@ -466,7 +461,7 @@ void iw3_items_publish_video_frame(dd_string source, const iw3_image* picture, u
 	iw3_items_note_media_presentation(picture);
 }
 
-const ui_video_state* iw3_view_items_presented_video(const iw3_view_state* s)
+const ui_picture_state* iw3_view_items_presented_video(const iw3_view_state* s)
 {
 	const iw3_view_items_state* st = iw3_items_state();
 	const iw3_item* item = iw3_view_items_presentation_item(s);
@@ -608,6 +603,7 @@ void iw3_items_open_player(iw3_view_state* s, bool play)
 	                           iw3_text_of(dd_view_of(st->playback.audio_output, sizeof st->playback.audio_output)));
 
 	iw3_av_open_options opt = iw3_av_open_options_default(play);
+	opt.planar = true;
 	opt.resume = st->playback.resume;
 	opt.choose_subtitles = true;
 
@@ -943,7 +939,33 @@ bool iw3_view_items_stop_media(iw3_view_state* s)
 	return stopped;
 }
 
+static void update_scrubber(ui_view* view, uint32_t id, ui_slider_state* slider, double value, bool enabled,
+                            bool tracks_changed)
+{
+	const bool moved = !slider->dragging && slider->value != value;
+	if (moved)
+	{
+		slider->value = value;
+	}
+	if (ui_view_shown(view))
+	{
+		if (((slider->control.flags & UI_DISABLED) == 0) != enabled)
+		{
+			ui_enable(view, id, enabled);
+		}
+		else if (moved || tracks_changed)
+		{
+			ui_changed(view, id, 0);
+		}
+	}
+}
+
 void iw3_items_update_transport(iw3_view_state* s)
+{
+	sync_transport(s, true);
+}
+
+static void sync_transport(iw3_view_state* s, bool sync_visibility)
 {
 	iw3_view_items_state* st = iw3_items_state();
 	const bool compare = iw3_items_comparing_videos(s);
@@ -951,7 +973,7 @@ void iw3_items_update_transport(iw3_view_state* s)
 	const bool audio = show && !compare && s != NULL && s->is_full_screen && st->displayed_kind == IW3_ITEM_AUDIO;
 	ui_view* const view = &st->block.view;
 	const bool shown = ui_view_shown(view);
-	if (shown)
+	if (shown && sync_visibility)
 	{
 		ui_show(view, ID_VIDEO_TRANSPORT, show && !(audio && st->fullscreen_transport));
 		const float width = view->bounds.width;
@@ -972,10 +994,15 @@ void iw3_items_update_transport(iw3_view_state* s)
 		int64_t tracks[2] = {0};
 		bool playing = false;
 		bool can_seek = false;
-		const iw3_item_metadata* md = cached_metadata(st->displayed_path);
-		if (md != NULL && md->has_duration)
+		const iw3_playback_status* ps = !compare && s_media.player != NULL ? iw3_av_player_status(s_media.player)
+		                                                                   : NULL;
+		if (ps == NULL || !ps->has_duration)
 		{
-			dur = md->duration;
+			const iw3_item_metadata* md = cached_metadata(st->displayed_path);
+			if (md != NULL && md->has_duration)
+			{
+				dur = md->duration;
+			}
 		}
 		if (compare)
 		{
@@ -992,65 +1019,76 @@ void iw3_items_update_transport(iw3_view_state* s)
 			pos = (int64_t)((double)dur * st->compare_video_pos);
 			can_seek = true;
 		}
-		else if (s_media.player != NULL)
+		else if (ps != NULL)
 		{
-			const iw3_playback_status* ps = iw3_av_player_status(s_media.player);
-			if (ps != NULL)
+			playing = ps->state == IW3_PLAYBACK_PLAYING;
+			can_seek = ps->can_seek;
+			if (ps->has_duration)
 			{
-				playing = ps->state == IW3_PLAYBACK_PLAYING;
-				can_seek = ps->can_seek;
-				if (ps->has_duration)
-				{
-					dur = ps->duration;
-				}
-				pos = ps->position;
+				dur = ps->duration;
 			}
+			pos = ps->position;
 		}
 
-		format_mm_ss(pos, dd_slice_of(st->block.video_elapsed_buf, sizeof st->block.video_elapsed_buf));
-		format_mm_ss(dur, dd_slice_of(st->block.video_total_buf, sizeof st->block.video_total_buf));
-		snprintf(st->block.video_time_buf, sizeof st->block.video_time_buf, "%.24s / %.24s",
-		         st->block.video_elapsed_buf, st->block.video_total_buf);
-		st->block.video_play_pause.checked = playing ? 1u : 0u;
-		st->block.video_play_pause.icon = playing ? IW3_ICON_PAUSE : IW3_ICON_PLAY;
+		const int64_t seconds = pos > 0 ? pos / IW3_TICKS_PER_SECOND : 0;
+		const bool elapsed_changed = st->block.video_elapsed_buf[0] == '\0' || seconds != st->timeline_elapsed_seconds;
+		const bool duration_changed = st->block.video_total_buf[0] == '\0' ||
+		                              dur / IW3_TICKS_PER_SECOND != st->timeline_duration / IW3_TICKS_PER_SECOND;
+		if (elapsed_changed)
+		{
+			st->timeline_elapsed_seconds = seconds;
+			format_mm_ss(pos, dd_slice_of(st->block.video_elapsed_buf, sizeof st->block.video_elapsed_buf));
+			if (shown)
+			{
+				ui_update(view, ID_VIDEO_ELAPSED);
+				ui_update(view, ID_FULLSCREEN_TIME);
+			}
+		}
+		if (duration_changed)
+		{
+			format_mm_ss(dur, dd_slice_of(st->block.video_total_buf, sizeof st->block.video_total_buf));
+			if (shown)
+			{
+				ui_update(view, ID_VIDEO_TOTAL);
+				ui_update(view, ID_FULLSCREEN_TOTAL);
+			}
+		}
+		if (elapsed_changed || duration_changed)
+		{
+			snprintf(st->block.video_time_buf, sizeof st->block.video_time_buf, "%.24s / %.24s",
+			         st->block.video_elapsed_buf, st->block.video_total_buf);
+		}
+		const uint32_t icon = playing ? IW3_ICON_PAUSE : IW3_ICON_PLAY;
+		if (st->block.video_play_pause.icon != icon || (st->block.video_play_pause.checked != 0) != playing ||
+		    st->block.fullscreen_play.icon != icon || (st->block.fullscreen_play.checked != 0) != playing)
+		{
+			st->block.video_play_pause.checked = playing ? 1u : 0u;
+			st->block.video_play_pause.icon = icon;
+			st->block.fullscreen_play.checked = st->block.video_play_pause.checked;
+			st->block.fullscreen_play.icon = icon;
+			if (shown)
+			{
+				ui_update(view, ID_VIDEO_PLAY_PAUSE);
+				ui_update(view, ID_FULLSCREEN_PLAY);
+			}
+		}
 		st->timeline_duration = dur;
 		st->block.video_scrubber.wheel_step = dur > 0 ? (1000.0 * IW3_DEFAULT_SEEK_STEP_SEC * IW3_TICKS_PER_SECOND) /
 		                                                    (double)dur
 		                                              : 0.0;
+		st->block.fullscreen_scrubber.wheel_step = st->block.video_scrubber.wheel_step;
+		bool tracks_changed = false;
 		for (size_t i = 0; i < 2; ++i)
 		{
-			st->block.video_scrubber.track_fraction[i] = dur > 0 ? (float)((double)tracks[i] / (double)dur) : 0.0f;
+			const float fraction = dur > 0 ? (float)((double)tracks[i] / (double)dur) : 0.0f;
+			tracks_changed = tracks_changed || st->block.video_scrubber.track_fraction[i] != fraction;
+			st->block.video_scrubber.track_fraction[i] = fraction;
 		}
-		if (st->block.video_scrubber.dragging == 0)
-		{
-			st->block.video_scrubber.value = compare ? st->compare_video_pos * 1000.0
-			                                 : dur > 0
-			                                     ? iw3_clamp_f64(((double)pos / (double)dur) * 1000.0, 0.0, 1000.0)
-			                                     : 0.0;
-		}
-		if (st->block.fullscreen_scrubber.dragging == 0)
-		{
-			st->block.fullscreen_scrubber.value = dur > 0
-			                                          ? iw3_clamp_f64((double)pos / (double)dur * 1000.0, 0.0, 1000.0)
-			                                          : 0.0;
-		}
-		st->block.fullscreen_scrubber.wheel_step = st->block.video_scrubber.wheel_step;
-		st->block.fullscreen_play.checked = st->block.video_play_pause.checked;
-		st->block.fullscreen_play.icon = st->block.video_play_pause.icon;
-
-		if (shown)
-		{
-			ui_enable(view, ID_VIDEO_SCRUBBER, can_seek);
-			ui_enable(view, ID_FULLSCREEN_SCRUBBER, !compare && can_seek);
-			ui_update(view, ID_VIDEO_PLAY_PAUSE);
-			ui_update(view, ID_VIDEO_ELAPSED);
-			ui_update(view, ID_VIDEO_TOTAL);
-			ui_update(view, ID_VIDEO_SCRUBBER);
-			ui_update(view, ID_FULLSCREEN_PLAY);
-			ui_update(view, ID_FULLSCREEN_TIME);
-			ui_update(view, ID_FULLSCREEN_TOTAL);
-			ui_update(view, ID_FULLSCREEN_SCRUBBER);
-		}
+		const double value = dur > 0 ? iw3_clamp_f64((double)pos / (double)dur * 1000.0, 0.0, 1000.0) : 0.0;
+		update_scrubber(view, ID_VIDEO_SCRUBBER, &st->block.video_scrubber,
+		                compare ? st->compare_video_pos * 1000.0 : value, can_seek, tracks_changed);
+		update_scrubber(view, ID_FULLSCREEN_SCRUBBER, &st->block.fullscreen_scrubber, value, !compare && can_seek,
+		                false);
 	}
 	iw3_items_update_screen_saver(st);
 }
@@ -1973,7 +2011,7 @@ void iw3_items_paint_retro(const ui_paint_event* p, const iw3_view_items_state* 
 		return;
 	}
 	ensure_monitors_init();
-	if (s_media.retro_kind == IW3_PREVIEW_SID)
+	if (s_media.retro_kind == IW3_PREVIEW_SID || s_media.retro_kind == IW3_PREVIEW_TRACKER)
 	{
 		ui_paint_event paint = *p;
 		if (st->fullscreen_overlay)
@@ -1991,11 +2029,14 @@ void iw3_items_paint_retro(const ui_paint_event* p, const iw3_view_items_state* 
 				}
 			}
 		}
-		iw3_sid_monitor_paint(&s_media.sid_monitor, &iw3_items_state()->block.view, &paint);
-	}
-	else if (s_media.retro_kind == IW3_PREVIEW_TRACKER)
-	{
-		iw3_tracker_monitor_paint(&s_media.tracker_monitor, &iw3_items_state()->block.view, p);
+		if (s_media.retro_kind == IW3_PREVIEW_SID)
+		{
+			iw3_sid_monitor_paint(&s_media.sid_monitor, &iw3_items_state()->block.view, &paint);
+		}
+		else
+		{
+			iw3_tracker_monitor_paint(&s_media.tracker_monitor, &iw3_items_state()->block.view, &paint);
+		}
 	}
 	else if (s_media.retro_kind == IW3_PREVIEW_COMMODORE)
 	{
@@ -2105,7 +2146,7 @@ void iw3_items_paint_media_preview(const ui_paint_event* p, const iw3_view_state
 	}
 	if (st->displayed_kind == IW3_ITEM_AUDIO)
 	{
-		iw3_music_visualizer_paint(&s_media.spectrum, p);
+		iw3_music_visualizer_paint(&s_media.spectrum, p, st->fullscreen_overlay);
 	}
 }
 
@@ -2134,7 +2175,6 @@ void iw3_items_tick_retro(iw3_view_state* s)
 			(void)iw3_text_copy(dd_slice_of(st->shown_subtitle, sizeof st->shown_subtitle), sub);
 			ui_update(&st->block.view, ID_MEDIA_VIDEO);
 			ui_update(&st->block.view, ID_FULLSCREEN_VIDEO);
-			iw3_frame_invalidate_view(IW3_VIEW_INVALID_VIEW_REDRAW);
 		}
 	}
 	if (st->slideshow)
@@ -2441,6 +2481,22 @@ static void metadata_job_free(void* block)
 
 static void pump_metadata(iw3_metadata_job* job);
 
+static void discard_metadata_done(dd_view_u8 payload)
+{
+	void* job = NULL;
+	if (payload.len == sizeof job)
+	{
+		memcpy(&job, payload.p, sizeof job);
+	}
+	if (job != NULL)
+	{
+		metadata_job_free(job);
+	}
+}
+
+static void metadata_done(dd_view_u8 payload);
+static const iw3_disposable_task metadata_done_task = {metadata_done, discard_metadata_done};
+
 static void metadata_done(dd_view_u8 payload)
 {
 	if (payload.len != sizeof(iw3_metadata_job*))
@@ -2489,7 +2545,7 @@ static void metadata_worker(void* block)
 			*dst = md;
 		}
 	}
-	if (iw3_ui_post(metadata_done, IW3_PAYLOAD(job)) != DD_OK)
+	if (iw3_ui_post_disposable(&metadata_done_task, IW3_PAYLOAD(job)) != DD_OK)
 	{
 		metadata_job_free(job);
 	}
@@ -2553,6 +2609,22 @@ static void verbose_job_free(void* block)
 	dd_free(iw3_alloc(), job, sizeof *job);
 }
 
+static void discard_verbose_done(dd_view_u8 payload)
+{
+	void* job = NULL;
+	if (payload.len == sizeof job)
+	{
+		memcpy(&job, payload.p, sizeof job);
+	}
+	if (job != NULL)
+	{
+		verbose_job_free(job);
+	}
+}
+
+static void verbose_done(dd_view_u8 payload);
+static const iw3_disposable_task verbose_done_task = {verbose_done, discard_verbose_done};
+
 static void verbose_done(dd_view_u8 payload)
 {
 	if (payload.len != sizeof(iw3_verbose_job*))
@@ -2582,7 +2654,7 @@ static void verbose_worker(void* block)
 	{
 		iw3_verbose_inspect(job->path, NULL, 0, &job->info);
 	}
-	if (iw3_ui_post(verbose_done, IW3_PAYLOAD(job)) != DD_OK)
+	if (iw3_ui_post_disposable(&verbose_done_task, IW3_PAYLOAD(job)) != DD_OK)
 	{
 		verbose_job_free(job);
 	}
@@ -2645,6 +2717,22 @@ static void equality_job_free(void* block)
 	dd_free(iw3_alloc(), block, sizeof(iw3_equality_job));
 }
 
+static void discard_equality_done(dd_view_u8 payload)
+{
+	void* job = NULL;
+	if (payload.len == sizeof job)
+	{
+		memcpy(&job, payload.p, sizeof job);
+	}
+	if (job != NULL)
+	{
+		equality_job_free(job);
+	}
+}
+
+static void equality_done(dd_view_u8 payload);
+static const iw3_disposable_task equality_done_task = {equality_done, discard_equality_done};
+
 static void equality_done(dd_view_u8 payload)
 {
 	if (payload.len != sizeof(iw3_equality_job*))
@@ -2691,7 +2779,7 @@ static void equality_worker(void* block)
 			job->identical = c1 != 0 && c1 == c2;
 		}
 	}
-	if (iw3_ui_post(equality_done, IW3_PAYLOAD(job)) != DD_OK)
+	if (iw3_ui_post_disposable(&equality_done_task, IW3_PAYLOAD(job)) != DD_OK)
 	{
 		equality_job_free(job);
 	}
@@ -3228,14 +3316,33 @@ void iw3_items_rebuild_selection_stack(iw3_view_state* s)
 
 		sync_verbose_rows(st, one != NULL ? one->path : iw3_string_empty(), show_verbose ? verbose : NULL);
 		if (!st->verbose_metadata) release_verbose_pictures(&st->verbose_rows);
+		const bool photo = one != NULL && one->kind == IW3_ITEM_IMAGE;
+		const bool media = photo || (one != NULL && iw3_media_is_media(one->kind));
+		const bool pictures = photo || (show_compare && first->kind == IW3_ITEM_IMAGE);
+		const bool windowed = selected != 0 && !s->is_full_screen;
+		const bool file = windowed && one != NULL && !media && one->kind != IW3_ITEM_FOLDER;
+		const bool expanded_reader = one != NULL && s->is_full_screen &&
+		                             (one->kind == IW3_ITEM_DOCUMENT || one->kind == IW3_ITEM_OTHER) &&
+		                             !iw3_items_retro_in_place(st);
+		ui_show(&st->block.view, ID_SELECTION_PANEL, selected != 0 && !expanded_reader);
+		ui_show(&st->block.view, ID_FILE_HEADING, file);
+		ui_update(&st->block.view, ID_FILE_TITLE);
 		ui_show(&st->block.view, ID_SELECTION_FORM_TITLE,
-		        !hide_details && st->block.selection_form_title_buf[0] != '\0');
-		ui_show(&st->block.view, ID_SELECTION_ACTIONS,
-		        one != NULL && !s->is_full_screen && st->displayed_path.len != 0 &&
-		            (st->displayed_kind == IW3_ITEM_IMAGE || iw3_media_is_media(st->displayed_kind)));
+		        !file && !hide_details && st->block.selection_form_title_buf[0] != '\0');
+		ui_show(&st->block.view, ID_SELECTION_VIEWING, windowed && (media || pictures || iw3_items_collage_active(s)));
+		ui_show(&st->block.view, ID_SELECTION_ZOOM, pictures);
+		ui_show(&st->block.view, ID_SELECTION_SLIDESHOW, media);
+		ui_show(&st->block.view, ID_SELECTION_PIN, media);
+		ui_show(&st->block.view, ID_SELECTION_ACTIONS, windowed && !show_compare);
+		ui_show(&st->block.view, ID_SELECTION_RULE, windowed && !show_compare && b.count != 0 && result == DD_OK);
+		ui_show(&st->block.view, ID_SELECTION_EDIT, media);
+		ui_show(&st->block.view, ID_SELECTION_ROTATE_LEFT, photo);
+		ui_show(&st->block.view, ID_SELECTION_ROTATE_RIGHT, photo);
 		ui_show(&st->block.view, ID_COMPARE_ACTIONS, show_compare);
-		ui_show(&st->block.view, ID_DESC_SECTION, !hide_details && show_desc);
-		ui_show(&st->block.view, ID_VERBOSE_SECTION, !hide_details && show_verbose && st->verbose_rows.count != 0);
+		ui_show(&st->block.view, ID_COMPARE_SPLIT, show_compare && pictures);
+		ui_show(&st->block.view, ID_DESC_SECTION, !expanded_reader && !hide_details && show_desc);
+		ui_show(&st->block.view, ID_VERBOSE_SECTION,
+		        !expanded_reader && !hide_details && show_verbose && st->verbose_rows.count != 0);
 		ui_show(&st->block.view, ID_VERBOSE_PANEL, show_verbose && st->verbose_metadata && st->verbose_rows.count != 0);
 		iw3_text_copy(dd_slice_of(st->block.verbose_toggle_buf, sizeof st->block.verbose_toggle_buf),
 		              iw3_cs(st->verbose_metadata ? "Hide detailed metadata" : "Show detailed metadata"));
@@ -3686,17 +3793,12 @@ uint32_t iw3_items_handle_canvas_key(iw3_view_state* s, uint32_t id, const ui_in
 	const bool alt = (in->mods & UI_MOD_ALT) != 0;
 	const bool plain = !ctrl && !shift && !alt;
 
-	if (ctrl && in->key == '1')
+	if (ctrl && in->key == '1' && iw3_view_items_can_zoom())
 	{
 		iw3_view_items_zoom_to_actual_size(s);
 		return UI_DONE;
 	}
-	if (ctrl && in->key == '0')
-	{
-		iw3_view_items_set_fit(s, !iw3_view_items_fit());
-		return UI_DONE;
-	}
-	if (plain && in->key == 'Z' && iw3_items_displayed_image(st) != NULL)
+	if (((ctrl && in->key == '0') || (plain && in->key == 'Z')) && iw3_view_items_can_zoom())
 	{
 		iw3_view_items_set_fit(s, !iw3_view_items_fit());
 		return UI_DONE;

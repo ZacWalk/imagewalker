@@ -466,6 +466,8 @@ iw3_view_state* iw3_view_state_instance(void);
 
 /* Resets the static view_state instance for tests. UI thread. */
 void iw3_view_state_reset(void);
+/* Frees the shared view state at the end of a run; the next iw3_view_state_instance makes it afresh. UI thread. */
+void iw3_view_state_release(void);
 
 void iw3_view_state_init(iw3_view_state* self, struct iw3_av_player* player);
 void iw3_view_state_free(iw3_view_state* self);

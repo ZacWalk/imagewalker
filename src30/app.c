@@ -29,6 +29,7 @@
 #include "app_util.h"
 #include "app_version.h"
 #include "av_player.h"
+#include "av_sid.h"
 #include "files.h"
 #include "iw3_async.h"
 #include "libdesktop/platform/app.h"
@@ -937,23 +938,17 @@ typedef struct iw3_scan_progress_msg
 	size_t images;
 } iw3_scan_progress_msg;
 
-typedef struct iw3_scan_finish_msg
+/* One folder scan, made on the UI thread so its answer needs no allocation and must arrive: the load it began
+   is always settled, never left "Scanning". */
+typedef struct iw3_scan_job
 {
 	uint32_t generation;
 	dd_status error;
 	dd_string folder;
 	dd_string initial_item;
-	iw3_array* items; /* heap-allocated iw3_array of iw3_folder_item */
-} iw3_scan_finish_msg;
-
-_Static_assert(sizeof(iw3_scan_finish_msg) <= IW3_TASK_PAYLOAD, "iw3_scan_finish_msg fits in IW3_TASK_PAYLOAD");
-
-typedef struct iw3_scan_work_msg
-{
-	uint32_t generation;
-	dd_string folder;
-	dd_string initial_item;
-} iw3_scan_work_msg;
+	iw3_array items; /* of iw3_folder_item */
+	iw3_ui_parcel parcel;
+} iw3_scan_job;
 
 static void on_scan_progress_ui(dd_view_u8 payload)
 {
@@ -976,35 +971,30 @@ static void on_scan_progress_ui(dd_view_u8 payload)
 static bool open_pictures_folder(void);
 static void probe_dimensions(void);
 
-static void on_scan_finish_ui(dd_view_u8 payload)
+static void free_scan_job(void* block)
 {
-	if (payload.len != sizeof(iw3_scan_finish_msg))
-	{
-		return;
-	}
-	iw3_scan_finish_msg message;
-	memcpy(&message, payload.p, sizeof message);
-	const iw3_scan_finish_msg* const msg = &message;
+	iw3_scan_job* job = block;
+	iw3_array_free(&job->items);
+	dd_free(iw3_alloc(), job, sizeof *job);
+}
+
+static void on_scan_finish_ui(iw3_ui_parcel* parcel)
+{
+	iw3_scan_job* const msg = (iw3_scan_job*)((uint8_t*)parcel - offsetof(iw3_scan_job, parcel));
 	const uint32_t cur_gen = sys_atomic_load_u32(&state.folder_scan_gen);
 	if (msg->generation != cur_gen || !iw3_path_equal(msg->folder, state.folder))
 	{
-		if (msg->items != NULL)
-		{
-			iw3_array_free(msg->items);
-			dd_free(iw3_alloc(), msg->items, sizeof(iw3_array));
-		}
+		free_scan_job(msg);
 		return;
 	}
 
 	state.scanning = false;
 	if (msg->error != DD_OK)
 	{
-		if (msg->items != NULL)
-		{
-			iw3_array_free(msg->items);
-			dd_free(iw3_alloc(), msg->items, sizeof(iw3_array));
-		}
-		if (state.remembered_scan == msg->generation)
+		const dd_status error = msg->error;
+		const bool remembered = state.remembered_scan == msg->generation;
+		free_scan_job(msg);
+		if (remembered)
 		{
 			state.remembered_scan = 0;
 			iw3_history_state_free(&state.history);
@@ -1015,7 +1005,7 @@ static void on_scan_finish_ui(dd_view_u8 payload)
 				return;
 			}
 		}
-		iw3_collection_state_fail_load(&state.collection, msg->error);
+		iw3_collection_state_fail_load(&state.collection, error);
 		state.progress_percent = 100;
 		iw3_frame_update_selection_status();
 		return;
@@ -1023,25 +1013,32 @@ static void on_scan_finish_ui(dd_view_u8 payload)
 
 	state.remembered_scan = 0;
 	state.last_folder = msg->folder;
-	if (msg->items != NULL)
+	const dd_string initial_item = msg->initial_item;
+	const dd_status set = iw3_collection_state_set_items(&state.collection, &msg->items);
+	free_scan_job(msg);
+	if (set != DD_OK)
 	{
-		(void)iw3_collection_state_set_items(&state.collection, msg->items);
-		iw3_array_free(msg->items);
-		dd_free(iw3_alloc(), msg->items, sizeof(iw3_array));
+		iw3_collection_state_fail_load(&state.collection, set);
+		state.progress_percent = 100;
+		iw3_frame_update_selection_status();
+		return;
 	}
-	iw3_frame_apply_collection_view();
+	if (!iw3_frame_apply_collection_view())
+	{
+		return;
+	}
 
-	if (msg->initial_item.len > 0)
+	if (initial_item.len > 0)
 	{
 		const iw3_folder_item* vis = (const iw3_folder_item*)state.collection.visible_items.p;
 		const size_t vis_count = state.collection.visible_items.count;
 		bool found_vis = false;
 		for (size_t i = 0; i < vis_count; i++)
 		{
-			if (iw3_path_equal(vis[i].path, msg->initial_item))
+			if (iw3_path_equal(vis[i].path, initial_item))
 			{
 				iw3_view_items_select_index((int32_t)i, false, false);
-				iw3_view_items_load(msg->initial_item);
+				iw3_view_items_load(initial_item);
 				found_vis = true;
 				break;
 			}
@@ -1068,56 +1065,23 @@ static void scan_progress_cb(void* ctx, size_t entries, size_t images)
 	(void)iw3_ui_post(on_scan_progress_ui, IW3_PAYLOAD(msg));
 }
 
-static void on_scan_worker(dd_view_u8 payload)
+static void on_scan_worker(void* block)
 {
-	if (payload.len != sizeof(iw3_scan_work_msg))
-	{
-		return;
-	}
-	iw3_scan_work_msg message;
-	memcpy(&message, payload.p, sizeof message);
-	const iw3_scan_work_msg* const work = &message;
-	uint32_t gen = work->generation;
+	iw3_scan_job* job = block;
+	uint32_t gen = job->generation;
 	if (gen != sys_atomic_load_u32(&state.folder_scan_gen) || iw3_async_exiting())
 	{
+		/* A newer scan owns the load, or the run is ending: nothing waits for this one. */
+		free_scan_job(job);
 		return;
 	}
-
-	iw3_array* items = (iw3_array*)dd_alloc(iw3_alloc(), sizeof(iw3_array));
-	if (items == NULL)
+	job->error = iw3_scan_folder_items(job->folder, NULL, 0, scan_progress_cb, &gen, &job->items, NULL);
+	if (iw3_async_exiting())
 	{
-		const iw3_scan_finish_msg fail = {
-			.generation = gen,
-			.folder = work->folder,
-			.initial_item = work->initial_item,
-			.error = DD_NO_MEMORY,
-		};
-		/* Unchecked: refused only when the run has ended or memory is out; the next folder opened starts afresh. */
-		(void)iw3_ui_post(on_scan_finish_ui, IW3_PAYLOAD(fail));
+		free_scan_job(job);
 		return;
 	}
-	iw3_array_init(items, sizeof(iw3_folder_item));
-
-	const dd_status err = iw3_scan_folder_items(work->folder, NULL, 0, scan_progress_cb, &gen, items, NULL);
-	if (gen != sys_atomic_load_u32(&state.folder_scan_gen) || iw3_async_exiting())
-	{
-		iw3_array_free(items);
-		dd_free(iw3_alloc(), items, sizeof(iw3_array));
-		return;
-	}
-
-	const iw3_scan_finish_msg fin = {
-		.generation = gen,
-		.folder = work->folder,
-		.initial_item = work->initial_item,
-		.items = items,
-		.error = err,
-	};
-	if (iw3_ui_post(on_scan_finish_ui, IW3_PAYLOAD(fin)) != DD_OK)
-	{
-		iw3_array_free(items);
-		dd_free(iw3_alloc(), items, sizeof(iw3_array));
-	}
+	iw3_ui_post_parcel(&job->parcel, on_scan_finish_ui);
 }
 
 bool iw3_frame_open_folder(dd_string path, bool add_history, bool synchronize_tree, dd_string initial_item)
@@ -1167,8 +1131,17 @@ bool iw3_frame_open_folder(dd_string path, bool add_history, bool synchronize_tr
 	const uint32_t gen = sys_atomic_add_u32(&state.folder_scan_gen, 1u) + 1u;
 	state.remembered_scan = 0;
 
-	const iw3_scan_work_msg work = {.generation = gen, .folder = requested, .initial_item = init_item};
-	const dd_status st = iw3_async_post(IW3_QUEUE_FOLDER, on_scan_worker, IW3_PAYLOAD(work));
+	iw3_scan_job* job = (iw3_scan_job*)dd_alloc(iw3_alloc(), sizeof *job);
+	dd_status st = DD_NO_MEMORY;
+	if (job != NULL)
+	{
+		memset(job, 0, sizeof *job);
+		job->generation = gen;
+		job->folder = requested;
+		job->initial_item = init_item;
+		iw3_array_init(&job->items, sizeof(iw3_folder_item));
+		st = iw3_async_post_owned(IW3_QUEUE_FOLDER, on_scan_worker, job, free_scan_job);
+	}
 	if (st != DD_OK)
 	{
 		/* No scan will finish this load, so it fails here rather than show "Scanning" forever. */
@@ -1275,12 +1248,18 @@ void iw3_frame_navigate_history(int32_t direction)
 	}
 }
 
-void iw3_frame_apply_collection_view(void)
+bool iw3_frame_apply_collection_view(void)
 {
 	iw3_view_items_set_sort(state.collection.sort_field, state.collection.sort_ascending);
-	iw3_view_items_set_items(&state.collection.visible_items, state.collection.items.count);
+	const dd_status st = iw3_view_items_set_items(&state.collection.visible_items, state.collection.items.count);
+	if (st != DD_OK)
+	{
+		iw3_collection_state_fail_load(&state.collection, st);
+		state.progress_percent = 100;
+	}
 	iw3_frame_update_selection_status();
 	iw3_commands_update_state();
+	return st == DD_OK;
 }
 
 void iw3_frame_set_sort_field(iw3_sort_field field)
@@ -1374,6 +1353,8 @@ static void on_dim_batch_ui(dd_view_u8 payload)
 	}
 }
 
+static const iw3_disposable_task dim_batch_ui_task = {on_dim_batch_ui, discard_dim_batch};
+
 static void on_dim_worker(dd_view_u8 payload)
 {
 	if (payload.len != sizeof(iw3_dim_batch_msg))
@@ -1413,7 +1394,7 @@ static void on_dim_worker(dd_view_u8 payload)
 		.paths = msg->paths,
 		.found = msg->found,
 	};
-	if (iw3_ui_post(on_dim_batch_ui, IW3_PAYLOAD(reply)) != DD_OK)
+	if (iw3_ui_post_disposable(&dim_batch_ui_task, IW3_PAYLOAD(reply)) != DD_OK)
 	{
 		discard_dim_batch(IW3_PAYLOAD(reply));
 	}
@@ -1820,8 +1801,8 @@ uint32_t iw3_frame_common_event(ui_view* view, const ui_event* e, ui_reply* repl
 	{
 		/* Entries consume Escape. A cancelled drag or inline rename must not close the task. */
 		const ui_def* field = view != NULL ? ui_def_find(view, e->id) : NULL;
-		if (field != NULL && (field->kind == UI_EDIT || field->kind == UI_TEXT_AREA || field->kind == UI_NUMBER) &&
-		    iw3_frame_task_active() && view->window != NULL && view == ui_window_view(view->window, IW3_SLOT_CLIENT))
+		if (field != NULL && (field->kind == UI_EDIT || field->kind == UI_NUMBER) && iw3_frame_task_active() &&
+		    view->window != NULL && view == ui_window_view(view->window, IW3_SLOT_CLIENT))
 		{
 			return handle_window_key(&(ui_input){.kind = UI_IN_KEY_DOWN, .key = UI_KEY_ESCAPE});
 		}
@@ -2597,9 +2578,11 @@ static void load_options(const sys_settings* store)
 		iw3_theme_apply(IW3_APPEARANCE_SYSTEM);
 	}
 
+	/* The options belong to the Items view, whose player plays the media; exit saves them from there. */
+	iw3_view_items_set_playback(iw3_view_state_instance(), &pb);
 	if (state.player != NULL)
 	{
-		iw3_av_player_set_playback_options(state.player, &pb);
+		iw3_av_player_set_playback_options(state.player, iw3_view_items_playback());
 	}
 }
 
@@ -2766,6 +2749,24 @@ typedef struct iw3_tools_msg
 	iw3_tool_table* table;
 } iw3_tools_msg;
 
+static void discard_tools(dd_view_u8 payload)
+{
+	if (payload.len != sizeof(iw3_tools_msg))
+	{
+		return;
+	}
+	iw3_tools_msg msg;
+	memcpy(&msg, payload.p, sizeof msg);
+	if (msg.table != NULL)
+	{
+		iw3_tool_table_free(msg.table);
+		dd_free(iw3_alloc(), msg.table, sizeof(iw3_tool_table));
+	}
+}
+
+static void on_tools_ui(dd_view_u8 payload);
+static const iw3_disposable_task tools_ui_task = {on_tools_ui, discard_tools};
+
 static void on_tools_ui(dd_view_u8 payload)
 {
 	if (payload.len != sizeof(iw3_tools_msg))
@@ -2820,7 +2821,7 @@ static void on_tools_worker(dd_view_u8 payload)
 		return;
 	}
 	const iw3_tools_msg msg = {.table = table};
-	if (iw3_ui_post(on_tools_ui, IW3_PAYLOAD(msg)) != DD_OK)
+	if (iw3_ui_post_disposable(&tools_ui_task, IW3_PAYLOAD(msg)) != DD_OK)
 	{
 		iw3_tool_table_free(table);
 		dd_free(iw3_alloc(), table, sizeof(iw3_tool_table));
@@ -3120,6 +3121,11 @@ dd_status iw3_app_start(void* ctx, const pf_start* start)
 		}
 	}
 
+	if (!start->agent && pf_settings() != NULL && sys_guard_read(pf_settings(), SYS_GUARD_HW_VIDEO_DECODE))
+	{
+		sys_guard_suppress(SYS_GUARD_HW_VIDEO_DECODE, true);
+		iw3_log(iw3_cs("video"), iw3_cs("previous run stopped during hardware playback - using software this run"));
+	}
 	const iw3_av_host av_host = {.invalidate_view = NULL, .ctx = NULL};
 	state.player = iw3_av_player_create(av_host, NULL, NULL);
 
@@ -3199,12 +3205,26 @@ void iw3_app_stop(void* ctx)
 	iw3_async_stop();
 	/* After the workers stop, and before the paths its folders hold are freed with the interned strings. */
 	iw3_folder_tree_reset();
+	/* What the views, the shown tune and the shared view state still hold, so a restart in the same process, or an
+	   allocator check at exit, finds nothing left over. */
+	iw3_view_items_release();
+	iw3_retro_forget_tune();
+	iw3_view_state_release();
 
 	if (state.player != NULL)
 	{
 		iw3_av_player_stop(state.player);
 		iw3_av_player_destroy(state.player);
 		state.player = NULL;
+	}
+
+	if (sys_guard_suppressed(SYS_GUARD_HW_VIDEO_DECODE))
+	{
+		if (pf_settings() != NULL && !sys_guard_set(pf_settings(), SYS_GUARD_HW_VIDEO_DECODE, false))
+		{
+			iw3_log(iw3_cs("video"), iw3_cs("could not clear the video recovery marker"));
+		}
+		sys_guard_suppress(SYS_GUARD_HW_VIDEO_DECODE, false);
 	}
 
 	if (state.undo_enabled)

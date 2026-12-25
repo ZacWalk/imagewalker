@@ -65,6 +65,7 @@
 #include "ui_elements.h"
 #include "ui_music.h"
 #include "ui_sid.h"
+#include "ui_tracker.h"
 #include "ui_view.h"
 #include "view_batch.h"
 #include "view_edit.h"
@@ -2155,6 +2156,13 @@ void iw3_test_image_edits(dd_test* t)
 	          "four quarter turns are the identity");
 
 	iw3_image_edits_init(&value);
+	value.perspective_horizontal = 20;
+	iw3_check(t, iw3_image_edits_has_geometry(&value) && !iw3_image_edits_is_empty(&value),
+	          "a perspective slider belongs to the edit geometry");
+	iw3_image_edits_reset_geometry(&value);
+	iw3_check(t, iw3_image_edits_is_empty(&value), "reset geometry clears a perspective slider");
+
+	iw3_image_edits_init(&value);
 	ld_rect bounds = iw3_crop_bounds(source, &value);
 	iw3_check(t, bounds.left == 0 && bounds.top == 0 && bounds.right == 400 && bounds.bottom == 300,
 	          "an unstraightened photo crops to its whole frame");
@@ -2326,7 +2334,7 @@ void iw3_test_image_edit_pixels(dd_test* t)
 
 	iw3_image_edits identity;
 	iw3_image_edits_init(&identity);
-	iw3_image* untouched = iw3_apply_image_edits(photo, &identity, true);
+	iw3_image* untouched = iw3_apply_image_edits(photo, &identity, true, NULL, iw3_bytes_empty());
 	iw3_check(t, images_pixels_equal(untouched, photo), "an identity stack leaves every pixel bit-identical");
 	iw3_image_release(untouched);
 
@@ -2336,24 +2344,40 @@ void iw3_test_image_edit_pixels(dd_test* t)
 	iw3_image* turned = iw3_image_copy(iw3_image_view(photo));
 	for (int turn = 0; turn < 4 && turned != NULL; ++turn)
 	{
-		iw3_image* next_t = iw3_apply_image_edits(turned, &quarter, true);
+		iw3_image* next_t = iw3_apply_image_edits(turned, &quarter, true, NULL, iw3_bytes_empty());
 		iw3_image_release(turned);
 		turned = next_t;
 	}
 	iw3_check(t, images_pixels_equal(turned, photo), "four quarter turns return the original pixels exactly");
 	iw3_image_release(turned);
 
-	iw3_image* once = iw3_apply_image_edits(photo, &quarter, true);
+	iw3_image* once = iw3_apply_image_edits(photo, &quarter, true, NULL, iw3_bytes_empty());
 	iw3_check(t, once != NULL && once->pixels.width == 3 && once->pixels.height == 4,
 	          "one quarter turn transposes the picture");
 	iw3_check(t, once != NULL && ((const uint32_t*)once->pixels.pixels)[0] == ppx[8],
 	          "a clockwise turn puts the bottom-left pixel top-left");
 	iw3_image_release(once);
 
+	iw3_image_edits perspective;
+	iw3_image_edits_init(&perspective);
+	perspective.perspective_horizontal = 20;
+	iw3_image* framed = iw3_apply_image_edits(photo, &perspective, false, NULL, iw3_bytes_empty());
+	iw3_check(t,
+	          framed != NULL && framed->pixels.width == photo->pixels.width &&
+	              framed->pixels.height == photo->pixels.height && !images_pixels_equal(framed, photo),
+	          "the horizontal perspective control renders inside its reviewed frame");
+	iw3_image_release(framed);
+	iw3_image* projected = iw3_apply_image_edits(photo, &perspective, true, NULL, iw3_bytes_empty());
+	iw3_check(t,
+	          projected != NULL && projected->pixels.width > 0 && projected->pixels.height > 0 &&
+	              (projected->pixels.width < photo->pixels.width || projected->pixels.height < photo->pixels.height),
+	          "the saved perspective crop removes the clamped edge rather than repeating it");
+	iw3_image_release(projected);
+
 	iw3_image_edits cropped;
 	iw3_image_edits_init(&cropped);
 	cropped.crop = (ld_rect){1, 1, 3, 3};
-	iw3_image* cut = iw3_apply_image_edits(photo, &cropped, true);
+	iw3_image* cut = iw3_apply_image_edits(photo, &cropped, true, NULL, iw3_bytes_empty());
 	iw3_check(t,
 	          cut != NULL && cut->pixels.width == 2 && cut->pixels.height == 2 &&
 	              ((const uint32_t*)cut->pixels.pixels)[0] == ppx[5],
@@ -2422,16 +2446,87 @@ void iw3_test_image_edit_pixels(dd_test* t)
 	iw3_image_edits straightened;
 	iw3_image_edits_init(&straightened);
 	straightened.straighten = 50;
-	iw3_image* warped = iw3_apply_image_edits(photo, &straightened, false);
+	iw3_image* warped = iw3_apply_image_edits(photo, &straightened, false, NULL, iw3_bytes_empty());
 	iw3_check(t, warped != NULL && warped->pixels.width == 4 && warped->pixels.height == 3,
 	          "a warp keeps the frame it was given");
 	iw3_image_release(warped);
 
-	iw3_image* saved = iw3_apply_image_edits(photo, &straightened, true);
+	iw3_image* saved = iw3_apply_image_edits(photo, &straightened, true, NULL, iw3_bytes_empty());
 	iw3_check(t, saved != NULL && saved->pixels.width <= 4 && saved->pixels.height <= 3 && saved->pixels.width > 0,
 	          "saving a straightened photo crops the emptied corners away");
 	iw3_check(t, all_alpha_255(saved), "the final straightened crop contains no partly transparent corner pixels");
 	iw3_image_release(saved);
+
+	iw3_image* wide = iw3_image_create(DD_PIXEL_RGBX16, 4, 3);
+	iw3_check(t, wide != NULL, "sixteen-bit edit surface allocation");
+	if (wide != NULL)
+	{
+		for (int32_t y = 0; y < 3; ++y)
+		{
+			uint16_t* row = (uint16_t*)(wide->pixels.pixels + (ptrdiff_t)y * wide->pixels.stride);
+			for (int32_t x = 0; x < 4; ++x)
+			{
+				row[(size_t)x * 4u] = (uint16_t)(12000 + x * 9000);
+				row[(size_t)x * 4u + 1u] = (uint16_t)(18000 + y * 7000);
+				row[(size_t)x * 4u + 2u] = (uint16_t)(24000 + x * 4000 + y * 2000);
+				row[(size_t)x * 4u + 3u] = 0;
+			}
+		}
+		iw3_image* turned_wide = iw3_apply_image_edits(wide, &quarter, true, NULL, iw3_bytes_empty());
+		const bool turned_wide_ok = turned_wide != NULL && turned_wide->pixels.format == DD_PIXEL_RGBX16 &&
+		                            turned_wide->pixels.width == 3 && turned_wide->pixels.height == 4;
+		const uint16_t* first_wide = turned_wide_ok ? (const uint16_t*)turned_wide->pixels.pixels : NULL;
+		const uint16_t* source_wide = (const uint16_t*)(wide->pixels.pixels + (ptrdiff_t)2 * wide->pixels.stride);
+		iw3_check(t,
+		          turned_wide_ok && first_wide[0] == source_wide[0] && first_wide[1] == source_wide[1] &&
+		              first_wide[2] == source_wide[2],
+		          "a quarter turn keeps sixteen-bit channels without truncating the pixel");
+		iw3_image_release(turned_wide);
+
+		iw3_image_edits wide_colour;
+		iw3_image_edits_init(&wide_colour);
+		wide_colour.brightness = 20;
+		iw3_image* graded_wide = iw3_apply_image_edits(wide, &wide_colour, true, NULL, iw3_bytes_empty());
+		const uint16_t* graded_first = graded_wide != NULL ? (const uint16_t*)graded_wide->pixels.pixels : NULL;
+		iw3_check(t,
+		          graded_wide != NULL && graded_first[0] > ((const uint16_t*)wide->pixels.pixels)[0] &&
+		              graded_first[1] > ((const uint16_t*)wide->pixels.pixels)[1] && graded_first[3] == 0,
+		          "colour controls grade sixteen-bit source precision in place and preserve padding");
+		iw3_image_release(graded_wide);
+
+		iw3_image_edits wide_warp;
+		iw3_image_edits_init(&wide_warp);
+		wide_warp.perspective_horizontal = 20;
+		wide_warp.straighten = 10;
+		iw3_image* warped_wide = iw3_apply_image_edits(wide, &wide_warp, false, NULL, iw3_bytes_empty());
+		iw3_check(t,
+		          warped_wide != NULL && warped_wide->pixels.format == DD_PIXEL_RGBX16 &&
+		              warped_wide->pixels.width == 4 && warped_wide->pixels.height == 3,
+		          "perspective and straightening resample sixteen-bit pixels through the same cubic path");
+		iw3_image_release(warped_wide);
+
+		for (size_t i = 0; i < 12; ++i)
+		{
+			const double nits = 20.0 + (double)i * 80.0;
+			const uint16_t signal = (uint16_t)llround(lf_pq_from_nits(nits) * 65535.0);
+			uint16_t* pixel = (uint16_t*)wide->pixels.pixels + i * 4u;
+			pixel[0] = signal;
+			pixel[1] = signal;
+			pixel[2] = signal;
+		}
+		const lf_hdr_description hdr = lf_hdr_description_default();
+		iw3_image_edits hdr_colour;
+		iw3_image_edits_init(&hdr_colour);
+		hdr_colour.contrast = 20;
+		iw3_image* graded_hdr = iw3_apply_image_edits(wide, &hdr_colour, true, &hdr, iw3_bytes_empty());
+		iw3_check(t,
+		          graded_hdr != NULL && graded_hdr->pixels.format == DD_PIXEL_RGBX16 &&
+		              memcmp(graded_hdr->pixels.pixels, wide->pixels.pixels,
+		                     (size_t)wide->pixels.width * (size_t)wide->pixels.height * 8u) != 0,
+		          "an HDR colour edit is made in the SDR rendition and carried back into the PQ signal");
+		iw3_image_release(graded_hdr);
+		iw3_image_release(wide);
+	}
 
 	iw3_image* alpha = iw3_image_create(DD_PIXEL_BGRA8, 16, 16);
 	if (alpha != NULL)
@@ -2448,7 +2543,7 @@ void iw3_test_image_edit_pixels(dd_test* t)
 				apx[(size_t)y * 16 + (size_t)x] = 0xff0000ffu;
 			}
 		}
-		iw3_image* alpha_warp = iw3_apply_image_edits(alpha, &straightened, false);
+		iw3_image* alpha_warp = iw3_apply_image_edits(alpha, &straightened, false, NULL, iw3_bytes_empty());
 		iw3_check(t, all_no_red_bleed(alpha_warp),
 		          "straightening interpolates alpha-weighted colour without bleeding invisible red pixels");
 		iw3_image_release(alpha_warp);
@@ -2464,7 +2559,7 @@ void iw3_test_image_edit_pixels(dd_test* t)
 
 	iw3_image malformed = *photo;
 	malformed.pixels.height = 100;
-	iw3_check(t, iw3_apply_image_edits(&malformed, &quarter, true) == NULL,
+	iw3_check(t, iw3_apply_image_edits(&malformed, &quarter, true, NULL, iw3_bytes_empty()) == NULL,
 	          "an incomplete pixel buffer is rejected before rotate or crop reads it");
 
 	iw3_image_release(photo);
@@ -2524,6 +2619,24 @@ void iw3_test_auto_adjustments(dd_test* t)
 	iw3_check(t, flat != NULL && !iw3_auto_straighten(flat, &untouched) && untouched.straighten == 0,
 	          "a picture with no edges is refused rather than tilted at random");
 
+	iw3_image* noise = iw3_image_create(DD_PIXEL_BGRA8, 96, 96);
+	if (noise != NULL)
+	{
+		uint32_t state = UINT32_C(0x12345678);
+		for (size_t i = 0; i < 96u * 96u; ++i)
+		{
+			state = state * UINT32_C(1664525) + UINT32_C(1013904223);
+			const uint32_t level = (state >> 24) & 0xffu;
+			((uint32_t*)noise->pixels.pixels)[i] = UINT32_C(0xff000000) | (level * UINT32_C(0x010101));
+		}
+		iw3_image_edits noisy;
+		iw3_image_edits_init(&noisy);
+		noisy.straighten = 12;
+		iw3_check(t, !iw3_auto_straighten(noise, &noisy) && noisy.straighten == 12,
+		          "random texture is too ambiguous for an automatic tilt");
+		iw3_image_release(noise);
+	}
+
 	iw3_image* dim = iw3_image_create(DD_PIXEL_BGRA8, 64, 64);
 	if (dim != NULL)
 	{
@@ -2563,9 +2676,16 @@ void iw3_test_auto_adjustments(dd_test* t)
 	if (cast != NULL)
 	{
 		uint32_t* cpx = (uint32_t*)cast->pixels.pixels;
-		for (size_t i = 0; i < 32u * 32u; ++i)
+		for (int32_t y = 0; y < 32; ++y)
 		{
-			cpx[i] = 0xff4080c0u;
+			for (int32_t x = 0; x < 32; ++x)
+			{
+				const double level = 40.0 + (double)(y * 32 + x) * 175.0 / 1023.0;
+				const uint32_t blue = (uint32_t)llround(level * 1.12);
+				const uint32_t green = (uint32_t)llround(level);
+				const uint32_t red = (uint32_t)llround(level * 0.85);
+				cpx[(size_t)y * 32u + (size_t)x] = UINT32_C(0xff000000) | (red << 16) | (green << 8) | blue;
+			}
 		}
 		iw3_image_edits balanced;
 		iw3_image_edits_init(&balanced);
@@ -2577,10 +2697,26 @@ void iw3_test_auto_adjustments(dd_test* t)
 		uint32_t neutral[32 * 32];
 		memcpy(neutral, cpx, sizeof neutral);
 		iw3_apply_color((dd_slice_u32){neutral, 32 * 32}, &temp_only);
-		const int32_t before_gap = 0xc0 - 0x40;
+		const uint32_t before = cpx[0];
+		const int32_t before_gap = (int32_t)(before & 0xffu) - (int32_t)((before >> 16) & 0xffu);
 		const int32_t raw_gap = (int32_t)(neutral[0] & 0xffu) - (int32_t)((neutral[0] >> 16) & 0xffu);
 		const int32_t after_gap = raw_gap < 0 ? -raw_gap : raw_gap;
 		iw3_check(t, after_gap < before_gap, "the balance closes the cast rather than widening it");
+
+		iw3_image* saturated = iw3_image_copy(iw3_image_view(cast));
+		if (saturated != NULL)
+		{
+			uint32_t* spx = (uint32_t*)saturated->pixels.pixels;
+			for (size_t i = 0; i < 32u * 32u; ++i)
+			{
+				spx[i] = UINT32_C(0xffc08020);
+			}
+			iw3_image_edits deliberate;
+			iw3_image_edits_init(&deliberate);
+			iw3_check(t, iw3_auto_color(saturated, &deliberate) && deliberate.temperature == 0 && deliberate.tint == 0,
+			          "a deliberately saturated photo does not become white-balance evidence");
+			iw3_image_release(saturated);
+		}
 		iw3_image_release(cast);
 	}
 
@@ -2621,7 +2757,14 @@ void iw3_test_auto_adjustments(dd_test* t)
 		{
 			((uint32_t*)single->pixels.pixels)[0] = 0xff808080u;
 			nothing.contrast = 60;
-			iw3_check(t, iw3_auto_color(single, &nothing) && nothing.contrast == 0 && nothing.brightness == 0,
+			nothing.darks = -40;
+			nothing.midtones = 30;
+			nothing.lights = 25;
+			nothing.temperature = 20;
+			iw3_check(t,
+			          iw3_auto_color(single, &nothing) && nothing.contrast == 0 && nothing.brightness == 0 &&
+			              nothing.darks == 0 && nothing.midtones == 0 && nothing.lights == 0 &&
+			              nothing.temperature == 0 && nothing.tint == 0,
 			          "a one-pixel neutral histogram has no invented zero percentile or stale contrast");
 			iw3_image_release(single);
 		}
@@ -2760,6 +2903,22 @@ void iw3_test_edit_naming(dd_test* t)
 	iw3_check(t, iw3_work_run_waiting(work_return_true, NULL),
 	          "waiting for a save joins a successful worker without requiring a UI completion message");
 	iw3_check(t, !iw3_work_run_waiting(work_return_false, NULL), "waiting for a save propagates a failed result");
+
+	char loss_buf[256];
+	iw3_check(t,
+	          iw3_edit_save_loss(true, false, 12, iw3_cs("photo.avif"), dd_slice_of(loss_buf, sizeof loss_buf)).len ==
+	              0,
+	          "an AVIF save keeps an HDR signal and its source depth");
+	iw3_check(t,
+	          iw3_edit_save_loss(false, false, 16, iw3_cs("photo.avif"), dd_slice_of(loss_buf, sizeof loss_buf)).len >
+	              0,
+	          "AVIF warns before reducing a sixteen-bit source to its twelve-bit limit");
+	iw3_check(t,
+	          iw3_edit_save_loss(false, false, 16, iw3_cs("photo.jpg"), dd_slice_of(loss_buf, sizeof loss_buf)).len > 0,
+	          "an SDR JPEG save warns before narrowing a high-depth photo");
+	iw3_check(t,
+	          iw3_edit_save_loss(false, true, 8, iw3_cs("photo.avif"), dd_slice_of(loss_buf, sizeof loss_buf)).len > 0,
+	          "every format warns before dropping an HDR gain map");
 
 	uint8_t root_buf[256];
 	const dd_string root = iw3_test_fixture_folder("iw30-edit-tests", dd_slice_of(root_buf, sizeof root_buf));
@@ -3333,7 +3492,18 @@ static bool check_caption_close(iw3_ui_test_fixture* fx, const ui_view* view, dd
 	dd_pack pack;
 	ui_window* const w = fx->window.w;
 	const ui_snapshot* const snap = take_snapshot(w, &pack);
-	const ui_snapshot_node* const close = snap_find_name(snap, "Close");
+	const ui_snapshot_node* close = NULL;
+	const ui_snapshot_node_list nodes = ui_snapshot_nodes(snap);
+	for (size_t i = 0; i < nodes.len; ++i)
+	{
+		const ui_snapshot_node* const node = &nodes.p[i];
+		if (node->kind == UI_BUTTON && node->surface == view->surface &&
+		    dd_string_eq(ui_snapshot_string(snap, node->name), iw3_cs("Close")) &&
+		    (close == NULL || node->y < close->y))
+		{
+			close = node;
+		}
+	}
 	const bool usable = popup != NULL && close != NULL && close->surface == view->surface && close->kind == UI_BUTTON &&
 	                    (close->actions & UI_CAN_PRESS) != 0 && close->width > 0 && close->height > 0 && close->x > 0 &&
 	                    (right ? close->x + close->width >= popup->bounds.right - popup->bounds.left - 20
@@ -3350,8 +3520,8 @@ static bool check_caption_close(iw3_ui_test_fixture* fx, const ui_view* view, dd
 			iw3_check(fx->t,
 			          heading != NULL && heading->x <= 20 && heading->y <= out->y &&
 			              heading->y + heading->height >= out->y && cancel != NULL &&
-			              cancel->x + cancel->width == close->x + close->width && cancel->y > out->y,
-			          "the title starts at the left of the Close row and Cancel aligns below Close");
+			              cancel->surface == view->surface && cancel->y > out->y,
+			          "the title starts at the left of the Close row and the footer actions sit below it");
 		}
 		const ui_box_state* caption = NULL;
 		for (size_t i = 0; i < view->count; ++i)
@@ -3496,7 +3666,7 @@ static void check_generic_caption(iw3_ui_test_fixture* fx)
 		if (i == 0)
 		{
 			ld_point at = {0};
-			if (check_caption_close(fx, v, spec.title, false, &at))
+			if (check_caption_close(fx, v, spec.title, true, &at))
 			{
 				press_dialog_button(w, v->surface, at);
 			}
@@ -3510,8 +3680,9 @@ static void check_generic_caption(iw3_ui_test_fixture* fx)
 			const ui_snapshot_node* const cancel = snap_find_name(snap, "Cancel");
 			const ui_snapshot_node* const close = snap_find_name(snap, "Close");
 			const ui_input tab = {.kind = UI_IN_KEY_DOWN, .via = UI_VIA_KEY, .surface = v->surface, .key = UI_KEY_TAB};
-			iw3_check(fx->t, ok != NULL && cancel != NULL && v->focus == ok->id && ui_window_input(w, &tab) &&
-			                     v->focus == cancel->id && ui_window_input(w, &tab) && v->focus == ok->id,
+			iw3_check(fx->t,
+			          ok != NULL && cancel != NULL && v->focus == ok->id && ui_window_input(w, &tab) &&
+			              v->focus == cancel->id && ui_window_input(w, &tab) && v->focus == ok->id,
 			          "only OK and Cancel take Tab, starting on OK");
 			const bool footer = cancel != NULL && close != NULL && cancel->surface == v->surface &&
 			                    cancel->y >= close->y + close->height && (cancel->actions & UI_CAN_PRESS) != 0;
@@ -3600,7 +3771,8 @@ static void check_about_dialog(dd_test* t, iw3_ui_test_fixture* fx)
 	          info != NULL && links != NULL && title != NULL && info->y > title->y && links->y > info->y &&
 	              info->x > title->x && links->x > title->x && info->x + info->width == links->x + links->width,
 	          "both section headings finish at the right edge");
-	const ui_snapshot_node* const close = snap_find_name(snap, "Close");
+	const ui_snapshot_node* caption_close = NULL;
+	const ui_snapshot_node* action_close = NULL;
 	size_t close_count = 0;
 	const ui_snapshot_node_list nodes = ui_snapshot_nodes(snap);
 	for (size_t i = 0; i < nodes.len; ++i)
@@ -3609,23 +3781,32 @@ static void check_about_dialog(dd_test* t, iw3_ui_test_fixture* fx)
 		if (node->kind == UI_BUTTON && dd_string_eq(ui_snapshot_string(snap, node->name), iw3_cs("Close")))
 		{
 			++close_count;
+			if (caption_close == NULL || node->y < caption_close->y)
+			{
+				caption_close = node;
+			}
+			if (action_close == NULL || node->y > action_close->y)
+			{
+				action_close = node;
+			}
 		}
 	}
 	iw3_check(t,
-	          close_count == 1 && close != NULL && picture != NULL && close->x == picture->x && close->y < picture->y &&
-	              iw3_dialog_button_count() == 3 && dd_string_eq(iw3_dialog_button_text(1), spec.button_text[1]) &&
+	          close_count == 2 && caption_close != NULL && action_close != NULL && picture != NULL &&
+	              caption_close->y < picture->y && action_close->y > links->y && iw3_dialog_button_count() == 3 &&
+	              dd_string_eq(iw3_dialog_button_text(1), spec.button_text[1]) &&
 	              dd_string_eq(iw3_dialog_button_text(2), spec.button_text[2]),
-	          "About moves its single Close above the logo and keeps both links");
-	const dd_status pressed = close != NULL ? ui_window_act(w, &(ui_action){.kind = UI_DO_PRESS,
-	                                                                        .via = UI_VIA_TEST,
-	                                                                        .view = close->view,
-	                                                                        .id = close->id})
-	                                        : DD_NOT_FOUND;
+	          "About keeps caption Close as window chrome and puts its semantic Close below the links");
+	const dd_status pressed = action_close != NULL ? ui_window_act(w, &(ui_action){.kind = UI_DO_PRESS,
+	                                                                               .via = UI_VIA_TEST,
+	                                                                               .view = action_close->view,
+	                                                                               .id = action_close->id})
+	                                               : DD_NOT_FOUND;
 	free_snapshot(snap, &pack);
 	iw3_check(t,
 	          pressed == DD_OK && iw3_dialog_current() == NULL && draw_textures_count(table) == 0 &&
 	              draw_textures_get(table, logo) == NULL,
-	          "the existing Close action detaches About and releases its logo");
+	          "the footer Close action detaches About and releases its logo");
 	const iw3_dialog_spec next = {.title = DD_STR("Replacement")};
 	const dd_status reopened = iw3_dialog_show_ex(w, &spec, (iw3_dialog_extra_list){0}, table, NULL, NULL);
 	const dd_status replaced = iw3_dialog_show_ex(w, &next, (iw3_dialog_extra_list){0}, NULL, NULL, NULL);
@@ -4333,10 +4514,11 @@ static const ui_control* task_tools(dd_test* t, ui_view* task)
 			const ui_control* icon = ui_state(task, d->id);
 			const ui_control* title = ui_state(task, task->def[i + 1].id);
 			const ui_control* text = ui_state(task, task->def[i + 2].id);
-			iw3_check(t, icon != NULL && title != NULL && text != NULL &&
-			             icon->bounds.x + icon->bounds.width <= title->bounds.x &&
-			             text->bounds.y >= icon->bounds.y + icon->bounds.height &&
-			             text->bounds.x == icon->bounds.x && text->bounds.width > title->bounds.width,
+			iw3_check(t,
+			          icon != NULL && title != NULL && text != NULL &&
+			              icon->bounds.x + icon->bounds.width <= title->bounds.x &&
+			              text->bounds.y >= icon->bounds.y + icon->bounds.height && text->bounds.x == icon->bounds.x &&
+			              text->bounds.width > title->bounds.width,
 			          "the explanation spans the width below the icon and heading");
 			return panel;
 		}
@@ -4394,8 +4576,11 @@ void iw3_test_frame_keyboard_routing(dd_test* t)
 		if (tasks[i] == IW3_VIEW_TYPE_RENAME && panel != NULL)
 		{
 			iw3_check(t, fabsf(panel->bounds.width - 340.0f) < 0.1f, "Rename uses its own saved width");
-			ui_input in = {.kind = UI_IN_POINTER_DOWN, .via = UI_VIA_POINTER, .button = UI_POINTER_LEFT,
-			               .clicks = 1, .at = {task->bounds.x + panel->bounds.x - 2.0f, task->bounds.y + 20.0f}};
+			ui_input in = {.kind = UI_IN_POINTER_DOWN,
+			               .via = UI_VIA_POINTER,
+			               .button = UI_POINTER_LEFT,
+			               .clicks = 1,
+			               .at = {task->bounds.x + panel->bounds.x - 2.0f, task->bounds.y + 20.0f}};
 			(void)ui_window_input(w, &in);
 			in.kind = UI_IN_POINTER_MOVE;
 			in.at.x -= 60.0f;
@@ -4484,15 +4669,17 @@ void iw3_test_frame_keyboard_routing(dd_test* t)
 	iw3_frame_set_fullscreen(false);
 	iw3_view_items_clear_selection(vs);
 	(void)ui_window_input(w, &enter);
-	iw3_check(t, !iw3_frame_is_full_screen() && iw3_view_items_selection_count() == 1 &&
-	                 vs->focus_key == iw3_listing_at_order(&vs->listing, 0)->key,
+	iw3_check(t,
+	          !iw3_frame_is_full_screen() && iw3_view_items_selection_count() == 1 &&
+	              vs->focus_key == iw3_listing_at_order(&vs->listing, 0)->key,
 	          "the first Enter selects a photo for preview without opening it");
 	const uint64_t selected = vs->focus_key;
 	const ui_input space = {.kind = UI_IN_KEY_DOWN, .key = UI_KEY_SPACE, .via = UI_VIA_TEST};
 	(void)ui_window_input(w, &space);
 	(void)ui_window_input(w, &escape);
-	iw3_check(t, !iw3_frame_is_full_screen() && !iw3_view_items_slideshow() &&
-	                 iw3_view_items_selection_count() == 1 && vs->focus_key == selected,
+	iw3_check(t,
+	          !iw3_frame_is_full_screen() && !iw3_view_items_slideshow() && iw3_view_items_selection_count() == 1 &&
+	              vs->focus_key == selected,
 	          "Space on a still and idle Escape keep the preview and selection");
 	const uint32_t before_enter = vs->selection_generation;
 	(void)ui_window_input(w, &enter);
@@ -6529,7 +6716,9 @@ void iw3_test_items_f2_rename(dd_test* t)
 		const float normal = block->below_code.control.bounds.height;
 		iw3_view_items_set_fullscreen(true);
 		(void)iw3_ui_test_frame(&fx->window);
-		iw3_check(t, items->focus == ID_BELOW_CODE && normal > 420 && block->below_code.control.bounds.height > normal + 100,
+		iw3_check(t,
+		          items->focus == ID_BELOW_CODE && normal > 420 &&
+		              block->below_code.control.bounds.height > normal + 100,
 		          "full screen expands the reader instead of leaving the properties area empty");
 		(void)iw3_view_items_ops.fn(vs, items, &(ui_event){.type = UI_EV_PRESS, .id = ID_DOC_HEX}, NULL);
 		(void)iw3_ui_test_frame(&fx->window);
@@ -7291,10 +7480,11 @@ void iw3_test_items_details_headers(dd_test* t)
 		const iw3_item* photo_item = iw3_listing_at_order(&vs->listing, image->first);
 		const iw3_item* video_item = iw3_listing_at_order(&vs->listing, video->first);
 		const iw3_item* audio_item = iw3_listing_at_order(&vs->listing, audio->first);
-		iw3_check(t, photo_item != NULL && video_item != NULL && audio_item != NULL &&
-		                 photo_item->gallery_color != video_item->gallery_color &&
-		                 photo_item->gallery_color != audio_item->gallery_color &&
-		                 video_item->gallery_color != audio_item->gallery_color,
+		iw3_check(t,
+		          photo_item != NULL && video_item != NULL && audio_item != NULL &&
+		              photo_item->gallery_color != video_item->gallery_color &&
+		              photo_item->gallery_color != audio_item->gallery_color &&
+		              video_item->gallery_color != audio_item->gallery_color,
 		          "Details and thumbnail groups have distinct image, video and audio colours");
 		static const char* const photo_labels[] = {"Name", "Dimensions", "Size", "Date modified", "Type"};
 		static const char* const video_labels[] = {"Name", "Duration", "Dimensions", "Size", "Date modified", "Type"};
@@ -8241,13 +8431,19 @@ void iw3_test_playback_options(dd_test* t)
 void iw3_test_edit_panel(dd_test* t)
 {
 	iw3_section(t, "Photo editor controls");
+	const iw3_async_mode previous_async_mode = iw3_async_mode_now();
+	iw3_async_set_mode(IW3_ASYNC_DEFERRED);
 	iw3_image* pixels = iw3_image_create(DD_PIXEL_BGRA8, 160, 120);
 	if (pixels != NULL)
 	{
 		uint32_t* px = (uint32_t*)pixels->pixels.pixels;
-		for (size_t i = 0; i < 160u * 120u; ++i)
+		for (int32_t y = 0; y < 120; ++y)
 		{
-			px[i] = 0xff904062u;
+			for (int32_t x = 0; x < 160; ++x)
+			{
+				const uint32_t level = (uint32_t)(10 + x * 145 / 159);
+				px[(size_t)y * 160u + (size_t)x] = UINT32_C(0xff000000) | (level * UINT32_C(0x010101));
+			}
 		}
 	}
 	edit_access_prepare(iw3_cs("edit-controls.png"), pixels);
@@ -8256,6 +8452,8 @@ void iw3_test_edit_panel(dd_test* t)
 
 	iw3_main_window_access host;
 	(void)iw3_main_window_access_init(&host, t, NULL, IW3_TEST_FRAME_HEADLESS);
+	const iw3_view_type previous_view = iw3_frame_active_view();
+	iw3_frame_view_changed(IW3_VIEW_TYPE_EDIT);
 	const iw3_view_ops* e_ops = iw3_frame_view_ops(IW3_VIEW_TYPE_EDIT);
 	ui_view* ev = e_ops != NULL && e_ops->view != NULL ? e_ops->view() : NULL;
 	if (ev != NULL && host.ui_fx != NULL)
@@ -8273,6 +8471,7 @@ void iw3_test_edit_panel(dd_test* t)
 		const ui_snapshot_node* sld = NULL;
 		const ui_snapshot_node* edt = NULL;
 		const ui_snapshot_node* hist = snap != NULL ? snap_find_name(snap, "Histogram") : NULL;
+		const ui_snapshot_node* auto_colour = snap != NULL ? snap_find_name(snap, "Auto colour") : NULL;
 		if (lbl != NULL)
 		{
 			const ui_snapshot_node_list nodes = ui_snapshot_nodes(snap);
@@ -8366,6 +8565,135 @@ void iw3_test_edit_panel(dd_test* t)
 			dd_block_free(&cancel_snap->block, t->alloc);
 		}
 
+		const iw3_image_edits before_auto = *iw3_edit_view_photo_edits();
+		iw3_async_refuse_queue_for_tests(IW3_QUEUE_IMAGE, true);
+		iw3_edit_view_auto_color();
+		iw3_async_refuse_queue_for_tests(IW3_QUEUE_IMAGE, false);
+		iw3_check(t, iw3_image_edits_eq(&before_auto, iw3_edit_view_photo_edits()) && iw3_edit_view_is_photo(),
+		          "a refused auto post releases its retained preview without changing the draft");
+		iw3_edit_view_auto_color();
+		const bool deferred = iw3_image_edits_eq(&before_auto, iw3_edit_view_photo_edits());
+		const size_t auto_drained = iw3_async_drain(128);
+		(void)iw3_ui_test_frame(&host.ui_fx->window);
+		const iw3_image_edits* adjusted = iw3_edit_view_photo_edits();
+		bool auto_found = false;
+		bool auto_current = false;
+		iw3_check(t, auto_drained >= 2, "auto work and its UI completion both run");
+		iw3_check(t, iw3_edit_view_auto_result_for_tests(&auto_found, &auto_current),
+		          "the auto worker's completion is delivered once");
+		iw3_check(t, iw3_frame_active_view() == IW3_VIEW_TYPE_EDIT, "the auto result still owns the active edit view");
+		iw3_check(t, auto_colour != NULL, "auto colour is reachable in the edit tools");
+		iw3_check(t, deferred, "auto colour does not mutate the draft on the UI callback that starts it");
+		iw3_check(t, auto_found && auto_current, "the auto result is useful and current");
+		iw3_check(t, adjusted != NULL && adjusted->brightness != 0 && adjusted->contrast != 0,
+		          "the worker's auto colour result reaches the draft");
+		iw3_check(t, iw3_edit_view_can_undo(), "the auto colour result is one undoable draft change");
+		iw3_edit_view_undo();
+		(void)iw3_ui_test_frame(&host.ui_fx->window);
+		iw3_check(t, iw3_image_edits_eq(&before_auto, iw3_edit_view_photo_edits()),
+		          "Undo restores the complete pre-auto edit stack");
+
+		iw3_edit_view_color_reset();
+		iw3_edit_view_auto_color();
+		iw3_edit_view_rotate_clockwise();
+		(void)iw3_async_drain(128);
+		iw3_check(t, iw3_edit_view_auto_result_for_tests(&auto_found, &auto_current),
+		          "the superseded auto completion is still delivered");
+		iw3_check(t, !auto_current, "a newer draft makes the older auto result stale");
+		iw3_check(t, iw3_edit_view_photo_edits()->rotation == 1,
+		          "the newer rotation remains after the stale auto completion");
+		iw3_check(t, iw3_edit_view_photo_edits()->brightness == 0, "the stale auto colour controls are not applied");
+		iw3_edit_view_undo();
+
+		const iw3_image_edits before_refused_ui = *iw3_edit_view_photo_edits();
+		iw3_async_refuse_ui_for_tests(true);
+		iw3_edit_view_auto_color();
+		(void)iw3_async_drain(128);
+		iw3_async_refuse_ui_for_tests(false);
+		iw3_check(t, iw3_image_edits_eq(&before_refused_ui, iw3_edit_view_photo_edits()) && iw3_edit_view_is_photo(),
+		          "a refused UI completion releases the auto result without changing the draft");
+
+		dd_pack quality_pack;
+		const ui_snapshot* quality_snap = take_snapshot(host.ui_fx->window.w, &quality_pack);
+		uint32_t quality_slider_id = 0;
+		if (quality_snap != NULL)
+		{
+			const ui_snapshot_node_list nodes = ui_snapshot_nodes(quality_snap);
+			for (size_t i = 0; i < nodes.len; ++i)
+			{
+				if (nodes.p[i].role == UI_ROLE_SLIDER &&
+				    dd_string_eq(ui_snapshot_string(quality_snap, nodes.p[i].name), iw3_cs("JPEG save quality")))
+				{
+					quality_slider_id = nodes.p[i].id;
+					break;
+				}
+			}
+			dd_block_free(&quality_snap->block, t->alloc);
+			quality_snap = NULL;
+		}
+		if (quality_slider_id != 0)
+		{
+			ui_reveal(ev, quality_slider_id, 0);
+			(void)iw3_ui_test_frame(&host.ui_fx->window);
+			quality_snap = take_snapshot(host.ui_fx->window.w, &quality_pack);
+		}
+		const ui_snapshot_node* jpeg_quality_label = NULL;
+		const ui_snapshot_node* jpeg_quality_slider = NULL;
+		const ui_snapshot_node* jpeg_quality_number = NULL;
+		if (quality_snap != NULL)
+		{
+			const ui_snapshot_node_list nodes = ui_snapshot_nodes(quality_snap);
+			for (size_t i = 0; i < nodes.len; ++i)
+			{
+				if (!dd_string_eq(ui_snapshot_string(quality_snap, nodes.p[i].name), iw3_cs("JPEG save quality")))
+				{
+					continue;
+				}
+				if (nodes.p[i].role == UI_ROLE_SLIDER)
+				{
+					jpeg_quality_slider = &nodes.p[i];
+				}
+				else if (nodes.p[i].role == UI_ROLE_SPIN_BOX)
+				{
+					jpeg_quality_number = &nodes.p[i];
+				}
+				else if (nodes.p[i].kind == UI_LABEL)
+				{
+					jpeg_quality_label = &nodes.p[i];
+				}
+			}
+		}
+		iw3_check(t,
+		          jpeg_quality_label != NULL && jpeg_quality_slider != NULL && jpeg_quality_number != NULL &&
+		              jpeg_quality_label->parent == jpeg_quality_slider->parent &&
+		              jpeg_quality_slider->parent == jpeg_quality_number->parent && jpeg_quality_label->width > 0 &&
+		              jpeg_quality_slider->width > 0 && jpeg_quality_number->width > 0 &&
+		              jpeg_quality_label->x + jpeg_quality_label->width <= jpeg_quality_slider->x &&
+		              jpeg_quality_slider->x + jpeg_quality_slider->width <= jpeg_quality_number->x &&
+		              jpeg_quality_label->y < jpeg_quality_number->y + jpeg_quality_number->height &&
+		              jpeg_quality_label->y + jpeg_quality_label->height > jpeg_quality_number->y &&
+		              (jpeg_quality_number->actions & UI_CAN_SET_VALUE) != 0,
+		          "JPEG save quality puts its label, slider and editable value on one row");
+		if (jpeg_quality_label != NULL && (size_t)jpeg_quality_label->parent < ui_snapshot_nodes(quality_snap).len)
+		{
+			const ui_snapshot_node_list nodes = ui_snapshot_nodes(quality_snap);
+			const ui_snapshot_node* const quality_row = &nodes.p[jpeg_quality_label->parent];
+			const size_t group_at = (size_t)quality_row->parent;
+			const ui_snapshot_node* const quality_group = group_at < nodes.len ? &nodes.p[group_at] : NULL;
+			iw3_check(t,
+			          quality_group != NULL && quality_row->x == quality_group->x &&
+			              quality_row->x + quality_row->width == quality_group->x + quality_group->width,
+			          "the JPEG save-quality row fills the available quality-group width");
+		}
+		else
+		{
+			iw3_check(t, false, "the JPEG save-quality row fills the available quality-group width");
+		}
+		if (quality_snap != NULL)
+		{
+			dd_block_free(&quality_snap->block, t->alloc);
+		}
+
 		if (snap != NULL)
 		{
 			dd_block_free(&snap->block, t->alloc);
@@ -8398,8 +8726,57 @@ void iw3_test_edit_panel(dd_test* t)
 		{
 			dd_block_free(&narrow_snap->block, t->alloc);
 		}
+
+		if (quality_slider_id != 0)
+		{
+			ui_reveal(ev, quality_slider_id, 0);
+			(void)iw3_ui_test_frame(&host.ui_fx->window);
+		}
+		dd_pack narrow_quality_pack;
+		const ui_snapshot* narrow_quality_snap = take_snapshot(host.ui_fx->window.w, &narrow_quality_pack);
+		const ui_snapshot_node* narrow_quality_label = NULL;
+		const ui_snapshot_node* narrow_quality_slider = NULL;
+		const ui_snapshot_node* narrow_quality_number = NULL;
+		if (narrow_quality_snap != NULL)
+		{
+			const ui_snapshot_node_list nodes = ui_snapshot_nodes(narrow_quality_snap);
+			for (size_t i = 0; i < nodes.len; ++i)
+			{
+				if (!dd_string_eq(ui_snapshot_string(narrow_quality_snap, nodes.p[i].name),
+				                  iw3_cs("JPEG save quality")))
+				{
+					continue;
+				}
+				if (nodes.p[i].role == UI_ROLE_SLIDER)
+				{
+					narrow_quality_slider = &nodes.p[i];
+				}
+				else if (nodes.p[i].role == UI_ROLE_SPIN_BOX)
+				{
+					narrow_quality_number = &nodes.p[i];
+				}
+				else if (nodes.p[i].kind == UI_LABEL)
+				{
+					narrow_quality_label = &nodes.p[i];
+				}
+			}
+		}
+		iw3_check(t,
+		          narrow_quality_label != NULL && narrow_quality_slider != NULL && narrow_quality_number != NULL &&
+		              narrow_quality_label->parent == narrow_quality_slider->parent &&
+		              narrow_quality_slider->parent == narrow_quality_number->parent &&
+		              narrow_quality_label->y + narrow_quality_label->height <= narrow_quality_slider->y &&
+		              narrow_quality_slider->y == narrow_quality_number->y &&
+		              narrow_quality_slider->x == narrow_quality_label->x && narrow_quality_label->height == 32,
+		          "narrow tools move the JPEG quality slider and value below the two-line label");
+		if (narrow_quality_snap != NULL)
+		{
+			dd_block_free(&narrow_quality_snap->block, t->alloc);
+		}
 	}
+	iw3_frame_view_changed(previous_view);
 	iw3_main_window_access_fini(&host);
+	iw3_async_set_mode(previous_async_mode);
 
 	iw3_edit_view_toggle_compare();
 	iw3_check(t, iw3_edit_view_comparing(), "holding the on-photo compare handle shows the split");
@@ -9857,6 +10234,88 @@ void iw3_test_items_photo_compare_hold(dd_test* t)
 		              dd_string_eq(iw3_item_set_at(&r->vs->selected, 0)->path, photos[0].path) &&
 		              dd_string_eq(iw3_item_set_at(&r->vs->selected, 1)->path, photos[1].path),
 		          "all three exits keep the same two selected photos");
+		iw3_check(t,
+		          block->selection_zoom.control.bounds.width > 0 && block->compare_actions.control.bounds.height > 0 &&
+		              block->selection_panel.control.bounds.y >= media->control.bounds.y + media->control.bounds.height,
+		          "the pair has zoom and comparison controls together below the pictures");
+		iw3_view_items_zoom_scale(r->vs, 2.0);
+		zoom_load(r);
+		iw3_check(t,
+		          overlay->compare == UI_COMPARE_SIDE && overlay->zoom == 2.0f && overlay->other_size.width == 1200 &&
+		              overlay->other_size.height == 1600,
+		          "zooming the pair uses the original second picture at the shared scale");
+		iw3_view_items_set_fit(r->vs, true);
+		zoom_settle(r);
+		iw3_check(t, block->root_switch.shown == 0 && media->compare == UI_COMPARE_SIDE,
+		          "Fit returns both pictures to the selection pane");
+		iw3_view_items_select_index(0, false, false);
+		zoom_load(r);
+		const ui_input wheel = {.kind = UI_IN_WHEEL, .at = zoom_centre_of(media->control.bounds), .delta = {0, 24}};
+		zoom_send(tw, wheel);
+		iw3_check(t, r->vs->focus_key == iw3_listing_at_order(&r->vs->listing, 0)->key, "half a notch stays put");
+		zoom_send(tw, wheel);
+		zoom_load(r);
+		iw3_check(t, r->vs->focus_key == iw3_listing_at_order(&r->vs->listing, 1)->key,
+		          "one notch selects the portrait");
+		const ld_rectf pane = block->media_scroll.control.bounds;
+		const ld_rectf portrait = media->control.bounds;
+		const ld_rectf panel = block->selection_panel.control.bounds;
+		const float budget = fmaxf(pane.height * 0.5f, pane.height - panel.height - 24.0f);
+		iw3_check(t,
+		          portrait.height > pane.height * 0.5f &&
+		              fabsf(portrait.height - fminf(budget, portrait.width * 4.0f / 3.0f)) < 1.0f &&
+		              fabsf(panel.y - portrait.y - portrait.height - 8.0f) < 1.0f,
+		          "the portrait takes all space left by the panel, padding and gap up to its aspect ratio");
+		iw3_view_items_set_splitter_position(r->vs, 400);
+		zoom_settle(r);
+		const float rail = (float)iw3_theme_current()->metrics.scroll_bar;
+		const float share = block->media_scroll.scroll.viewport.width / ((float)resized.width - rail);
+		ui_window_resize(tw->w, (ld_size){1400, 1000}, 1.0f);
+		zoom_settle(r);
+		const ld_rectf fitted = media->control.bounds;
+		const ld_rectf stack = block->verbose_section.control.bounds.height > 0 ? block->verbose_section.control.bounds
+		                                                                        : block->selection_panel.control.bounds;
+		const ld_rectf wide_pane = block->media_scroll.control.bounds;
+		iw3_check(t,
+		          fabsf(block->media_scroll.scroll.viewport.width / (1400.0f - rail) - share) < 0.002f &&
+		              fabsf(fitted.width - block->media_scroll.scroll.viewport.width + 16.0f) < 1.0f &&
+		              fabsf(fitted.y - wide_pane.y - (wide_pane.y + wide_pane.height - stack.y - stack.height)) < 1.0f,
+		          "resizing retains the split ratio and centres the photo and selection panel as one block");
+		zoom_send(tw, (ui_input){.kind = UI_IN_WHEEL,
+		                         .at = zoom_centre_of(fitted),
+		                         .mods = UI_MOD_CTRL,
+		                         .delta = {0, -48}});
+		zoom_load(r);
+		iw3_check(t,
+		          iw3_view_items_zoomed_in() && zoom_fills(overlay->control.bounds, 1400, 1000) &&
+		              r->vs->focus_key == iw3_listing_at_order(&r->vs->listing, 1)->key,
+		          "Ctrl+wheel zooms across the client without navigating");
+		iw3_view_items_set_fit(r->vs, true);
+		zoom_settle(r);
+		zoom_send(tw, (ui_input){.kind = UI_IN_WHEEL,
+		                         .at = zoom_centre_of(media->control.bounds),
+		                         .mods = UI_MOD_SHIFT,
+		                         .delta = {0, -48}});
+		zoom_load(r);
+		iw3_check(t, r->vs->selected.items.count == 2 && media->compare == UI_COMPARE_SIDE,
+		          "Shift+wheel extends the selection into a comparison");
+		iw3_view_items_set_splitter_position(r->vs, -1);
+		const iw3_folder_item mixed[] = {photos[0],
+		                                 photos[1],
+		                                 {.path = DD_STR("notes.txt"), .kind = IW3_ITEM_DOCUMENT}};
+		set_test_listing_items(r->vs, mixed, 3);
+		iw3_view_items_select_index(0, false, false);
+		iw3_view_items_select_index(2, true, false);
+		iw3_view_items_toggle_pin(r->vs, photos[1].path);
+		zoom_load(r);
+		const iw3_view_items_state* const items = iw3_items_state();
+		iw3_check(t,
+		          block->media_switch.shown == 3 && !iw3_view_items_can_zoom() && items->collage_count == 2 &&
+		              items->collage_overflow == 1 && items->collage_remainder.width > 0 &&
+		              items->collage[0].bounds.width > 0 && items->collage[0].item_key == r->vs->pin_item_key &&
+		              items->collage[1].item_key != r->vs->pin_item_key,
+		          "the pinned photo leads once, the document joins the count, and the old photo cannot zoom");
+		iw3_view_items_clear_pin(r->vs);
 	}
 	zoom_rig_end(r);
 	dd_free(t->alloc, r, sizeof *r);
@@ -9882,15 +10341,15 @@ void iw3_test_presentation_video(dd_test* t)
 	const ld_size extent = {640, 480};
 	const iw3_view_ops* ops = &iw3_view_presentation_ops;
 	ui_view* view = ops->view();
-	const ui_video_state* video = NULL;
+	const ui_picture_state* video = NULL;
 	const ui_viewer_state* viewer = NULL;
 	const ui_switch_state* panel = NULL;
 	for (uint32_t i = 0; i < view->count; ++i)
 	{
 		const ui_def* def = &view->def[i];
-		if (def->kind == UI_VIDEO)
+		if (def->kind == UI_PICTURE && def->style == UI_PICTURE_VIDEO)
 		{
-			video = (const ui_video_state*)((const uint8_t*)view + def->state);
+			video = (const ui_picture_state*)((const uint8_t*)view + def->state);
 		}
 		else if (def->kind == UI_VIEWER)
 		{
@@ -9905,7 +10364,7 @@ void iw3_test_presentation_video(dd_test* t)
 	const dd_status tex_status = draw_textures_create(&(draw_textures_config){.slots = 8, .alloc = iw3_alloc()},
 	                                                  iw3_alloc(), &textures);
 	iw3_image* first = iw3_image_create(DD_PIXEL_BGRA8, 16, 12);
-	iw3_image* second = iw3_image_create(DD_PIXEL_BGRA8, 20, 10);
+	iw3_image* second = iw3_image_create(DD_PIXEL_P010, 20, 10);
 	const iw3_image* still = iw3_image_create(DD_PIXEL_BGRA8, 80, 40);
 	iw3_ui_test_fixture* fx = iw3_ui_test_begin(t, iw3_ui_app(), extent, 1.0f);
 	const bool ready = tex_status == DD_OK && fx != NULL && first != NULL && second != NULL && still != NULL &&
@@ -9927,7 +10386,10 @@ void iw3_test_presentation_video(dd_test* t)
 		if (mounted)
 		{
 			ops->activate(vs, extent);
-			const draw_texture_ref initial = video->frame;
+			const draw_texture_ref initial = video->texture;
+			const dd_image_view* held = draw_textures_get(textures, initial);
+			iw3_check(t, held != NULL && held->pixels == first->pixels.pixels,
+			          "Presentation keeps the player's picture without copying its pixels");
 			iw3_check(
 				t,
 				panel->shown == 1u && draw_textures_get(textures, initial) != NULL && video->size.width == 16 &&
@@ -9935,28 +10397,36 @@ void iw3_test_presentation_video(dd_test* t)
 				"opening Presentation on a paused clip shows its already published first frame and enables subtitles");
 
 			const uint32_t updates = video->frames;
+			second->matrix = DD_YUV_BT2020;
+			second->siting = DD_CHROMA_LEFT;
+			second->limited_range = true;
 			iw3_items_publish_video_frame(clip.path, second, 2);
+			const dd_image_view* planes = draw_textures_get(textures, video->texture);
+			iw3_check(t,
+			          planes != NULL && planes->chroma == second->pixels.chroma && planes->limited_range &&
+			              planes->matrix == DD_YUV_BT2020 && planes->siting == DD_CHROMA_LEFT,
+			          "the displayed planes keep their matrix, range and chroma position");
 			iw3_check(t,
 			          panel->shown == 1u && video->frames > updates && video->size.width == 20 &&
-			              video->size.height == 10 && draw_textures_get(textures, video->frame) != NULL &&
+			              video->size.height == 10 && draw_textures_get(textures, video->texture) != NULL &&
 			              draw_textures_get(textures, initial) == NULL,
 			          "publishing again updates the visible frame and releases its old texture");
 
 			iw3_item_set_clear(&vs->selected);
 			iw3_check(t, iw3_item_set_add(&vs->selected, &next) == DD_OK, "another clip is selected");
 			ops->update_media_elements(vs);
-			iw3_check(t, panel->shown != 1u && video->frame.generation == 0,
+			iw3_check(t, panel->shown != 1u && video->texture.generation == 0,
 			          "a selection that no longer matches playback drops the borrowed frame");
 
 			items->displayed_path = next.path;
 			iw3_items_publish_video_frame(next.path, first, 2);
 			iw3_items_publish_video_frame(clip.path, second, 3);
-			const draw_texture_ref current = video->frame;
+			const draw_texture_ref current = video->texture;
 			iw3_check(t, panel->shown == 1u && video->size.width == 16 && draw_textures_get(textures, current) != NULL,
 			          "the new source's first frame wins even though the old source used that generation");
 			(void)iw3_view_items_stop_media(vs);
 			iw3_check(t,
-			          panel->shown != 1u && video->frame.generation == 0 &&
+			          panel->shown != 1u && video->texture.generation == 0 &&
 			              draw_textures_get(textures, current) == NULL,
 			          "stopping clears Presentation and releases the owned frame");
 
@@ -9969,7 +10439,7 @@ void iw3_test_presentation_video(dd_test* t)
 			iw3_zoom_view_state_set_explicit(&vs->common_display_state.other_zoom, 2.0, (ld_pointf){0.5f, 0.5f});
 			ops->update_media_elements(vs);
 			iw3_check(t,
-			          panel->shown == 0u && video->frame.generation == 0 &&
+			          panel->shown == 0u && video->texture.generation == 0 &&
 			              draw_textures_get(textures, viewer->texture) != NULL &&
 			              iw3_view_presentation_zoom_percent(vs) == 200 && iw3_view_presentation_zoomed_in(vs),
 			          "returning to a photo uses its independent Presentation zoom, not the video control");
@@ -10050,8 +10520,8 @@ static bool items_timeline_between_clocks(const iw3_items_view_block* block, flo
 	const ld_rectf l = block->video_elapsed.control.bounds;
 	const ld_rectf t = block->video_scrubber.control.bounds;
 	const ld_rectf r = block->video_total.control.bounds;
-	return l.width > 0.0f && r.width > 0.0f && t.width >= min_width && l.x + l.width <= t.x &&
-	       t.x + t.width <= r.x && l.y < t.y + t.height && t.y < l.y + l.height && r.y == l.y;
+	return l.width > 0.0f && r.width > 0.0f && t.width >= min_width && l.x + l.width <= t.x && t.x + t.width <= r.x &&
+	       l.y < t.y + t.height && t.y < l.y + l.height && r.y == l.y;
 }
 
 static bool items_options_icon_drawn(const iw3_ui_test_window* tw, const iw3_items_view_block* block)
@@ -10179,8 +10649,9 @@ void iw3_test_items_normal_media(dd_test* t)
 			          "at wide sizes the timeline fills the space between the elapsed and total clocks");
 			iw3_check(t,
 			          block->selection_actions.control.bounds.height > 0 &&
-			              block->selection_actions.control.bounds.x >= block->selection_form_title.control.bounds.x +
-			                                                            block->selection_form_title.control.bounds.width &&
+			              block->selection_actions.control.bounds.x >=
+			                  block->selection_form_title.control.bounds.x +
+			                      block->selection_form_title.control.bounds.width &&
 			              block->selection_actions.control.bounds.y <
 			                  block->selection_form_title.control.bounds.y +
 			                      block->selection_form_title.control.bounds.height,
@@ -10264,19 +10735,34 @@ void iw3_test_items_normal_media(dd_test* t)
 		ui_window_resize(w, (ld_size){430, 700}, 1.0f);
 		(void)iw3_ui_test_frame(tw);
 		iw3_check(t,
-		          items_timeline_between_clocks(block, 70.0f) &&
-		              block->video_options.control.bounds.width == 0.0f &&
+		          items_timeline_between_clocks(block, 70.0f) && block->video_options.control.bounds.width == 0.0f &&
 		              block->video_play_pause.control.bounds.width == 0.0f &&
 		              strcmp(block->video_time_buf, "0:00 / 0:02") == 0 &&
 		              block->video_scrubber.track_fraction[0] == 0.5f &&
 		              block->video_scrubber.track_fraction[1] == 1.0f,
 		          "narrow two-video comparison retains its clocks and both duration tracks");
+		/* Playback used to remeasure both clocks and the timeline for every subsecond move. */
+		items->compare_video_pos = 0.25;
+		iw3_items_update_transport(vs);
+		iw3_check(t,
+		          block->video_scrubber.value == 250.0 &&
+		              ((block->video_elapsed.control.live | block->video_total.control.live |
+		                block->video_scrubber.control.live) &
+		               UI_RELAYOUT) == 0,
+		          "a subsecond tick moves the slider without requesting layout");
+		items->compare_video_pos = 0.5;
+		iw3_items_update_transport(vs);
+		iw3_check(t, block->video_scrubber.value == 500.0 && strcmp(block->video_time_buf, "0:01 / 0:02") == 0,
+		          "crossing a second updates the elapsed time");
+		items->compare_video_pos = 0.0;
+		iw3_items_update_transport(vs);
 		const float before_frame = block->video_scrubber.control.bounds.y;
 		block->media_viewer.size = (ld_size){720, 1280};
 		ui_update(&block->view, ID_MEDIA_VIEWER);
 		(void)iw3_ui_test_frame(tw);
-		iw3_check(t, block->media_viewer.control.bounds.height > 0.0f &&
-		                 block->video_scrubber.control.bounds.y == before_frame,
+		iw3_check(t,
+		          block->media_viewer.control.bounds.height > 0.0f &&
+		              block->video_scrubber.control.bounds.y == before_frame,
 		          "a decoded frame with a different aspect ratio does not move the comparison timeline");
 		iw3_item_set_clear(&vs->selected);
 		iw3_view_items_clear_preview();
@@ -10386,6 +10872,35 @@ void iw3_test_items_fullscreen_monitor(dd_test* t)
 			          sid.fits && sid.panel.top > room.top &&
 			              abs((sid.panel.top - room.top) - (room.bottom - sid.panel.bottom)) <= 1,
 			          "SID leaves equal margins above and below the panel in the space above playback");
+			double scale = 0.0;
+			const iw3_sid_monitor_geometry many = iw3_sid_fit_monitor((ld_rect){0, 0, 3000, 2000}, 1.0, 200,
+			                                                          fx->host.text, font, 0, &scale, true, false);
+			iw3_check(t,
+			          many.fits && scale == 1.0 && many.panel.right - many.panel.left == 896 &&
+			              many.tune_chip_count > 1 && many.tune_scroll.right > many.tune_scroll.left &&
+			              sid.tune_chip_count == 0,
+			          "SID stays at native size and scrolls numbered buttons only for overflowing track lists");
+		}
+		if (iw3_text_ieq(source->path, iw3_cs("monitor.mod")))
+		{
+			dd_arena frame;
+			dd_arena_init_growable(&frame, t->alloc, 4096);
+			draw_list list;
+			draw_recorder rec = draw_list_begin(&list, &frame);
+			const ui_paint_event paint = {.rec = &rec,
+			                              .pixels = {0, 0, 2400, 1600},
+			                              .scale = 1.0f,
+			                              .text = fx->host.text,
+			                              .scratch = &frame};
+			iw3_tracker_monitor_state tracker;
+			iw3_tracker_monitor_init(&tracker, NULL, true);
+			iw3_tracker_monitor_paint(&tracker, NULL, &paint);
+			iw3_check(t,
+			          draw_list_end(&rec) == DD_OK && tracker.font_scale == 1.0f && tracker.rows_visible == 33 &&
+			              tracker.status.left > 0 && tracker.status.top > 0,
+			          "a large tracker preview centres 33 rows at native scale");
+			iw3_tracker_monitor_destroy(&tracker);
+			dd_arena_free(&frame);
 		}
 		const ld_rectf timeline = items->block.fullscreen_scrubber.control.bounds;
 		const ld_rectf heading = items->block.fullscreen_title.control.bounds;
@@ -10676,7 +11191,11 @@ void iw3_test_presentation_audio(dd_test* t)
 		          "Presentation's paint path is invalidated and its snapshot reads the latest Items sample");
 		iw3_check(t, (caption->control.flags & UI_HIDDEN) != 0,
 		          "at five seconds an idle caption hides when no playable session is paused");
+		const uint32_t sampled = monitor->updates;
+		frame.time += 0.1;
+		iw3_items_publish_spectrum(song.path, &frame);
 		iw3_view_presentation_tick(vs, 10.2, 0.0);
+		iw3_check(t, monitor->updates == sampled, "a new timestamp alone does not repaint the spectrum");
 		iw3_check(t, (caption->control.flags & UI_HIDDEN) == 0, "interaction makes the caption visible again");
 
 		iw3_item_set_clear(&vs->selected);

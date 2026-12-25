@@ -99,6 +99,18 @@ iw_status iw_image_append_page(iw_image* image, const iw_page* page)
 	return IW_OK;
 }
 
+void iw_image_size_from_pages(iw_image* image)
+{
+	if (image->page_count == 0) return;
+	image->width = image->pages[0].width;
+	image->height = image->pages[0].height;
+	if (image->original_width == 0 && image->original_height == 0)
+	{
+		image->original_width = image->width;
+		image->original_height = image->height;
+	}
+}
+
 /* A copy of the bytes a view covers, in arena, or an empty view when the arena refuses. */
 static iw_status iw_copy_view(iw_arena* arena, iw_view_u8 src, iw_view_u8* out)
 {

@@ -93,6 +93,13 @@ size_t iw3_async_waiting(iw3_queue queue);
    iw3_ui_post_owned, and a completion the UI thread must hear through iw3_ui_post_parcel. Any thread. */
 dd_status iw3_ui_post(iw3_task_fn* fn, dd_view_u8 payload);
 
+/* iw3_ui_post for a payload that owns resources - a heap result, a retained reference: task->run gets it on the UI
+   thread, or, when an accepted post is dropped without running - its window closing, the run ending, a test's mode
+   change - task->discard releases it, on whichever thread drops it, touching no view or UI state. On refusal the
+   resources and the state the completion would have settled are still the caller's, as with iw3_ui_post. task must
+   have static lifetime. Any thread. */
+dd_status iw3_ui_post_disposable(const iw3_disposable_task* task, dd_view_u8 payload);
+
 /* Runs fn(block) on the UI thread and gives it the block, as iw3_async_post_owned does: when the post fails,
    release(block) runs on this thread before the call returns, and state the completion would have settled is still the
    caller's to settle. A deferred post a test's mode change drops is released, and so is one the main window's mailbox

@@ -29,6 +29,7 @@
 enum
 {
 	IW3_TRACKER_NATURAL_ROWS = 21,
+	IW3_TRACKER_PANEL_ROWS = 33,
 	IW3_TRACKER_MAX_ROWS = 126
 };
 
@@ -367,36 +368,37 @@ static bool frame_fits(const iw3_tracker_monitor_state* s, tracker_frame_heights
 	       (s->channel_count == 0 || s->fit.visible_channels > 0);
 }
 
-static void arrange_tracker(iw3_tracker_monitor_state* s, draw_text_cache* text, float scale, ld_rect r)
+static int32_t tracker_width(const iw3_tracker_monitor_state* s, int32_t width, float scale)
+{
+	if (!s->has_controls)
+	{
+		return width;
+	}
+	const int32_t extra = iw3_max_i32(0, s->channel_count - 4);
+	return iw3_min_i32(width, iw3_px(640.0 + 140.0 * (double)extra, (double)scale));
+}
+
+static ld_rect arrange_tracker(iw3_tracker_monitor_state* s, draw_text_cache* text, float scale, ld_rect r)
 {
 	s->bounds = r;
 	s->layout_scale = scale;
-	const int32_t width = r.right - r.left;
+	const int32_t width = tracker_width(s, r.right - r.left, scale);
+	r.left += (r.right - r.left - width) / 2;
+	r.right = r.left + width;
 	const int32_t height = r.bottom - r.top;
 	tracker_frame_heights f = measure_frame(s, text, scale, width, false);
 	if (!frame_fits(s, f, width, height))
 	{
 		f = measure_frame(s, text, scale, width, true);
 	}
-	else
+	if (s->has_controls)
 	{
-		/* Use discrete sizes to avoid creating a new font at every pixel of a resize. */
-		const int32_t visible = s->fit.visible_channels;
-		const int32_t natural = frame_height(f) + IW3_TRACKER_NATURAL_ROWS * s->row_height;
-		for (int32_t step = 8; step > 4; --step)
+		const int32_t rows = iw3_min_i32(IW3_TRACKER_PANEL_ROWS, (height - frame_height(f)) / s->row_height);
+		if (rows > 0)
 		{
-			const float enlarged = scale * (float)step / 4.0f;
-			if (height < natural * step / 4 || width < iw3_px(640.0, (double)enlarged))
-			{
-				continue;
-			}
-			f = measure_frame(s, text, enlarged, width, false);
-			if (s->fit.visible_channels >= visible && frame_fits(s, f, width, height) &&
-			    height >= frame_height(f) + IW3_TRACKER_NATURAL_ROWS * s->row_height)
-			{
-				break;
-			}
-			f = measure_frame(s, text, scale, width, false);
+			const int32_t panel_height = frame_height(f) + rows * s->row_height;
+			r.top += (height - panel_height) / 2;
+			r.bottom = r.top + panel_height;
 		}
 	}
 	s->follow = (ld_rect){0, 0, 0, 0};
@@ -409,7 +411,7 @@ static void arrange_tracker(iw3_tracker_monitor_state* s, draw_text_cache* text,
 		s->visible_header_count = s->visible_toggle_count = s->rows_visible = 0;
 		s->pressed = false;
 		s->canvas.cursor = UI_CURSOR_ARROW;
-		return;
+		return r;
 	}
 	const ld_rect inner = trk_rect_inflate(r, -f.pad, -f.pad);
 	s->status = (ld_rect){inner.left, inner.top, inner.right, inner.top + f.status};
@@ -473,6 +475,7 @@ static void arrange_tracker(iw3_tracker_monitor_state* s, draw_text_cache* text,
 			s->solos[c] = (ld_rect){mid + (f.gap + 1) / 2, top, x1, top + tog};
 		}
 	}
+	return r;
 }
 
 static int32_t tracker_top_row(const iw3_tracker_monitor_state* s, int32_t playing)
@@ -559,8 +562,8 @@ int32_t iw3_tracker_monitor_measure_height(iw3_tracker_monitor_state* s, draw_te
 	{
 		return 0;
 	}
-	const tracker_frame_heights f = measure_frame(s, text, scale, width_limit, false);
-	return frame_height(f) + IW3_TRACKER_NATURAL_ROWS * s->row_height;
+	const tracker_frame_heights f = measure_frame(s, text, scale, tracker_width(s, width_limit, scale), false);
+	return frame_height(f) + (s->has_controls ? IW3_TRACKER_PANEL_ROWS : IW3_TRACKER_NATURAL_ROWS) * s->row_height;
 }
 
 void iw3_tracker_monitor_paint(iw3_tracker_monitor_state* s, ui_view* view, const ui_paint_event* p)
@@ -587,7 +590,7 @@ void iw3_tracker_monitor_paint(iw3_tracker_monitor_state* s, ui_view* view, cons
 	const bool has_frame = s->display != NULL && s->display->tracker != NULL &&
 	                       iw3_tracker_tune_render_frame_at(s->display->tracker, position, &frame);
 	observe_tracker(s, &frame, has_frame);
-	arrange_tracker(s, p->text, scale, p->pixels);
+	const ld_rect panel = arrange_tracker(s, p->text, scale, p->pixels);
 
 	s->drawn_time = p->now;
 	s->drawn_position = position;
@@ -595,14 +598,14 @@ void iw3_tracker_monitor_paint(iw3_tracker_monitor_state* s, ui_view* view, cons
 
 	iw3_monitor_colors colors;
 	iw3_monitor_colors_resolve(iw3_ui_app() != NULL ? iw3_ui_app()->theme : NULL, &colors);
-	iw3_monitor_draw_panel(p, p->pixels, &colors, 1.0f);
+	iw3_monitor_draw_panel(p, panel, &colors, 1.0f);
 	if (s->too_small)
 	{
 		iw3_tracker_frame_state_free(&frame);
 		return;
 	}
 
-	draw_list_clip_push(p->rec, p->pixels);
+	draw_list_clip_push(p->rec, panel);
 
 	const draw_font code_font = iw3_monitor_font_code(p->text, s->font_scale);
 	const draw_font dlg_font = iw3_monitor_font_dialog(p->text, s->font_scale);
@@ -1087,7 +1090,7 @@ uint32_t iw3_tracker_monitor_pointer(iw3_tracker_monitor_state* s, ui_view* view
 
 	if (in->kind == (uint16_t)UI_IN_WHEEL)
 	{
-		const ld_rect area = {s->bounds.left, s->header.top, s->bounds.right, s->grid.bottom};
+		const ld_rect area = {s->status.left, s->header.top, s->status.right, s->grid.bottom};
 		if (!trk_rect_contains(area, pt))
 		{
 			return UI_DEFAULT;

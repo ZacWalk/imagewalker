@@ -12,6 +12,7 @@
 #include "iw3_base.h"
 
 #include "libdesktop/platform/app.h"
+#include "libdesktop/platform/image.h"
 #include "libdesktop/sys/atomic.h"
 #include "libdesktop/sys/heap.h"
 #include "libdesktop/sys/info.h"
@@ -1012,6 +1013,31 @@ iw3_image* iw3_image_create(dd_pixel_format format, int32_t width, int32_t heigh
 	return image;
 }
 
+static void release_video_surface(iw3_shared* shared)
+{
+	pf_video_surface_destroy(((iw3_image*)shared)->video);
+}
+
+iw3_image* iw3_image_from_video(pf_video_surface* video, int32_t width, int32_t height)
+{
+	if (video == NULL)
+	{
+		return NULL;
+	}
+	iw3_image* image = (iw3_image*)iw3_shared_alloc(sizeof(iw3_image), IW3_SHARED_IMAGE, release_video_surface);
+	if (image == NULL)
+	{
+		pf_video_surface_destroy(video);
+		return NULL;
+	}
+	image->video = video;
+	image->pixels.width = width;
+	image->pixels.height = height;
+	image->pixels.format = DD_PIXEL_BGRX8;
+	image->orientation = DD_ORIENTATION_TOP_LEFT;
+	return image;
+}
+
 iw3_image* iw3_image_copy(dd_image_view view)
 {
 	iw3_image* image = iw3_image_create(view.format, view.width, view.height);
@@ -1039,18 +1065,22 @@ iw3_image* iw3_image_copy(dd_image_view view)
 		}
 	}
 	image->orientation = view.orientation;
+	image->matrix = view.matrix;
+	image->siting = view.siting;
 	image->limited_range = view.limited_range;
 	return image;
 }
 
 iw3_image* iw3_image_reuse(const iw3_image* existing, dd_pixel_format format, int32_t width, int32_t height)
 {
-	if (existing != NULL && existing->shared.kind == IW3_SHARED_IMAGE &&
+	if (existing != NULL && existing->shared.kind == IW3_SHARED_IMAGE && existing->video == NULL &&
 	    sys_atomic_load_u32(&existing->shared.refs) == 1u && existing->pixels.format == format &&
 	    existing->pixels.width == width && existing->pixels.height == height)
 	{
 		iw3_image* reused = (iw3_image*)(uintptr_t)existing;
 		reused->orientation = DD_ORIENTATION_NONE;
+		reused->matrix = DD_YUV_DEFAULT;
+		reused->siting = DD_CHROMA_CENTRE;
 		reused->limited_range = false;
 		reused->timestamp = 0;
 		return reused;
@@ -1067,8 +1097,22 @@ dd_image_view iw3_image_view(const iw3_image* image)
 		return v;
 	}
 	LD_CHECK(image->shared.kind == IW3_SHARED_IMAGE);
-	v = dd_image_slice_view(image->pixels);
+	if (image->video != NULL)
+	{
+		const dd_image_view* read = pf_video_surface_read(image->video);
+		if (read == NULL)
+		{
+			return v;
+		}
+		v = *read;
+	}
+	else
+	{
+		v = dd_image_slice_view(image->pixels);
+	}
 	v.orientation = image->orientation;
+	v.matrix = image->matrix;
+	v.siting = image->siting;
 	v.limited_range = image->limited_range;
 	return v;
 }

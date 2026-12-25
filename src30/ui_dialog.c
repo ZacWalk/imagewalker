@@ -39,7 +39,6 @@ enum
 	IW3_DLG_ID_BTN_1,
 	IW3_DLG_ID_BTN_2,
 	IW3_DLG_ID_BTN_3,
-	IW3_DLG_ID_HEADER,
 	IW3_DLG_ID_ABOUT_HEADER,
 	IW3_DLG_ID_ABOUT_LOGO,
 	IW3_DLG_ID_ABOUT_INFO,
@@ -48,8 +47,7 @@ enum
 	IW3_DLG_ID_ABOUT_VERSION,
 	IW3_DLG_ID_ABOUT_INFO_LABEL,
 	IW3_DLG_ID_ABOUT_LINKS_LABEL,
-	IW3_DLG_ID_CAPTION_CLOSE,
-	IW3_DLG_ID_CAPTION_ACK
+	IW3_DLG_ID_CAPTION_CLOSE
 };
 
 enum
@@ -75,8 +73,6 @@ typedef struct iw3_generic_dialog_block
 	ui_view view;
 	ui_box_state caption;
 	ui_button_state caption_close;
-	ui_button_state caption_ack;
-	ui_box_state header;
 	ui_icon_state icon;
 	ui_label_state title;
 	char title_buf[IW3_LINE_CAP];
@@ -116,31 +112,12 @@ typedef struct iw3_status_dialog_block
 } iw3_status_dialog_block;
 
 static const ui_def iw3_generic_dialog_def[] = {
-	{.kind = UI_COLUMN, .children = 8, .pad = 20, .gap = 10},
-	{.kind = UI_ROW, .children = 2, .flags = UI_CAPTION, .state = offsetof(iw3_generic_dialog_block, caption)},
-	{.kind = UI_BUTTON,
-     .id = IW3_DLG_ID_CAPTION_CLOSE,
-     .icon = IW3_ICON_CLOSE,
-     .text = DD_STR("Close"),
-     .flags = UI_NO_FOCUS,
-     .state = offsetof(iw3_generic_dialog_block, caption_close)},
-	{.kind = UI_BUTTON,
-     .id = IW3_DLG_ID_CAPTION_ACK,
-     .icon = IW3_ICON_CLOSE,
-     .text = DD_STR("Close"),
-     .flags = UI_PRIMARY,
-     .state = offsetof(iw3_generic_dialog_block, caption_ack)},
+	{.kind = UI_COLUMN, .children = 7, .pad = 20, .gap = IW3_GAP_GROUP},
 	{.kind = UI_ROW,
-     .id = IW3_DLG_ID_HEADER,
      .children = 2,
      .gap = 10,
-     .align = UI_ALIGN_CENTRE,
-     .state = offsetof(iw3_generic_dialog_block, header)},
-	{.kind = UI_ICON,
-     .id = IW3_DLG_ID_ICON,
-     .width = 24,
-     .height = 24,
-     .state = offsetof(iw3_generic_dialog_block, icon)},
+     .flags = UI_CAPTION,
+     .state = offsetof(iw3_generic_dialog_block, caption)},
 	{.kind = UI_LABEL,
      .id = IW3_DLG_ID_TITLE,
      .grow = 1,
@@ -149,6 +126,15 @@ static const ui_def iw3_generic_dialog_def[] = {
      .capacity = sizeof(((iw3_generic_dialog_block*)0)->title_buf),
      .style = UI_TEXT_HEADING,
      .flags = UI_WRAP},
+	{.kind = UI_BUTTON,
+     .id = IW3_DLG_ID_CAPTION_CLOSE,
+     .icon = IW3_ICON_CLOSE,
+     .text = DD_STR("Close"),
+     .width = 32,
+     .height = 32,
+     .style = UI_BUTTON_ICON,
+     .flags = UI_NO_FOCUS | UI_BUTTON_ICON_ONLY,
+     .state = offsetof(iw3_generic_dialog_block, caption_close)},
 	{.kind = UI_ROW,
      .id = IW3_DLG_ID_ABOUT_HEADER,
      .children = 2,
@@ -159,7 +145,7 @@ static const ui_def iw3_generic_dialog_def[] = {
      .width = 40,
      .height = 40,
      .state = offsetof(iw3_generic_dialog_block, about_logo)},
-	{.kind = UI_COLUMN, .children = 2, .gap = 2, .grow = 1},
+	{.kind = UI_COLUMN, .children = 2, .gap = IW3_GAP_NOTE, .grow = 1},
 	{.kind = UI_LABEL,
      .id = IW3_DLG_ID_ABOUT_TITLE,
      .text = DD_STR("ImageWalker 3.0"),
@@ -178,7 +164,13 @@ static const ui_def iw3_generic_dialog_def[] = {
      .max_height = 520,
      .grow = 1,
      .state = offsetof(iw3_generic_dialog_block, body_scroll)},
-	{.kind = UI_COLUMN, .children = 4, .gap = 8},
+	{.kind = UI_ROW, .children = 2, .gap = 12, .align = UI_ALIGN_START},
+	{.kind = UI_ICON,
+     .id = IW3_DLG_ID_ICON,
+     .width = 24,
+     .height = 24,
+     .state = offsetof(iw3_generic_dialog_block, icon)},
+	{.kind = UI_COLUMN, .children = 4, .grow = 1, .gap = IW3_GAP_CONTROL},
 	{.kind = UI_ROW,
      .id = IW3_DLG_ID_ABOUT_INFO,
      .children = 1,
@@ -197,6 +189,7 @@ static const ui_def iw3_generic_dialog_def[] = {
      .flags = UI_WRAP | UI_NO_FOCUS},
 	{.kind = UI_FORM,
      .id = IW3_DLG_ID_FORM,
+     .gap = IW3_GAP_CONTROL,
      .state = offsetof(iw3_generic_dialog_block, form),
      .buffer = offsetof(iw3_generic_dialog_block, form_edit_buf),
      .capacity = sizeof(((iw3_generic_dialog_block*)0)->form_edit_buf),
@@ -246,12 +239,28 @@ static const ui_def iw3_generic_dialog_def[] = {
 };
 
 static const ui_def iw3_status_dialog_def[] = {
-	{.kind = UI_COLUMN, .children = 4, .pad = 20, .gap = 12},
-	{.kind = UI_ROW, .children = 1, .flags = UI_CAPTION, .state = offsetof(iw3_status_dialog_block, caption)},
+	{.kind = UI_COLUMN, .children = 3, .pad = 20, .gap = IW3_GAP_GROUP},
+	{.kind = UI_ROW,
+     .children = 2,
+     .gap = 10,
+     .flags = UI_CAPTION,
+     .state = offsetof(iw3_status_dialog_block, caption)},
+	{.kind = UI_LABEL,
+     .id = IW3_STATUS_ID_TEXT,
+     .grow = 1,
+     .state = offsetof(iw3_status_dialog_block, text),
+     .buffer = offsetof(iw3_status_dialog_block, text_buf),
+     .capacity = (uint32_t)sizeof(((iw3_status_dialog_block*)0)->text_buf),
+     .style = UI_TEXT_HEADING,
+     .flags = UI_WRAP},
 	{.kind = UI_BUTTON,
      .id = IW3_STATUS_ID_CAPTION_CLOSE,
      .icon = IW3_ICON_CLOSE,
      .text = DD_STR("Close"),
+     .width = 32,
+     .height = 32,
+     .style = UI_BUTTON_ICON,
+     .flags = UI_BUTTON_ICON_ONLY,
      .state = offsetof(iw3_status_dialog_block, caption_close)},
 	{.kind = UI_ROW, .children = 2, .gap = 10, .align = UI_ALIGN_CENTRE},
 	{.kind = UI_ICON,
@@ -259,16 +268,10 @@ static const ui_def iw3_status_dialog_def[] = {
      .width = 24,
      .height = 24,
      .state = offsetof(iw3_status_dialog_block, icon)},
-	{.kind = UI_LABEL,
-     .id = IW3_STATUS_ID_TEXT,
-     .grow = 1,
-     .state = offsetof(iw3_status_dialog_block, text),
-     .buffer = offsetof(iw3_status_dialog_block, text_buf),
-     .capacity = (uint32_t)sizeof(((iw3_status_dialog_block*)0)->text_buf),
-     .flags = UI_WRAP},
 	{.kind = UI_PROGRESS,
      .id = IW3_STATUS_ID_PROGRESS,
      .height = 8,
+     .grow = 1,
      .state = offsetof(iw3_status_dialog_block, progress),
      .max = 1000.0},
 	{.kind = UI_ROW, .children = 1, .align = UI_JUSTIFY_CENTRE},
@@ -615,9 +618,9 @@ static uint32_t generic_dialog_fn(void* app, ui_view* view, const ui_event* e, u
 			ui_view_close(view);
 			return UI_DONE;
 		}
-		if (e->id == IW3_DLG_ID_CAPTION_ACK || (e->id >= IW3_DLG_ID_BTN_0 && e->id <= IW3_DLG_ID_BTN_3))
+		if (e->id >= IW3_DLG_ID_BTN_0 && e->id <= IW3_DLG_ID_BTN_3)
 		{
-			const uint32_t idx = e->id == IW3_DLG_ID_CAPTION_ACK ? 0 : e->id - IW3_DLG_ID_BTN_0;
+			const uint32_t idx = e->id - IW3_DLG_ID_BTN_0;
 			if (idx < state.generic_button_count)
 			{
 				state.generic_result = state.generic_buttons[idx];
@@ -641,8 +644,8 @@ static uint32_t generic_dialog_fn(void* app, ui_view* view, const ui_event* e, u
 			}
 			if (e->in.input.key == UI_KEY_ESCAPE)
 			{
-				/* Button positions do not determine which actions cancel. */
-				state.generic_result = IW3_DIALOG_CANCEL;
+				state.generic_result = state.generic_button_count == 1 ? state.generic_buttons[0]
+				                                                       : (uint32_t)IW3_DIALOG_CANCEL;
 				state.generic_answered = true;
 				ui_view_close(view);
 				return UI_DONE;
@@ -796,8 +799,6 @@ dd_status iw3_dialog_show_ex(ui_window* w, const iw3_dialog_spec* spec, iw3_dial
 		state.generic_button_count = 1;
 	}
 
-	const bool move_close = dd_string_eq(iw3_cs(state.generic.btn_buf[0]), iw3_cs("Close"));
-
 	state.generic_default_button = spec->default_button != 0 ? spec->default_button : state.generic_buttons[0];
 	state.generic_shows_work = spec->shows_work;
 	state.generic_answered = false;
@@ -873,10 +874,7 @@ dd_status iw3_dialog_show_ex(ui_window* w, const iw3_dialog_spec* spec, iw3_dial
 		}
 	}
 
-	const bool has_bottom_buttons = !move_close || state.generic_button_count > 1 || about;
-	ui_show(&state.generic.view, IW3_DLG_ID_CAPTION_CLOSE, !move_close);
-	ui_show(&state.generic.view, IW3_DLG_ID_CAPTION_ACK, move_close);
-	ui_show(&state.generic.view, IW3_DLG_ID_HEADER, !about);
+	ui_show(&state.generic.view, IW3_DLG_ID_CAPTION_CLOSE, true);
 	ui_show(&state.generic.view, IW3_DLG_ID_ABOUT_HEADER, about);
 	ui_show(&state.generic.view, IW3_DLG_ID_ABOUT_LOGO, state.about_textures != NULL);
 	ui_show(&state.generic.view, IW3_DLG_ID_ABOUT_INFO, about);
@@ -885,7 +883,7 @@ dd_status iw3_dialog_show_ex(ui_window* w, const iw3_dialog_spec* spec, iw3_dial
 	ui_show(&state.generic.view, IW3_DLG_ID_TEXT, spec->text.len > 0);
 	ui_show(&state.generic.view, IW3_DLG_ID_FORM, has_form);
 	ui_show(&state.generic.view, IW3_DLG_ID_EXTRA_CANVAS, !about && state.extra_count > 0);
-	ui_show(&state.generic.view, IW3_DLG_ID_BOTTOM_SEP, has_bottom_buttons);
+	ui_show(&state.generic.view, IW3_DLG_ID_BOTTOM_SEP, true);
 
 	if (!about && state.extra_count > 0)
 	{
@@ -924,10 +922,10 @@ dd_status iw3_dialog_show_ex(ui_window* w, const iw3_dialog_spec* spec, iw3_dial
 		}
 	}
 
-	uint32_t primary = move_close ? IW3_DLG_ID_CAPTION_ACK : IW3_DLG_ID_BTN_0;
+	uint32_t primary = IW3_DLG_ID_BTN_0;
 	for (uint32_t i = 0; i < 4; ++i)
 	{
-		const bool show_btn = i < state.generic_button_count && (i != 0 || !move_close) && (!about || i < 3);
+		const bool show_btn = i < state.generic_button_count && (!about || i < 3);
 		if (show_btn && state.generic_buttons[i] == state.generic_default_button)
 		{
 			state.generic.btn[i].control.flags |= UI_PRIMARY;
@@ -938,10 +936,6 @@ dd_status iw3_dialog_show_ex(ui_window* w, const iw3_dialog_spec* spec, iw3_dial
 			state.generic.btn[i].control.flags &= ~(uint32_t)UI_PRIMARY;
 		}
 		ui_show(&state.generic.view, IW3_DLG_ID_BTN_0 + i, show_btn);
-	}
-	if (primary != IW3_DLG_ID_CAPTION_ACK)
-	{
-		state.generic.caption_ack.control.flags &= ~(uint32_t)UI_PRIMARY;
 	}
 	ui_update_view(&state.generic.view);
 	(void)ui_focus(&state.generic.view, focus_input ? IW3_DLG_ID_FORM : primary);

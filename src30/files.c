@@ -768,14 +768,14 @@ static int32_t compare_folder_items(void* ctx_ptr, const void* a_ptr, const void
 	return ctx->ascending ? cmp : -cmp;
 }
 
-void iw3_sort_items(iw3_array* items, iw3_sort_field field, bool ascending)
+dd_status iw3_sort_items(iw3_array* items, iw3_sort_field field, bool ascending)
 {
 	if (items == NULL || items->count < 2)
 	{
-		return;
+		return DD_OK;
 	}
 	sort_ctx ctx = {field, ascending};
-	(void)iw3_array_sort(items, compare_folder_items, &ctx);
+	return iw3_array_sort(items, compare_folder_items, &ctx);
 }
 
 dd_status iw3_scan_folder_items(dd_string folder, const iw3_cancel* cancel, uint32_t cancel_gen,
@@ -887,7 +887,7 @@ dd_status iw3_scan_folder_items(dd_string folder, const iw3_cancel* cancel, uint
 		dd_block_free(listing, pack.alloc);
 	}
 
-	iw3_sort_items(out, IW3_SORT_NAME, true);
+	(void)iw3_sort_items(out, IW3_SORT_NAME, true);
 	return DD_OK;
 }
 
@@ -1631,6 +1631,51 @@ dd_string iw3_read_colour_profile(dd_string path, dd_slice_u8 out)
 	return result;
 }
 
+dd_status iw3_read_colour_profile_bytes(dd_string path, iw3_array* out)
+{
+	if (out == NULL || out->stride != 1)
+	{
+		return DD_INVALID_ARGUMENT;
+	}
+	iw3_array_clear(out);
+
+	sys_file f;
+	memset(&f, 0, sizeof f);
+	if (!iw3_open_file_reader(path, &f))
+	{
+		return DD_NOT_FOUND;
+	}
+	const dd_file_reader reader = sys_file_reader(&f);
+	dd_arena scratch;
+	dd_arena_init_growable(&scratch, iw3_alloc(), 0);
+	dd_pack pack;
+	memset(&pack, 0, sizeof pack);
+	pack.alloc = iw3_alloc();
+	const lf_scan_parts* scan = NULL;
+	dd_error err;
+	memset(&err, 0, sizeof err);
+	dd_status st = lf_scan_pack(&reader, NULL, &scratch, &pack, &scan, &err);
+	if (st == DD_OK && scan != NULL)
+	{
+		const dd_view_u8 icc = lf_scan_parts_bytes(scan, LF_PART_ICC);
+		if (icc.len != 0 && lf_icc_declares_rgb(icc))
+		{
+			st = iw3_array_append(out, icc);
+		}
+	}
+	if (pack.allocated && scan != NULL)
+	{
+		dd_block_free(&scan->block, pack.alloc);
+	}
+	dd_arena_free(&scratch);
+	sys_file_close(&f);
+	if (st != DD_OK)
+	{
+		iw3_array_clear(out);
+	}
+	return st;
+}
+
 bool iw3_read_dimensions(dd_string path, int32_t* width, int32_t* height)
 {
 	if (width == NULL || height == NULL || path.len == 0)
@@ -2106,7 +2151,8 @@ static iw3_image* decode_document_via_libfiles(const dd_file_reader* reader)
 	return out;
 }
 
-static iw3_image* decode_photo(dd_string path, int32_t max_w, int32_t max_h, bool thumbnail, bool shown)
+static iw3_image* decode_photo(dd_string path, int32_t max_w, int32_t max_h, bool thumbnail, bool shown,
+                               iw3_picture_signal* edit)
 {
 	if (path.len == 0)
 	{
@@ -2115,7 +2161,7 @@ static iw3_image* decode_photo(dd_string path, int32_t max_w, int32_t max_h, boo
 	const dd_string ext = sys_path_extension(path);
 	if (iw3_is_raw_extension(ext))
 	{
-		iw3_file_load_result raw = iw3_load_raw(path, thumbnail || max_w > 0, false);
+		iw3_file_load_result raw = iw3_load_raw(path, thumbnail || max_w > 0, edit != NULL);
 		iw3_image* img = (iw3_image*)(uintptr_t)iw3_image_retain(raw.s);
 		iw3_file_load_result_free(&raw);
 		return img;
@@ -2126,7 +2172,7 @@ static iw3_image* decode_photo(dd_string path, int32_t max_w, int32_t max_h, boo
 	if (iw3_open_file_reader(path, &f))
 	{
 		const dd_file_reader reader = sys_file_reader(&f);
-		iw3_image* img = decode_via_libfiles_reader(&reader, max_w, max_h, thumbnail, shown, NULL, NULL);
+		iw3_image* img = decode_via_libfiles_reader(&reader, max_w, max_h, thumbnail, shown, NULL, edit);
 		sys_file_close(&f);
 		if (img != NULL)
 		{
@@ -2171,24 +2217,29 @@ static iw3_image* decode_photo(dd_string path, int32_t max_w, int32_t max_h, boo
 
 iw3_image* iw3_load_image(dd_string path)
 {
-	return decode_photo(path, 0, 0, false, false);
+	return decode_photo(path, 0, 0, false, false, NULL);
 }
 
 iw3_image* iw3_load_image_for_area(dd_string path, int32_t max_width, int32_t max_height)
 {
-	return decode_photo(path, max_width, max_height, false, false);
+	return decode_photo(path, max_width, max_height, false, false, NULL);
+}
+
+iw3_image* iw3_load_image_for_edit(dd_string path, iw3_picture_signal* signal)
+{
+	return decode_photo(path, 0, 0, false, false, signal);
 }
 
 iw3_image* iw3_load_shown_image(dd_string path, int32_t max_width, int32_t max_height)
 {
-	return decode_photo(path, max_width, max_height, false, true);
+	return decode_photo(path, max_width, max_height, false, true, NULL);
 }
 
 iw3_image* iw3_load_thumbnail(dd_string path, int32_t max_width, int32_t max_height)
 {
 	iw3_image* decoded = iw3_classify(path, false) == IW3_ITEM_VIDEO
 	                         ? iw3_media_poster(path, max_width, max_height, NULL, 0)
-	                         : decode_photo(path, max_width, max_height, true, true);
+	                         : decode_photo(path, max_width, max_height, true, true, NULL);
 	if (decoded == NULL || max_width <= 0 || max_height <= 0)
 	{
 		return decoded;

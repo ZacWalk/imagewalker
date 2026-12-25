@@ -221,6 +221,9 @@ void iw_folder_close(iw_folder_state* state);
 iw_status iw_folder_open(iw_folder_state* state, iw_wstring path, iw_error* error);
 /* The startup folder (OpenDefaultFolder): the remembered folder when it opens, else My Pictures, Personal, and the desktop. */
 iw_status iw_folder_open_startup(iw_folder_state* state, iw_wstring remembered);
+/* The open folder's parsing name (FolderState::Save, SHGDN_FORPARSING from the desktop), copied into a, which
+   iw_folder_open_startup opens again. Empty before a folder is open or when the shell gives no name. */
+iw_wstring iw_folder_parsing_name(iw_folder_state* state, iw_arena* a);
 /* The folder above the open one (OpenParent). IW_FAILED at the desktop. */
 iw_status iw_folder_open_parent(iw_folder_state* state);
 /* Re-reads the open folder (RefreshList): full also sorts and clears every item's LOADED flag, so every thumbnail is read again.

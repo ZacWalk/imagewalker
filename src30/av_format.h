@@ -723,10 +723,16 @@ typedef enum iw3_media_read_result
 /* VideoReader */
 typedef struct iw3_media_video_reader iw3_media_video_reader;
 
+typedef struct iw3_video_output
+{
+	bool gpu;    /* allow hardware decoding and tone mapping */
+	bool planar; /* the consumer accepts NV12 and P010 as well as packed pictures */
+} iw3_video_output;
+
 iw3_media_video_reader* iw3_media_video_reader_create(void);
 void iw3_media_video_reader_destroy(iw3_media_video_reader* self);
 bool iw3_media_video_reader_open(iw3_media_video_reader* self, dd_string path, const iw3_cancel* cancel, uint32_t gen,
-                                 int32_t stream, int32_t subtitle);
+                                 int32_t stream, int32_t subtitle, iw3_video_output output);
 const iw3_media_info* iw3_media_video_reader_info(const iw3_media_video_reader* self);
 dd_string iw3_media_video_reader_error(const iw3_media_video_reader* self);
 int32_t iw3_media_video_reader_stream_index(const iw3_media_video_reader* self);
@@ -734,6 +740,9 @@ int32_t iw3_media_video_reader_subtitle_index(const iw3_media_video_reader* self
 iw3_media_read_result iw3_media_video_reader_read(iw3_media_video_reader* self, iw3_media_video_frame* frame,
                                                   ld_size limit);
 bool iw3_media_video_reader_seek(iw3_media_video_reader* self, int64_t time);
+/* Frames due by deadline are late, and the reader thins them to catch up; with drop_decode, the decoder may also
+   drop frames nothing references. INT64_MIN: no deadline, every frame is converted. */
+void iw3_media_video_reader_set_deadline(iw3_media_video_reader* self, int64_t deadline, bool drop_decode);
 void iw3_media_video_reader_take_subtitles(iw3_media_video_reader* self, iw3_array* out_events);
 void iw3_media_video_reader_publish_rendered_subtitles(iw3_media_video_reader* self, iw3_subtitle_events* store);
 

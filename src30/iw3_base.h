@@ -262,14 +262,15 @@ void iw3_bytes_release(const iw3_bytes* b);
 
 /* ---- Decoded pictures ---------------------------------------------------------------------------------------- */
 
-/* A decoded picture shared between threads - what C++'s core::surface_ptr and const_surface_ptr were: its pixels and
-   how they are shown, in one iw3_shared block, the pixels following the header. Written by its maker until shared, then
-   immutable. */
+/* Immutable once shared. A video surface has dimensions and format but no inline pixels: read via iw3_image_view. */
 typedef struct iw3_image
 {
 	iw3_shared shared; /* kind IW3_SHARED_IMAGE */
+	struct pf_video_surface* video;
 	dd_image_slice pixels;
 	dd_orientation orientation; /* how the stored pixels are shown */
+	dd_yuv_matrix matrix;
+	dd_chroma_siting siting;
 	bool limited_range;
 	uint8_t reserved[3];
 	uint64_t timestamp; /* the maker's: a source's modified time, a video frame's time; 0: none */
@@ -278,6 +279,9 @@ typedef struct iw3_image
 /* A picture of width by height pixels of format (BGRA8 unless the maker needs another), its pixels zeroed, refs 1, the
    stride dd_image_layout's. Null when refused or the size is not representable. */
 iw3_image* iw3_image_create(dd_pixel_format format, int32_t width, int32_t height);
+
+/* Takes ownership of video, even on failure. */
+iw3_image* iw3_image_from_video(struct pf_video_surface* video, int32_t width, int32_t height);
 
 /* Reuses existing when it is uniquely held (refs == 1) and already has format, width and height; otherwise creates a
    new picture of refs 1. */

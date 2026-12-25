@@ -21,7 +21,41 @@ static uint32_t g_freq_scale_ready = 0;
 static uint32_t g_freq_scale_init_count = 0;
 static int32_t g_freq_scale[IW3_AV_VISUALIZER_BAR_COUNT + 1];
 
-static void ensure_frequency_scale(void)
+static float g_window[IW3_AV_FFT_BUFFER_SIZE];
+static uint16_t g_reversed[IW3_AV_FFT_BUFFER_SIZE];
+static float g_twiddle_r[IW3_AV_FFT_BUFFER_SIZE - 1];
+static float g_twiddle_i[IW3_AV_FFT_BUFFER_SIZE - 1];
+
+static void init_fft_tables(void)
+{
+	const size_t n = IW3_AV_FFT_BUFFER_SIZE;
+	const double two_pi = 6.28318530717958647692;
+	for (size_t i = 0; i < n; ++i)
+	{
+		g_window[i] = 0.5f * (1.0f - (float)cos(two_pi * (double)i / (double)(n - 1)));
+		g_reversed[i] = (uint16_t)(((size_t)g_reversed[i >> 1] >> 1) | ((i & 1) * (n >> 1)));
+	}
+
+	/* Each stage keeps its original float recurrence, in consecutive runs of 1, 2, 4, ... roots. */
+	for (size_t half = 1; half < n; half <<= 1)
+	{
+		const double angle = -two_pi / (double)(2 * half);
+		const float wlen_r = (float)cos(angle);
+		const float wlen_i = (float)sin(angle);
+		float wr = 1.0f;
+		float wi = 0.0f;
+		for (size_t k = 0; k < half; ++k)
+		{
+			g_twiddle_r[half - 1 + k] = wr;
+			g_twiddle_i[half - 1 + k] = wi;
+			const float next_wr = wr * wlen_r - wi * wlen_i;
+			wi = wr * wlen_i + wi * wlen_r;
+			wr = next_wr;
+		}
+	}
+}
+
+static void ensure_tables(void)
 {
 	if (sys_atomic_load_u32(&g_freq_scale_ready) != 0u)
 	{
@@ -51,6 +85,7 @@ static void ensure_frequency_scale(void)
 			g_freq_scale[i] = bin;
 		}
 
+		init_fft_tables();
 		sys_atomic_add_u32(&g_freq_scale_init_count, 1u);
 		sys_atomic_store_u32(&g_freq_scale_ready, 1u);
 	}
@@ -59,7 +94,7 @@ static void ensure_frequency_scale(void)
 
 const int32_t* iw3_av_visualizer_frequency_scale(void)
 {
-	ensure_frequency_scale();
+	ensure_tables();
 	return g_freq_scale;
 }
 
@@ -68,47 +103,20 @@ uint32_t iw3_av_visualizer_frequency_scale_init_count(void)
 	return sys_atomic_load_u32(&g_freq_scale_init_count);
 }
 
-/* In-place radix-2 Cooley-Tukey FFT on IW3_AV_FFT_BUFFER_SIZE complex samples. */
+/* The windowing pass has already written the samples in bit-reversed order. */
 static void fft_radix2(float* real, float* imag)
 {
 	const size_t n = IW3_AV_FFT_BUFFER_SIZE;
-	size_t j = 0;
-
-	for (size_t i = 0; i < n; ++i)
-	{
-		if (i < j)
-		{
-			const float tr = real[i];
-			const float ti = imag[i];
-			real[i] = real[j];
-			imag[i] = imag[j];
-			real[j] = tr;
-			imag[j] = ti;
-		}
-		size_t bit = n >> 1;
-		while (bit > 0 && (j & bit) != 0)
-		{
-			j ^= bit;
-			bit >>= 1;
-		}
-		j |= bit;
-	}
-
-	const double two_pi = 6.28318530717958647692;
 	for (size_t len = 2; len <= n; len <<= 1)
 	{
-		const double angle = -two_pi / (double)len;
-		const float wlen_r = (float)cos(angle);
-		const float wlen_i = (float)sin(angle);
 		const size_t half = len >> 1;
 
 		for (size_t i = 0; i < n; i += len)
 		{
-			float wr = 1.0f;
-			float wi = 0.0f;
-
 			for (size_t k = 0; k < half; ++k)
 			{
+				const float wr = g_twiddle_r[half - 1 + k];
+				const float wi = g_twiddle_i[half - 1 + k];
 				const size_t even = i + k;
 				const size_t odd = even + half;
 				const float tr = wr * real[odd] - wi * imag[odd];
@@ -118,10 +126,6 @@ static void fft_radix2(float* real, float* imag)
 				imag[odd] = imag[even] - ti;
 				real[even] += tr;
 				imag[even] += ti;
-
-				const float next_wr = wr * wlen_r - wi * wlen_i;
-				wi = wr * wlen_i + wi * wlen_r;
-				wr = next_wr;
 			}
 		}
 	}
@@ -143,7 +147,7 @@ void iw3_av_visualizer_init(iw3_av_visualizer* self)
 {
 	LD_CHECK(self != NULL);
 	memset(self, 0, sizeof(*self));
-	ensure_frequency_scale();
+	ensure_tables();
 }
 
 void iw3_av_visualizer_clear(iw3_av_visualizer* self)
@@ -158,12 +162,9 @@ void iw3_av_visualizer_clear(iw3_av_visualizer* self)
 	self->has_stepped = false;
 }
 
-static void analyse_window_to_bars(const float* real_in, int32_t out_bars[IW3_AV_VISUALIZER_BAR_COUNT])
+static void analyse_window_to_bars(float* real, int32_t out_bars[IW3_AV_VISUALIZER_BAR_COUNT])
 {
-	float real[IW3_AV_FFT_BUFFER_SIZE];
-	float imag[IW3_AV_FFT_BUFFER_SIZE];
-	memcpy(real, real_in, sizeof(real));
-	memset(imag, 0, sizeof(imag));
+	float imag[IW3_AV_FFT_BUFFER_SIZE] = {0};
 
 	fft_radix2(real, imag);
 
@@ -171,17 +172,18 @@ static void analyse_window_to_bars(const float* real_in, int32_t out_bars[IW3_AV
 	{
 		const int32_t bin_start = g_freq_scale[b];
 		const int32_t bin_end = g_freq_scale[b + 1];
-		float peak = 0.0f;
+		float peak_power = 0.0f;
 
 		for (int32_t k = bin_start; k < bin_end; ++k)
 		{
-			const float mag = sqrtf(real[k] * real[k] + imag[k] * imag[k]) / (float)(IW3_AV_FFT_BUFFER_SIZE / 2);
-			if (mag > peak)
+			const float power = real[k] * real[k] + imag[k] * imag[k];
+			if (power > peak_power)
 			{
-				peak = mag;
+				peak_power = power;
 			}
 		}
 
+		const float peak = sqrtf(peak_power) / (float)(IW3_AV_FFT_BUFFER_SIZE / 2);
 		out_bars[b] = iw3_clamp_i32((int32_t)lroundf(peak * 1000.0f), 0, 1000);
 	}
 }
@@ -189,7 +191,7 @@ static void analyse_window_to_bars(const float* real_in, int32_t out_bars[IW3_AV
 size_t iw3_av_visualizer_update(iw3_av_visualizer* self, dd_view_i16 stereo, int32_t sample_rate, double time)
 {
 	LD_CHECK(self != NULL);
-	ensure_frequency_scale();
+	ensure_tables();
 
 	const size_t frames = stereo.len / 2u;
 	if (stereo.p == NULL || frames < IW3_AV_FFT_BUFFER_SIZE || sample_rate <= 0)
@@ -197,7 +199,6 @@ size_t iw3_av_visualizer_update(iw3_av_visualizer* self, dd_view_i16 stereo, int
 		return 0;
 	}
 
-	const double two_pi = 6.28318530717958647692;
 	size_t consumed = 0;
 
 	while (consumed + IW3_AV_FFT_BUFFER_SIZE <= frames)
@@ -211,10 +212,8 @@ size_t iw3_av_visualizer_update(iw3_av_visualizer* self, dd_view_i16 stereo, int
 			float windowed[IW3_AV_FFT_BUFFER_SIZE];
 			for (size_t i = 0; i < IW3_AV_FFT_BUFFER_SIZE; ++i)
 			{
-				const float window = 0.5f *
-				                     (1.0f - (float)cos(two_pi * (double)i / (double)(IW3_AV_FFT_BUFFER_SIZE - 1u)));
 				const float sample = (float)stereo.p[(consumed + i) * 2u + ch] / 32768.0f;
-				windowed[i] = sample * window;
+				windowed[g_reversed[i]] = sample * g_window[i];
 			}
 			analyse_window_to_bars(windowed, frame.data[ch]);
 		}
@@ -229,7 +228,7 @@ size_t iw3_av_visualizer_update(iw3_av_visualizer* self, dd_view_i16 stereo, int
 size_t iw3_av_visualizer_update_float(iw3_av_visualizer* self, dd_view_f32 stereo, int32_t sample_rate, double time)
 {
 	LD_CHECK(self != NULL);
-	ensure_frequency_scale();
+	ensure_tables();
 
 	const size_t frames = stereo.len / 2u;
 	if (stereo.p == NULL || frames < IW3_AV_FFT_BUFFER_SIZE || sample_rate <= 0)
@@ -237,7 +236,6 @@ size_t iw3_av_visualizer_update_float(iw3_av_visualizer* self, dd_view_f32 stere
 		return 0;
 	}
 
-	const double two_pi = 6.28318530717958647692;
 	size_t consumed = 0;
 
 	while (consumed + IW3_AV_FFT_BUFFER_SIZE <= frames)
@@ -251,10 +249,8 @@ size_t iw3_av_visualizer_update_float(iw3_av_visualizer* self, dd_view_f32 stere
 			float windowed[IW3_AV_FFT_BUFFER_SIZE];
 			for (size_t i = 0; i < IW3_AV_FFT_BUFFER_SIZE; ++i)
 			{
-				const float window = 0.5f *
-				                     (1.0f - (float)cos(two_pi * (double)i / (double)(IW3_AV_FFT_BUFFER_SIZE - 1u)));
 				const float sample = stereo.p[(consumed + i) * 2u + ch];
-				windowed[i] = sample * window;
+				windowed[g_reversed[i]] = sample * g_window[i];
 			}
 			analyse_window_to_bars(windowed, frame.data[ch]);
 		}
@@ -269,7 +265,6 @@ size_t iw3_av_visualizer_update_float(iw3_av_visualizer* self, dd_view_f32 stere
 bool iw3_av_visualizer_step_dt(iw3_av_visualizer* self, double time, double elapsed)
 {
 	LD_CHECK(self != NULL);
-	ensure_frequency_scale();
 
 	double dt = 0.016;
 	if (elapsed > 0.0)

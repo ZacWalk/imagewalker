@@ -98,7 +98,7 @@ void iw3_view_items_toggle_group_details(iw3_view_state* state, iw3_item_kind ki
 void iw3_view_items_set_thumbnail_size(iw3_view_state* state, int32_t size);
 int32_t iw3_view_items_thumbnail_size(void);
 
-/* Sets or queries the split pane divider position in logical DIPs (-1 = default 60%). UI thread. */
+/* Restores or queries the divider in dips (-1 = half). Resizing keeps the pane ratio. UI thread. */
 void iw3_view_items_set_splitter_position(iw3_view_state* state, int32_t position);
 int32_t iw3_view_items_splitter_position(void);
 
@@ -197,7 +197,7 @@ dd_string iw3_view_items_presentation_caption(const iw3_item* item, dd_slice_u8 
 bool iw3_view_items_presentation_paused(dd_string source);
 
 /* The selected clip's ready frame, borrowed until the next Items playback update. UI thread. */
-const ui_video_state* iw3_view_items_presented_video(const iw3_view_state* state);
+const ui_picture_state* iw3_view_items_presented_video(const iw3_view_state* state);
 
 /* Loading state queries. UI thread. */
 bool iw3_view_items_loading(void);
@@ -292,7 +292,11 @@ void iw3_view_items_select_index(int32_t index, bool extend, bool toggle);
 void iw3_view_items_set_test_metadata(dd_string path, const iw3_item_metadata* md);
 void iw3_view_items_load(dd_string path);
 void iw3_view_items_clear_preview(void);
-void iw3_view_items_set_items(const iw3_array* visible_items, size_t total_count);
+/* Releases everything the view holds - images, media, textures and arrays - for the end of a run or a test. Its
+   window's views are unbound first. UI thread, after the workers have stopped. */
+void iw3_view_items_release(void);
+/* Shows visible_items (iw3_folder_item). DD_NO_MEMORY, the listing left empty, when it cannot be built. UI thread. */
+dd_status iw3_view_items_set_items(const iw3_array* visible_items, size_t total_count);
 void iw3_view_items_set_sort(iw3_sort_field field, bool ascending);
 const iw3_item_set* iw3_view_items_selected_items(void);
 bool iw3_view_items_back_out(void);

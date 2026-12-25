@@ -837,6 +837,20 @@ static void status_release(iw3_shared* s)
 	iw3_array_free(&st->results);
 }
 
+static void discard_status_progress(dd_view_u8 payload)
+{
+	if (payload.len != sizeof(status_progress_post))
+	{
+		return;
+	}
+	status_progress_post msg;
+	memcpy(&msg, payload.p, sizeof msg);
+	iw3_view_command_status_release(msg.status);
+}
+
+static void on_status_progress_ui(dd_view_u8 payload);
+static const iw3_disposable_task status_progress_ui_task = {on_status_progress_ui, discard_status_progress};
+
 static void on_status_progress_ui(dd_view_u8 payload)
 {
 	if (payload.len < sizeof(status_progress_post))
@@ -903,7 +917,7 @@ static void sink_start_item(void* ctx, dd_string name)
 	{
 		status_progress_post post;
 		post.status = iw3_view_command_status_retain(st);
-		if (iw3_ui_post(on_status_progress_ui, IW3_PAYLOAD(post)) != DD_OK)
+		if (iw3_ui_post_disposable(&status_progress_ui_task, IW3_PAYLOAD(post)) != DD_OK)
 		{
 			sys_mutex_lock_exclusive(&st->progress_lock);
 			st->callback_pending = 0;

@@ -143,7 +143,7 @@ What a drag carries out, and what takes a drop:
 | --- | --- | --- | --- |
 | 1.0 | nothing clears the preview; one item shows its picture or its name | a collage | a collage of up to 24 cells, captioned with the count selected, their size, and "showing N" when fewer are drawn |
 | 2.x | fewer than two leave the pane's picture, ending a collage; moving the focus to a picture loads it | Compare when both are images; otherwise a collage | a collage of up to 24 cells (`IW_PANE_MAX_CELLS`), captioned with the counts of images and files, their size, and "showing N" when there are more items than cells |
-| 3.0 | a photo shows the photo; a video or sound, the player; a folder, the folder; a document or other file, the file | two photos, two videos or two sounds compare; otherwise a summary with a collage | a summary with a collage of up to 24 cells (`IW3_MAX_COLLAGE_CELLS`) |
+| 3.0 | a photo shows the photo; a video or sound, the player; a folder, the folder; a document or other file, the file | two photos, two videos or two sounds compare; otherwise a summary | a summary and, when no folder is selected, a collage of up to 24 cells (`IW3_MAX_COLLAGE_CELLS`) |
 
 In 3.0, P pins the focused item and selects it. The pinned item takes the first place in a comparison, and the pin is
 cleared when its item is unselected or leaves the listing.

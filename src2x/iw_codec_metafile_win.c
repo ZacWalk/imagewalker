@@ -132,6 +132,17 @@ static int32_t iw_metafile_side(int64_t value)
 	return (int32_t)value;
 }
 
+/* extent * numerator / denominator, rounded, in 64 bits: a header's fields are the file's to choose, so neither the extent nor
+   the product may wrap. -1 for a zero denominator or a result beyond int32_t. */
+static int64_t iw_metafile_scale(int64_t extent, int64_t numerator, int64_t denominator)
+{
+	if (denominator <= 0 || numerator < 0) return -1;
+	if (extent < 0) return -1;
+	if (numerator != 0 && extent > (INT64_MAX - denominator) / numerator) return -1;
+	const int64_t quotient = (extent * numerator + denominator / 2) / denominator;
+	return quotient > INT32_MAX ? -1 : quotient;
+}
+
 static iw_status iw_metafile_fail(iw_error* error, iw_status status, const char* text)
 {
 	iw_error_set(error, status, text);
@@ -181,7 +192,8 @@ static iw_status iw_metafile_placeable(iw_view_u8 bytes, iw_image* image, iw_err
 	const int32_t bottom = (int16_t)((uint16_t)p[12] | ((uint16_t)p[13] << 8));
 	const uint32_t inch = (uint32_t)p[14] | ((uint32_t)p[15] << 8);
 	const HDC screen = GetDC(NULL);
-	int32_t horz_size, vert_size, horz_res, vert_res, x_ext, y_ext, cx, cy;
+	int32_t horz_size, vert_size, horz_res, vert_res;
+	int64_t x_ext, y_ext, cx, cy;
 	HMETAFILE metafile;
 	iw_dib_surface s;
 	iw_status status;
@@ -192,13 +204,14 @@ static iw_status iw_metafile_placeable(iw_view_u8 bytes, iw_image* image, iw_err
 	horz_res = GetDeviceCaps(screen, HORZRES);
 	vert_res = GetDeviceCaps(screen, VERTRES);
 	ReleaseDC(NULL, screen);
-	if (inch == 0 || horz_size <= 0 || vert_size <= 0)
+	if (inch == 0 || horz_size <= 0 || vert_size <= 0 || horz_res <= 0 || vert_res <= 0)
 		return iw_metafile_fail(error, IW_MALFORMED, "Could not render the metafile.");
-	x_ext = iw_mul_div(right - left, 2540, (int32_t)inch);
-	y_ext = iw_mul_div(bottom - top, 2540, (int32_t)inch);
+	x_ext = iw_metafile_scale((int64_t)right - left, 2540, inch);
+	y_ext = iw_metafile_scale((int64_t)bottom - top, 2540, inch);
 	if (x_ext <= 0 || y_ext <= 0) return iw_metafile_fail(error, IW_MALFORMED, "Could not render the metafile.");
-	cx = iw_mul_div(x_ext, horz_res, horz_size * 100);
-	cy = iw_mul_div(y_ext, vert_res, vert_size * 100);
+	cx = iw_metafile_scale(x_ext, horz_res, (int64_t)horz_size * 100);
+	cy = iw_metafile_scale(y_ext, vert_res, (int64_t)vert_size * 100);
+	if (cx <= 0 || cy <= 0) return iw_metafile_fail(error, IW_MALFORMED, "Could not render the metafile.");
 	metafile = SetMetaFileBitsEx((UINT)(bytes.len - IW_METAFILE_APM_HEADER), p + IW_METAFILE_APM_HEADER);
 	if (metafile == NULL) return iw_metafile_fail(error, IW_MALFORMED, "Could not render the metafile.");
 	if (!iw_dib_open(&s, iw_metafile_side(cx), iw_metafile_side(cy)))
@@ -206,7 +219,7 @@ static iw_status iw_metafile_placeable(iw_view_u8 bytes, iw_image* image, iw_err
 		DeleteMetaFile(metafile);
 		return iw_metafile_fail(error, IW_RESOURCE_LIMIT, "Not enough memory to render the metafile.");
 	}
-	if (!iw_dib_play_wmf(&s, metafile, x_ext, y_ext))
+	if (!iw_dib_play_wmf(&s, metafile, (int32_t)x_ext, (int32_t)y_ext))
 	{
 		DeleteMetaFile(metafile);
 		iw_dib_close(&s);
@@ -217,8 +230,8 @@ static iw_status iw_metafile_placeable(iw_view_u8 bytes, iw_image* image, iw_err
 	{
 		image->width = s.width;
 		image->height = s.height;
-		image->original_width = cx;
-		image->original_height = cy;
+		image->original_width = (int32_t)cx;
+		image->original_height = (int32_t)cy;
 	}
 	DeleteMetaFile(metafile);
 	iw_dib_close(&s);
@@ -239,10 +252,16 @@ static iw_status iw_metafile_enhanced(iw_view_u8 bytes, iw_image* image, iw_erro
 	if (GetEnhMetaFileHeader(metafile, sizeof header, &header) && header.szlMillimeters.cx > 0 &&
 	    header.szlMillimeters.cy > 0)
 	{
-		right = iw_mul_div(header.rclFrame.right - header.rclFrame.left, header.szlDevice.cx,
-		                   header.szlMillimeters.cx * 100);
-		bottom = iw_mul_div(header.rclFrame.bottom - header.rclFrame.top, header.szlDevice.cy,
-		                    header.szlMillimeters.cy * 100);
+		/* A frame the arithmetic cannot hold keeps the default size rather than a wrapped or negative one. */
+		const int64_t cx = iw_metafile_scale((int64_t)header.rclFrame.right - header.rclFrame.left, header.szlDevice.cx,
+		                                     (int64_t)header.szlMillimeters.cx * 100);
+		const int64_t cy = iw_metafile_scale((int64_t)header.rclFrame.bottom - header.rclFrame.top, header.szlDevice.cy,
+		                                     (int64_t)header.szlMillimeters.cy * 100);
+		if (cx >= 0 && cy >= 0)
+		{
+			right = cx;
+			bottom = cy;
+		}
 	}
 	if (!iw_dib_open(&s, iw_metafile_side(right), iw_metafile_side(bottom)))
 	{

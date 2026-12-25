@@ -216,7 +216,7 @@ float iw3_music_visualizer_level(int32_t peak, int32_t bar)
 	return fminf(1.0f, log1pf((float)iw3_clamp_i32(peak, 0, 1000) * gain / 32.0f) / log1pf(500.0f / 32.0f));
 }
 
-void iw3_music_visualizer_paint(const iw3_av_visualizer_frame* frame, const ui_paint_event* p)
+void iw3_music_visualizer_paint(const iw3_av_visualizer_frame* frame, const ui_paint_event* p, bool fullscreen)
 {
 	if (p == NULL || p->rec == NULL)
 	{
@@ -226,18 +226,16 @@ void iw3_music_visualizer_paint(const iw3_av_visualizer_frame* frame, const ui_p
 	iw3_monitor_colors colors;
 	iw3_monitor_colors_resolve(iw3_ui_app() != NULL ? iw3_ui_app()->theme : NULL, &colors);
 
-	const ld_rect panel = p->pixels;
 	const float scale = p->scale > 0.0f ? p->scale : 1.0f;
-	iw3_monitor_draw_panel(p, panel, &colors, 1.0f);
-
 	const int32_t pad = iw3_px((double)IW3_MONITOR_PANEL_PADDING, (double)scale);
-	const ld_rect inner = iw3_music_visualizer_band(
-		(ld_rect){panel.left + pad, panel.top + pad, panel.right - pad, panel.bottom - pad});
+	const ld_rect inner = iw3_music_visualizer_band(ld_rect_inflate(p->pixels, (ld_size){-pad, -pad}));
 	if (inner.right <= inner.left || inner.bottom <= inner.top)
 	{
 		return;
 	}
 
+	const ld_rect panel = fullscreen ? ld_rect_inflate(inner, (ld_size){pad, pad}) : p->pixels;
+	iw3_monitor_draw_panel(p, panel, &colors, 1.0f);
 	draw_list_clip_push(p->rec, panel);
 
 	/* Resting centre line so a paused file's panel is not empty. */
@@ -269,12 +267,17 @@ void iw3_music_visualizer_paint(const iw3_av_visualizer_frame* frame, const ui_p
 				const float rv = iw3_music_visualizer_level(frame->data[1][i], i);
 				const int32_t lh = (int32_t)lroundf(lv * (float)half_h);
 				const int32_t rh = (int32_t)lroundf(rv * (float)half_h);
+				if (lh == 0 && rh == 0)
+				{
+					continue;
+				}
 				const float energy = lv + rv;
 				const float phase = (0.25f + (float)i * 0.003f + energy * 0.04f) * 12.5663706f;
 				const float red = 0.5f + 0.5f * cosf(phase);
 				const draw_color ink = {red, 0.5f + 0.5f * sinf(phase), 1.0f - red,
 				                        fminf(1.0f, fmaxf(0.4f, 0.25f + energy * 0.5f))};
 
+				ui_canvas_part(p, (uint64_t)i + 1, (ld_rect){x, middle - lh, x + bar_w, middle + line_h + rh});
 				if (lh > 0)
 				{
 					const ld_rect top_bar = {x, middle - lh, x + bar_w, middle};
@@ -289,6 +292,7 @@ void iw3_music_visualizer_paint(const iw3_av_visualizer_frame* frame, const ui_p
 		}
 	}
 
+	ui_canvas_part(p, 0, (ld_rect){0});
 	draw_list_clip_pop(p->rec);
 }
 

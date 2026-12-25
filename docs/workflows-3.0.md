@@ -9,6 +9,9 @@ directly. [features.md](features.md) describes the rest of the application, and
 
 ## 1. Shared model
 
+Views and dialogs use the same vertical gaps as Diffractor: 4 DIPs for supporting text, 6 for compact
+controls, 8 for ordinary controls and form rows, and 12 between groups. The window applies display scaling.
+
 ### Target
 
 A command that acts on several items uses the complete visible selection, shown
@@ -80,7 +83,7 @@ Convert and Rename separate planning from writing:
 Convert and Rename re-analyze automatically when one of those controls changes.
 Convert's encoding controls — quality, lossless and the maximum dimension —
 change no destination, so they redraw the Changes column in place and are read
-when Run starts.
+when Run starts. In Convert and Edit, long quality labels wrap beside their slider and value.
 
 ### Progress, cancellation, results
 
@@ -258,8 +261,12 @@ under the photo offers the folder's photos, each with a thumbnail and name. Use
 the wheel or the scrollbar below to browse, and drag the divider above to resize
 the strip.
 
-Auto straighten levels a tilted photo. Auto colour adjusts its brightness range
-and white balance.
+Auto straighten levels a tilted photo when strong near-axis edges agree, and
+refuses random or ambiguous texture. Auto colour adjusts a real tonal range and
+balances white from the photo's near-neutral pixels; saturated colour and a flat
+picture are not treated as cast or invented detail. The auto functions analyze a
+scaled preview on the image worker and apply only while their photo and draft
+remain current.
 
 Hold and drag the blue handle to reveal the original on the left and the edited
 photo on the right; release to return to the edited photo. Compare keeps the
@@ -283,8 +290,9 @@ to Items only after the current photo is saved, including when the format
 requires saving a copy. Cancelling or failing a save leaves Edit open.
 
 Straightening turns the picture inside its own frame, and the save
-crops away the emptied corners. Nothing is written until Save, which re-renders
-at full resolution.
+crops away the emptied corners. The preview and save use the same cubic
+resampling and shared colour grade. Nothing is written until Save, which
+re-renders at full resolution.
 
 The draft starts from the upright photo, and Save writes upright pixels with the
 orientation reset to 1. Saving a JPEG as JPEG copies its metadata segments byte
@@ -299,7 +307,11 @@ see [known-issues.md](known-issues.md).
 An in-place Save always keeps the original at an unused `-original` name, and
 secures it in Session Undo. Save options cover JPEG, WebP, JPEG XL and AVIF
 quality and lossless settings, and surface an HDR/gain-map notice when the
-source photo carries HDR, a gain map, or more than 8 bits per channel. In place,
+source photo carries HDR, a gain map, or more than 8 bits per channel. PNG and
+JPEG XL Save as keep a 16-bit SDR or HDR signal; AVIF keeps HDR and up to 12
+bits; JPEG and WebP use the reviewed SDR rendition. The original HDR gain map is
+not rewritten with edits: any destination that omits it asks before saving. In
+place,
 Save writes JPEG, PNG, WebP, JPEG XL and AVIF; for any other format it asks for
 an explicit save as JPEG (or AVIF for HDR/wide-depth sources) rather than
 silently changing the extension. In-place Save refuses multi-page TIFFs,
@@ -330,8 +342,10 @@ A successful save or a new photo establishes a new draft baseline.
 
 Press `E` on the focused audio or video file; SID tunes and tracker modules,
 which are rendered as they play, are not edited. The panel opens with Edit's
-card, then Trim, Rotate and Save options, as Diffractor's. Drag the trim handles
-under the preview, or press `I` and `O` or Start here and End here to mark the
+card, then Trim, Rotate and Save options, as Diffractor's. The upper line shows
+the whole recording and marks the previous range while you drag a handle.
+The lower bar highlights the clip to keep. Click the track to preview a frame
+without trimming. Drag the handles, or press `I` and `O` or Start here and End here to mark the
 playhead; Space plays or pauses, and Left and Right, or `,` and `.` as in
 Diffractor, jump five seconds back or on. Keep all restores the whole recording.
 Remove the sound omits audio tracks from a video; Rotate left and Rotate right

@@ -14,6 +14,7 @@
 #define IW3_MEDIA_EDIT_H
 
 #include "iw3_base.h"
+#include "libfiles/hdr.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -139,7 +140,7 @@ static inline bool iw3_image_edits_has_crop(const iw3_image_edits* e)
 static inline bool iw3_image_edits_has_geometry(const iw3_image_edits* e)
 {
 	return e->has_perspective || iw3_image_edits_has_rotation(e) || iw3_image_edits_has_warp(e) ||
-	       iw3_image_edits_has_crop(e);
+	       e->perspective_horizontal != 0 || e->perspective_vertical != 0 || iw3_image_edits_has_crop(e);
 }
 
 static inline bool iw3_image_edits_has_color(const iw3_image_edits* e)
@@ -162,19 +163,7 @@ static inline bool iw3_image_edits_is_irreversible(const iw3_image_edits* e)
 void iw3_image_edits_reset_geometry(iw3_image_edits* e);
 void iw3_image_edits_reset_color(iw3_image_edits* e);
 
-/* ---- Colour transform and histogram -------------------------------------------------------------------------- */
-
-typedef struct iw3_color_transform
-{
-	int32_t tables[3][256];
-	double saturation;
-	double vibrance;
-	bool changed;
-	bool change_saturation;
-} iw3_color_transform;
-
-void iw3_color_transform_init(iw3_color_transform* t, const iw3_image_edits* value);
-uint32_t iw3_color_transform_apply_pixel(const iw3_color_transform* t, uint32_t pixel);
+/* ---- Colour histogram ---------------------------------------------------------------------------------------- */
 
 typedef struct iw3_color_histogram
 {
@@ -182,6 +171,11 @@ typedef struct iw3_color_histogram
 	uint64_t luminance[256];
 	uint64_t reds[256];
 	uint64_t total;
+	uint64_t neutral_total;
+	double chroma_sum;
+	double neutral_blue;
+	double neutral_green;
+	double neutral_red;
 } iw3_color_histogram;
 
 void iw3_color_histogram_init(iw3_color_histogram* h);
@@ -196,21 +190,24 @@ iw3_image_edits iw3_scaled_edits(const iw3_image_edits* value, ld_size source, l
 /* The frame a warp keeps: quarter turns swap the sides, and straightening turns inside the frame. Pure. */
 ld_size iw3_transformed_size(ld_size source, const iw3_image_edits* value);
 
-/* Largest upright rectangle that still lands entirely on the straightened picture. Pure. */
+/* Largest upright rectangle that still lands entirely on the perspective and straightened picture. Pure. */
 ld_rect iw3_crop_bounds(ld_size source, const iw3_image_edits* value);
 
 /* Reviewed crop pulled inside crop_bounds, or crop_bounds when no crop was set. Pure. */
 ld_rect iw3_effective_crop(ld_size source, const iw3_image_edits* value);
 
-/* Perspective, rotate, straighten, crop (if apply_crop), then colour.
+/* Perspective, rotate, straighten, crop (if apply_crop), then colour. When profile describes a non-sRGB
+   RGB picture, the colour edit is made to its sRGB rendition and carried back into the profile's colours.
    Returns a newly retained iw3_image* (caller releases with iw3_image_release), or NULL on failure.
    Safe from any thread. */
-iw3_image* iw3_apply_image_edits(const iw3_image* source, const iw3_image_edits* value, bool apply_crop);
+iw3_image* iw3_apply_image_edits(const iw3_image* source, const iw3_image_edits* value, bool apply_crop,
+                                 const lf_hdr_description* hdr, dd_view_u8 profile);
 
 void iw3_apply_color(dd_slice_u32 pixels, const iw3_image_edits* value);
 void iw3_apply_color_image(dd_image_slice dst, const iw3_image_edits* value);
 
-/* Sets contrast, brightness and temperature from the picture's own histogram. Returns false if unusable. */
+/* Sets tone and white balance from the picture's own histogram. Returns false if unusable.
+   Saturated colours are not treated as neutral evidence. */
 bool iw3_auto_color(const iw3_image* source, iw3_image_edits* value);
 bool iw3_auto_color_from_histogram(const iw3_color_histogram* histogram, iw3_image_edits* value);
 

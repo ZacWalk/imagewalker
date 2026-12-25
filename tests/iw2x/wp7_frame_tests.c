@@ -55,6 +55,19 @@ static void wp7_placement_planner_cases(iw_check_ctx* ctx)
 	IW_TEST_CHECK(ctx, EqualRect(&out.rcNormalPosition, &off_screen));
 	saved.rcNormalPosition = empty;
 	IW_TEST_CHECK(ctx, !iw_frame_plan_placement(&saved, true, SW_SHOWNORMAL, 1280, 800, &out));
+
+	/* A rectangle on no screen moves into the nearest work area, keeping its size, or cut to the area when bigger. */
+	const RECT work = {0, 0, 1280, 760};
+	const RECT moved = {880, 100, 1280, 400};
+	RECT fitted = iw_frame_fit_work_area(off_screen, work);
+	IW_TEST_CHECK(ctx, EqualRect(&fitted, &moved));
+	const RECT above_left = {-3000, -2000, -2600, -1700};
+	const RECT corner = {0, 0, 400, 300};
+	fitted = iw_frame_fit_work_area(above_left, work);
+	IW_TEST_CHECK(ctx, EqualRect(&fitted, &corner));
+	const RECT huge = {-5000, 0, 0, 3000};
+	fitted = iw_frame_fit_work_area(huge, work);
+	IW_TEST_CHECK(ctx, EqualRect(&fitted, &work));
 }
 
 /* The primary monitor's work area, and a placement in it, 400 by 320 pixels from its top left corner. */

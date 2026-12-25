@@ -2345,12 +2345,14 @@ static void pane_delete_selection(void)
 	{
 		return;
 	}
-	if (iw_shell_recycle(a, paths, count) == IW_OK)
+	/* A failure part way leaves the items before it in the bin, so the listing (or the search's matches) is read again
+	   either way. */
+	const iw_status status = iw_shell_recycle(a, paths, count);
+	pane_after_file_operation();
+	if (status != IW_OK)
 	{
-		pane_after_file_operation();
-		return;
+		iw_ui_message(app.ui.main, iw_dlg_string(a, IDS_COULD_NOT_DELETE), app.rel->name, MB_OK | MB_ICONWARNING);
 	}
-	iw_ui_message(app.ui.main, iw_dlg_string(a, IDS_COULD_NOT_DELETE), app.rel->name, MB_OK | MB_ICONWARNING);
 }
 
 /* Copies or moves the selection into destination. a holds the destination, so it is not reset here. A refusal is reported, and a

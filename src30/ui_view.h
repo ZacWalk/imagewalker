@@ -26,6 +26,14 @@ extern "C"
 
 typedef struct iw3_view_state iw3_view_state;
 
+typedef enum iw3_stack_gap
+{
+	IW3_GAP_NOTE = 4,
+	IW3_GAP_COMPACT = 6,
+	IW3_GAP_CONTROL = 8,
+	IW3_GAP_GROUP = 12
+} iw3_stack_gap;
+
 /* What the client slot shows: the browser, or one of the tasks (docs/layout.md). */
 typedef enum iw3_view_type
 {

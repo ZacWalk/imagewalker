@@ -952,6 +952,25 @@ iw_status iw_folder_open_startup(iw_folder_state* state, iw_wstring remembered)
 	return IW_FAILED;
 }
 
+iw_wstring iw_folder_parsing_name(iw_folder_state* state, iw_arena* a)
+{
+	iw_wstring name = iw_wstring_make(NULL, 0);
+	IShellFolder* desktop = NULL;
+	LPITEMIDLIST pidl = NULL;
+
+	iw_lock_enter(&state->lock);
+	if (state->pidl != NULL) pidl = iw_pidl_copy(state->pidl);
+	iw_lock_leave(&state->lock);
+	if (pidl == NULL) return name;
+	if (iw_shell_desktop(&desktop) == IW_OK)
+	{
+		name = iw_shell_name(a, desktop, pidl, SHGDN_FORPARSING);
+		IShellFolder_Release(desktop);
+	}
+	iw_pidl_free(pidl);
+	return name;
+}
+
 iw_status iw_folder_open_parent(iw_folder_state* state)
 {
 	iw_error error;
@@ -1361,6 +1380,7 @@ iw_status iw_folder_thumb_image(iw_folder_state* state, size_t index, iw_image* 
 			page.background = source.background;
 			page.transparent = source.transparent;
 			status = iw_image_append_page(out, &page);
+			if (status == IW_OK) iw_image_size_from_pages(out);
 		}
 	}
 	iw_lock_leave(&state->lock);

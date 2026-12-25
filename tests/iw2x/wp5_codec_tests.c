@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
+#include <windows.h>
 
 /* An image of one 32-bit alpha page. Every byte of a word varies with x and y, so a lost byte shows in the comparison. */
 static iw_status wp5_codec_image(iw_image* image, int32_t width, int32_t height, uint32_t seed)
@@ -570,6 +571,49 @@ static void wp5_codec_auto_rotate_off_reads_the_picture_as_stored(iw_check_ctx* 
 	iw_image_free(&source);
 }
 
+/* An EMF whose frame is wider than int32_t can subtract: its size is worked out in 64 bits and clamped to the largest side,
+   never wrapped to a negative width. */
+static void wp5_codec_emf_frame_beyond_int32_is_clamped(iw_check_ctx* ctx)
+{
+	const RECT frame = {0, 0, 1000, 1000};
+	HDC dc = CreateEnhMetaFileW(NULL, NULL, &frame, NULL);
+	IW_TEST_CHECK(ctx, dc != NULL);
+	if (dc == NULL) return;
+	Rectangle(dc, 1, 1, 20, 20);
+	HENHMETAFILE metafile = CloseEnhMetaFile(dc);
+	IW_TEST_CHECK(ctx, metafile != NULL);
+	if (metafile == NULL) return;
+	const UINT size = GetEnhMetaFileBits(metafile, 0, NULL);
+	iw_arena scratch;
+	iw_arena_init_growable(&scratch, 1 << 16);
+	uint8_t* bytes = size >= sizeof(ENHMETAHEADER) ? (uint8_t*)iw_arena_alloc(&scratch, size, 8) : NULL;
+	IW_TEST_CHECK(ctx, bytes != NULL && GetEnhMetaFileBits(metafile, size, bytes) == size);
+	DeleteEnhMetaFile(metafile);
+	if (bytes == NULL)
+	{
+		iw_arena_free(&scratch);
+		return;
+	}
+
+	ENHMETAHEADER header;
+	memcpy(&header, bytes, sizeof header);
+	header.rclFrame.left = -2000000000;
+	header.rclFrame.top = -2000000000;
+	header.rclFrame.right = 2000000000;
+	header.rclFrame.bottom = 2000000000;
+	memcpy(bytes, &header, sizeof header);
+
+	iw_image image;
+	iw_error error;
+	memset(&error, 0, sizeof error);
+	iw_image_init(&image);
+	const iw_status status = iw_metafile_decode(iw_view_u8_make(bytes, size), wp5_codec_progress(), &image, &error);
+	IW_TEST_CHECK(ctx, status == IW_OK);
+	if (status == IW_OK) IW_TEST_CHECK(ctx, image.width == 2000 && image.height == 2000);
+	iw_image_free(&image);
+	iw_arena_free(&scratch);
+}
+
 static const iw_test_case iw2x_wp5_codec_cases[] = {
 	{"LoaderTableFindsByKeyExtensionAndSignature", wp5_codec_loader_table},
 	{"PngRoundTripIsExact", wp5_codec_png_round_trip_is_exact},
@@ -582,6 +626,7 @@ static const iw_test_case iw2x_wp5_codec_cases[] = {
 	{"LosslessJpegTurnsAreExact", wp5_codec_lossless_turns_are_exact},
 	{"JpegOrientationSwapsSidesAndBadInputIsRefused", wp5_codec_orientation_and_bad_input},
 	{"AutoRotateOffReadsThePictureAsStored", wp5_codec_auto_rotate_off_reads_the_picture_as_stored},
+	{"EmfFrameBeyondInt32IsClamped", wp5_codec_emf_frame_beyond_int32_is_clamped},
 };
 
 const iw_test_suite iw2x_wp5_codec = IW_TEST_SUITE("codec", iw2x_wp5_codec_cases);

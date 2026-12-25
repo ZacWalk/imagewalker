@@ -5,7 +5,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Purpose: Declares the lazily listed folder tree model and the UI_TREE view shown in ImageWalker's left slot.
+// Purpose: Declares the lazily listed folder tree model and the UI_LIST (UI_LIST_TREE) view shown in ImageWalker's left slot.
 
 #ifndef IW3_VIEW_FOLDER_TREE_H
 #define IW3_VIEW_FOLDER_TREE_H
@@ -55,7 +55,7 @@ typedef struct iw3_folder_row
 	uint8_t reserved[1];
 } iw3_folder_row;
 
-/* One record bound to UI_TREE. */
+/* One record bound to UI_LIST (UI_LIST_TREE). */
 typedef struct iw3_folder_tree_record
 {
 	uint64_t key;
@@ -187,12 +187,12 @@ void iw3_folder_tree_focus(void);
 /* Returns a read-only pointer to the view's model (for tests). UI thread. */
 const iw3_folder_tree_model* iw3_folder_tree_model_get(void);
 
-/* Test hooks: inject roots as a drive listing sets them, subfolder listings, the request callback, and read UI_TREE
-   state. UI thread. */
+/* Test hooks: inject roots as a drive listing sets them, subfolder listings, the request callback, and read
+   folder-tree UI_LIST state. UI thread. */
 void iw3_folder_tree_set_roots_for_tests(iw3_folder_view roots);
 void iw3_folder_tree_listed_for_tests(dd_string folder, iw3_folder_view subfolders);
 void iw3_folder_tree_set_request_for_tests(iw3_folder_list_request_fn* fn, void* ctx);
-const ui_tree_state* iw3_folder_tree_ui_state_for_tests(void);
+const ui_list_state* iw3_folder_tree_ui_state_for_tests(void);
 
 #ifdef __cplusplus
 }

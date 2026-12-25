@@ -215,7 +215,6 @@ static void release_dropped_ui(iw3_task_fn* fn, dd_view_u8 payload)
    back and a parcel is parked, as release_dropped_ui does for a task that will never run. The loop's thread. */
 static void discard_ui_post(void* ctx, uint64_t token, dd_view_u8 posted)
 {
-	(void)ctx;
 	(void)token;
 	if (posted.len < IW3_POST_HEADER_BYTES || posted.p == NULL)
 	{
@@ -230,6 +229,12 @@ static void discard_ui_post(void* ctx, uint64_t token, dd_view_u8 posted)
 		return;
 	}
 	const dd_view_u8 payload = {len > 0 ? posted.p + IW3_POST_HEADER_BYTES : NULL, (size_t)len};
+	const iw3_disposable_task* task = (const iw3_disposable_task*)ctx;
+	if (task != NULL)
+	{
+		task->discard(payload);
+		return;
+	}
 	release_dropped_ui(fn, payload);
 }
 
@@ -411,7 +416,7 @@ size_t iw3_async_waiting(iw3_queue queue)
 	return n;
 }
 
-dd_status iw3_ui_post(iw3_task_fn* fn, dd_view_u8 payload)
+static dd_status ui_post_internal(iw3_task_fn* fn, const iw3_disposable_task* task, dd_view_u8 payload)
 {
 	if (fn == NULL || payload.len > IW3_TASK_PAYLOAD)
 	{
@@ -435,9 +440,10 @@ dd_status iw3_ui_post(iw3_task_fn* fn, dd_view_u8 payload)
 		sys_atomic_store_u32(&state.test_worker_depth, saved_depth);
 		return DD_OK;
 	}
+	iw3_task_fn* const discard = task != NULL ? task->discard : NULL;
 	if (mode == IW3_ASYNC_DEFERRED)
 	{
-		return deferred_push(true, IW3_QUEUE_IMAGE, fn, NULL, payload);
+		return deferred_push(true, IW3_QUEUE_IMAGE, fn, discard, payload);
 	}
 
 	struct ui_view* view = (struct ui_view*)sys_atomic_load_uptr(&state.mailbox);
@@ -449,7 +455,7 @@ dd_status iw3_ui_post(iw3_task_fn* fn, dd_view_u8 payload)
 		{
 			return DD_NOT_FOUND;
 		}
-		return deferred_push(true, IW3_QUEUE_IMAGE, fn, NULL, payload);
+		return deferred_push(true, IW3_QUEUE_IMAGE, fn, discard, payload);
 	}
 
 	uint8_t packed[PF_POST_PAYLOAD];
@@ -462,7 +468,21 @@ dd_status iw3_ui_post(iw3_task_fn* fn, dd_view_u8 payload)
 	}
 
 	const dd_view_u8 posted = {packed, IW3_POST_HEADER_BYTES + payload.len};
-	return pf_post_owned(view, IW3_POST_TOKEN_CALL, 0, posted, discard_ui_post, NULL);
+	return pf_post_owned(view, IW3_POST_TOKEN_CALL, 0, posted, discard_ui_post, (void*)(uintptr_t)task);
+}
+
+dd_status iw3_ui_post(iw3_task_fn* fn, dd_view_u8 payload)
+{
+	return ui_post_internal(fn, NULL, payload);
+}
+
+dd_status iw3_ui_post_disposable(const iw3_disposable_task* task, dd_view_u8 payload)
+{
+	if (task == NULL || task->run == NULL || task->discard == NULL)
+	{
+		return DD_INVALID_ARGUMENT;
+	}
+	return ui_post_internal(task->run, task, payload);
 }
 
 dd_status iw3_ui_post_owned(iw3_block_task_fn* fn, void* block, iw3_block_release_fn* release)
@@ -1717,11 +1737,75 @@ static void on_runner_plan_ui(dd_view_u8 payload)
 	iw3_shared_release(&msg.job->shared);
 }
 
+static void free_runner_row(iw3_task_row* row)
+{
+	if (row == NULL)
+	{
+		return;
+	}
+	iw3_array_free(&row->sidecars);
+	if (row->context != NULL)
+	{
+		iw3_shared_release(row->context);
+	}
+	dd_free(iw3_alloc_process(), row, sizeof(iw3_task_row));
+}
+
+static void free_runner_plan(iw3_task_plan* plan)
+{
+	if (plan != NULL)
+	{
+		iw3_task_plan_free(plan);
+		dd_free(iw3_alloc_process(), plan, sizeof(iw3_task_plan));
+	}
+}
+
+/* The discards release what an accepted runner post carried when it is dropped unrun: the job's reference, and the
+   row or plan copy. */
+static void discard_runner_progress(dd_view_u8 payload)
+{
+	if (payload.len != sizeof(runner_progress_post))
+	{
+		return;
+	}
+	runner_progress_post msg;
+	memcpy(&msg, payload.p, sizeof msg);
+	iw3_shared_release(&msg.job->shared);
+}
+
+static void discard_runner_row(dd_view_u8 payload)
+{
+	if (payload.len != sizeof(runner_row_post))
+	{
+		return;
+	}
+	runner_row_post msg;
+	memcpy(&msg, payload.p, sizeof msg);
+	free_runner_row(msg.row);
+	iw3_shared_release(&msg.job->shared);
+}
+
+static void discard_runner_plan(dd_view_u8 payload)
+{
+	if (payload.len != sizeof(runner_plan_post))
+	{
+		return;
+	}
+	runner_plan_post msg;
+	memcpy(&msg, payload.p, sizeof msg);
+	free_runner_plan(msg.plan);
+	iw3_shared_release(&msg.job->shared);
+}
+
+static const iw3_disposable_task runner_progress_task = {on_runner_progress_ui, discard_runner_progress};
+static const iw3_disposable_task runner_row_task = {on_runner_row_ui, discard_runner_row};
+static const iw3_disposable_task runner_plan_task = {on_runner_plan_ui, discard_runner_plan};
+
 static void worker_progress_cb(void* ctx, size_t complete, size_t total)
 {
 	const iw3_runner_job* j = (const iw3_runner_job*)ctx;
 	runner_progress_post msg = {(const iw3_runner_job*)iw3_shared_retain(&j->shared), complete, total};
-	if (iw3_ui_post(on_runner_progress_ui, IW3_PAYLOAD(msg)) != DD_OK)
+	if (iw3_ui_post_disposable(&runner_progress_task, IW3_PAYLOAD(msg)) != DD_OK)
 	{
 		iw3_shared_release(&msg.job->shared);
 	}
@@ -1743,14 +1827,9 @@ static void worker_row_progress_cb(void* ctx, size_t index, const iw3_task_row* 
 		iw3_shared_retain(copy->context);
 	}
 	runner_row_post msg = {(const iw3_runner_job*)iw3_shared_retain(&j->shared), index, copy};
-	if (iw3_ui_post(on_runner_row_ui, IW3_PAYLOAD(msg)) != DD_OK)
+	if (iw3_ui_post_disposable(&runner_row_task, IW3_PAYLOAD(msg)) != DD_OK)
 	{
-		iw3_array_free(&copy->sidecars);
-		if (copy->context != NULL)
-		{
-			iw3_shared_release(copy->context);
-		}
-		dd_free(iw3_alloc_process(), copy, sizeof(iw3_task_row));
+		free_runner_row(copy);
 		iw3_shared_release(&msg.job->shared);
 	}
 }
@@ -1773,10 +1852,9 @@ static void analyze_worker_task(dd_view_u8 payload)
 		}
 		out->generation = j->generation;
 		runner_plan_post msg = {(const iw3_runner_job*)iw3_shared_retain(&j->shared), out, true};
-		if (iw3_ui_post(on_runner_plan_ui, IW3_PAYLOAD(msg)) != DD_OK)
+		if (iw3_ui_post_disposable(&runner_plan_task, IW3_PAYLOAD(msg)) != DD_OK)
 		{
-			iw3_task_plan_free(out);
-			dd_free(iw3_alloc_process(), out, sizeof(iw3_task_plan));
+			free_runner_plan(out);
 			iw3_shared_release(&msg.job->shared);
 		}
 	}
@@ -1805,10 +1883,9 @@ static void run_worker_task(dd_view_u8 payload)
 		if (iw3_task_plan_copy(out, &j->plan) == DD_OK)
 		{
 			runner_plan_post msg = {(const iw3_runner_job*)iw3_shared_retain(&j->shared), out, false};
-			if (iw3_ui_post(on_runner_plan_ui, IW3_PAYLOAD(msg)) != DD_OK)
+			if (iw3_ui_post_disposable(&runner_plan_task, IW3_PAYLOAD(msg)) != DD_OK)
 			{
-				iw3_task_plan_free(out);
-				dd_free(iw3_alloc_process(), out, sizeof(iw3_task_plan));
+				free_runner_plan(out);
 				iw3_shared_release(&msg.job->shared);
 			}
 		}

@@ -187,6 +187,7 @@ typedef struct iw3_av_open_options
 	int32_t subtitle; /* -1: none */
 	dd_string subtitle_file;
 	bool choose_subtitles;
+	bool planar; /* for display only: Edit's quarter turns need packed pixels */
 } iw3_av_open_options;
 
 static inline iw3_av_open_options iw3_av_open_options_default(bool autoplay)
@@ -270,6 +271,7 @@ double iw3_av_session_pos(const iw3_av_session* ses, double time_now);
 bool iw3_av_session_update_for_present(iw3_av_session* ses, double time_now);
 void iw3_av_session_mark_presented(iw3_av_session* ses, double time_now);
 uint64_t iw3_av_session_subtitles_key(const iw3_av_session* ses, double time_now);
+dd_status iw3_av_set_video_texture(draw_textures* textures, const iw3_image* picture, draw_texture_ref* ref);
 bool iw3_av_session_update_texture(iw3_av_session* ses, draw_textures* textures, draw_texture_ref* tex_ref,
                                    bool* out_invalid);
 

@@ -131,7 +131,7 @@ float iw3_music_visualizer_level(int32_t peak, int32_t bar);
 
 /* Paints the resting line and 32-bar stereo spectrum into p. UI thread (paint). */
 struct iw3_av_visualizer_frame;
-void iw3_music_visualizer_paint(const struct iw3_av_visualizer_frame* frame, const ui_paint_event* p);
+void iw3_music_visualizer_paint(const struct iw3_av_visualizer_frame* frame, const ui_paint_event* p, bool fullscreen);
 
 /* Handles UI_EV_POINTER (click toggles play/pause). Returns UI_DONE or UI_DEFAULT. UI thread. */
 uint32_t iw3_music_visualizer_pointer(const ui_input* in);

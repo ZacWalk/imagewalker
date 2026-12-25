@@ -366,7 +366,7 @@ void iw3_settings_read(void)
 	s->convert.avif_quality = iw3_clamp_i32(read_i32(store, s_section_convert, "AvifQuality", 75), 1, 100);
 	s->convert.avif_lossless = read_bool(store, s_section_convert, "AvifLossless", false);
 
-	s->edit.jpeg_quality = iw3_clamp_i32(read_i32(store, s_section_edit, "JpegQuality", 90), 10, 100);
+	s->edit.jpeg_quality = iw3_clamp_i32(read_i32(store, s_section_edit, "JpegQuality", 90), 1, 100);
 	s->edit.webp_quality = iw3_clamp_i32(read_i32(store, s_section_edit, "WebpQuality", 90), 1, 100);
 	s->edit.webp_lossless = read_bool(store, s_section_edit, "WebpLossless", false);
 	s->edit.jxl_quality = iw3_clamp_i32(read_i32(store, s_section_edit, "JxlQuality", 90), 1, 100);
@@ -490,6 +490,7 @@ dd_string iw3_settings_folder(dd_slice_u8 out)
 void iw3_settings_use_folder(dd_string folder, bool transient)
 {
 	override_store_close();
+	iw3_settings_reset();
 	s_override_transient = transient;
 	if (folder.len == 0)
 	{

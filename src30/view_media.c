@@ -55,7 +55,7 @@ typedef struct iw3_presentation_view_block
 	char pres_caption_buf[IW3_MESSAGE_CAP];
 	ui_switch_state pres_switch;
 	ui_viewer_state pres_viewer;
-	ui_video_state pres_video;
+	ui_picture_state pres_video;
 	ui_canvas_state pres_monitor;
 } iw3_presentation_view_block;
 
@@ -74,6 +74,7 @@ typedef struct iw3_presentation_view_state
 	ld_sizef port;
 	draw_texture_ref picture;
 	iw3_zoom_nav zoom_nav;
+	iw3_av_visualizer_frame spectrum;
 	iw3_sid_monitor_state sid;
 	iw3_tracker_monitor_state tracker;
 	iw3_c64_screen_state c64_screen;
@@ -86,40 +87,44 @@ enum
 	IW3_PRES_CLOSE_DIP = 36
 };
 
-static const ui_def presentation_def[] =
-	{{.kind = UI_DOCK, .children = 3, .flags = UI_POINTER},
-     {.kind = UI_LABEL,
-      .id = IW3_ID_PRES_CAPTION,
-      .dock = UI_BOTTOM,
-      .pad = 8,
-      .style = UI_TEXT_HEADING,
-      .motion = UI_MOTION_FADE,
-      .flags = UI_HIDDEN,
-      .state = offsetof(iw3_presentation_view_block, pres_caption),
-      .buffer = offsetof(iw3_presentation_view_block, pres_caption_buf),
-      .capacity = sizeof(((iw3_presentation_view_block*)0)->pres_caption_buf)},
-     {.kind = UI_SWITCH,
-      .children = 3,
-      .id = IW3_ID_PRES_SWITCH,
-      .dock = UI_FILL,
-      .state = offsetof(iw3_presentation_view_block, pres_switch)},
-     {.kind = UI_VIEWER,
-      .id = IW3_ID_PRES_VIEWER,
-      .style = UI_VIEWER_CLICK_ZOOM | UI_VIEWER_WHEEL_ZOOM,
-      .state = offsetof(iw3_presentation_view_block, pres_viewer)},
-     {.kind = UI_VIDEO, .id = IW3_ID_PRES_VIDEO, .state = offsetof(iw3_presentation_view_block, pres_video)},
-     {.kind = UI_CANVAS, .id = IW3_ID_PRES_MONITOR, .state = offsetof(iw3_presentation_view_block, pres_monitor)},
-     {.kind = UI_ROW, .children = 1, .dock = UI_OVER, .align = UI_JUSTIFY_END},
-     {.kind = UI_BUTTON,
-      .id = IW3_ID_PRES_CLOSE,
-      .width = IW3_PRES_CLOSE_DIP,
-      .height = IW3_PRES_CLOSE_DIP,
-      .align = UI_ALIGN_START,
-      .style = UI_BUTTON_ICON,
-      .icon = IW3_ICON_CLOSE,
-      .motion = UI_MOTION_FADE,
-      .flags = UI_HIDDEN,
-      .state = offsetof(iw3_presentation_view_block, pres_close)}};
+static const ui_def presentation_def[] = {{.kind = UI_DOCK, .children = 3, .flags = UI_POINTER},
+                                          {.kind = UI_LABEL,
+                                           .id = IW3_ID_PRES_CAPTION,
+                                           .dock = UI_BOTTOM,
+                                           .pad = 8,
+                                           .style = UI_TEXT_HEADING,
+                                           .motion = UI_MOTION_FADE,
+                                           .flags = UI_HIDDEN,
+                                           .state = offsetof(iw3_presentation_view_block, pres_caption),
+                                           .buffer = offsetof(iw3_presentation_view_block, pres_caption_buf),
+                                           .capacity = sizeof(((iw3_presentation_view_block*)0)->pres_caption_buf)},
+                                          {.kind = UI_SWITCH,
+                                           .children = 3,
+                                           .id = IW3_ID_PRES_SWITCH,
+                                           .dock = UI_FILL,
+                                           .state = offsetof(iw3_presentation_view_block, pres_switch)},
+                                          {.kind = UI_VIEWER,
+                                           .id = IW3_ID_PRES_VIEWER,
+                                           .style = UI_VIEWER_CLICK_ZOOM | UI_VIEWER_WHEEL_ZOOM,
+                                           .state = offsetof(iw3_presentation_view_block, pres_viewer)},
+                                          {.kind = UI_PICTURE,
+                                           .id = IW3_ID_PRES_VIDEO,
+                                           .style = UI_PICTURE_VIDEO,
+                                           .state = offsetof(iw3_presentation_view_block, pres_video)},
+                                          {.kind = UI_CANVAS,
+                                           .id = IW3_ID_PRES_MONITOR,
+                                           .state = offsetof(iw3_presentation_view_block, pres_monitor)},
+                                          {.kind = UI_ROW, .children = 1, .dock = UI_OVER, .align = UI_JUSTIFY_END},
+                                          {.kind = UI_BUTTON,
+                                           .id = IW3_ID_PRES_CLOSE,
+                                           .width = IW3_PRES_CLOSE_DIP,
+                                           .height = IW3_PRES_CLOSE_DIP,
+                                           .align = UI_ALIGN_START,
+                                           .style = UI_BUTTON_ICON,
+                                           .icon = IW3_ICON_CLOSE,
+                                           .motion = UI_MOTION_FADE,
+                                           .flags = UI_HIDDEN,
+                                           .state = offsetof(iw3_presentation_view_block, pres_close)}};
 
 /* The view's rows are its own from the start: its controls take updates before any window shows it. */
 static iw3_presentation_view_state pres_state = {
@@ -392,7 +397,7 @@ static void clear_presentation_picture(void)
 
 static void clear_presentation_video(void)
 {
-	pres_state.block.pres_video.frame = (draw_texture_ref){0};
+	pres_state.block.pres_video.texture = (draw_texture_ref){0};
 	pres_state.block.pres_video.size = (ld_size){0};
 	pres_state.block.pres_video.pending = 1u;
 }
@@ -453,7 +458,8 @@ static void sync_presentation_view(iw3_view_state* s)
 	}
 	struct iw3_display_state* d = s->display;
 	const iw3_media_presentation pres = iw3_classify_media_presentation(s, d, true);
-	const ui_video_state* video = iw3_view_items_presented_video(s);
+	const ui_picture_state* video = iw3_view_items_presented_video(s);
+	const iw3_av_visualizer_frame* audio = video == NULL ? iw3_view_items_presented_audio(s) : NULL;
 	const uint32_t previous = pres_state.block.pres_switch.shown;
 	pres_state.active_kind = (uint32_t)pres.kind;
 	if (video != NULL)
@@ -461,19 +467,20 @@ static void sync_presentation_view(iw3_view_state* s)
 		clear_presentation_picture();
 		pres_state.active_kind = (uint32_t)IW3_MEDIA_PRES_VIDEO;
 		pres_state.block.pres_switch.shown = 1u;
-		pres_state.block.pres_video.frame = video->frame;
+		pres_state.block.pres_video.texture = video->texture;
 		pres_state.block.pres_video.overlay = true;
 		pres_state.block.pres_video.size = video->size;
 		pres_state.block.pres_video.pending = video->pending;
 		ui_update(&pres_state.block.view, IW3_ID_PRES_VIDEO);
 	}
-	else if (iw3_view_items_presented_audio(s) != NULL)
+	else if (audio != NULL)
 	{
 		clear_presentation_picture();
 		clear_presentation_video();
 		pres_state.active_kind = (uint32_t)IW3_MEDIA_PRES_AUDIO;
 		pres_state.block.pres_switch.shown = 2u;
 		pres_state.block.pres_monitor.wants = UI_CANVAS_SNAPSHOT;
+		pres_state.spectrum = *audio;
 		ui_update(&pres_state.block.view, IW3_ID_PRES_MONITOR);
 	}
 	else if (d == NULL ||
@@ -498,7 +505,7 @@ static void sync_presentation_view(iw3_view_state* s)
 		if (pres.kind == IW3_MEDIA_PRES_VIDEO)
 		{
 			pres_state.block.pres_switch.shown = 1u;
-			pres_state.block.pres_video.frame = iw3_display_primary_texture(d);
+			pres_state.block.pres_video.texture = iw3_display_primary_texture(d);
 			pres_state.block.pres_video.overlay = true;
 			pres_state.block.pres_video.size = iw3_display_primary_size(d);
 			pres_state.block.pres_video.pending = iw3_display_is_pending(d) ? 1u : 0u;
@@ -574,10 +581,9 @@ static void paint_presentation_monitor(uint32_t kind, const ui_paint_event* p, c
 		break;
 	case IW3_MEDIA_PRES_AUDIO:
 	{
-		const iw3_av_visualizer_frame* frame = iw3_view_items_presented_audio(s);
-		if (frame != NULL)
+		if (iw3_view_items_presented_audio(s) != NULL)
 		{
-			iw3_music_visualizer_paint(frame, p);
+			iw3_music_visualizer_paint(&pres_state.spectrum, p, false);
 		}
 		break;
 	}
@@ -792,7 +798,12 @@ void iw3_view_presentation_tick(iw3_view_state* state, double time_now, double i
 {
 	if (pres_state.active_kind == IW3_MEDIA_PRES_AUDIO)
 	{
-		ui_update(&pres_state.block.view, IW3_ID_PRES_MONITOR);
+		const iw3_av_visualizer_frame* frame = iw3_view_items_presented_audio(state);
+		if (frame != NULL && memcmp(frame->data, pres_state.spectrum.data, sizeof frame->data) != 0)
+		{
+			pres_state.spectrum = *frame;
+			ui_changed(&pres_state.block.view, IW3_ID_PRES_MONITOR, 0);
+		}
 	}
 	else if (pres_state.active_kind == IW3_MEDIA_PRES_VIDEO)
 	{
@@ -960,7 +971,7 @@ bool iw3_other_screen_show(uint32_t main_window_id, ld_rect bounds)
 	memset(&desc, 0, sizeof desc);
 	desc.kind = PF_WINDOW_PRESENTATION;
 	desc.owner = main_window_id;
-	desc.flags = PF_WINDOW_NO_FOCUS;
+	desc.flags = PF_WINDOW_NO_FOCUS | PF_WINDOW_GPU;
 	desc.placement.bounds = bounds;
 	desc.placement.valid = true;
 

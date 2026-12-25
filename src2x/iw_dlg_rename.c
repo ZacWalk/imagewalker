@@ -260,6 +260,8 @@ static void iw_rename_refresh(void)
 	(void)iw_folder_refresh(&app.folder, false, &error);
 }
 
+/* The item is held as the legacy's FolderItemPtr held it: its folder, PIDL and name are copied before the dialog, whose
+   message loop can let a refresh replace the listing they came from. */
 static void iw_rename_single_selected(HWND owner, int32_t index)
 {
 	iw_item item;
@@ -267,11 +269,22 @@ static void iw_rename_single_selected(HWND owner, int32_t index)
 
 	iw_arena a;
 	iw_arena_init_growable(&a, 0);
+	const iw_wstring old_name = iw_arena_wstring(&a, item.name);
+	LPITEMIDLIST child = iw_pidl_copy(item.pidl);
+	IShellFolder* parent = item.parent;
+	if (child == NULL || parent == NULL || (item.name.len > 0 && old_name.p == NULL))
+	{
+		iw_pidl_free(child);
+		iw_arena_free(&a);
+		return;
+	}
+	parent->lpVtbl->AddRef(parent);
+
 	iw_wstring name = {NULL, 0};
-	if (iw_dlg_rename_single(owner, &a, item.name, &name))
+	if (iw_dlg_rename_single(owner, &a, old_name, &name))
 	{
 		LPITEMIDLIST renamed = NULL;
-		if (iw_rename_item_shell(owner, item.parent, item.pidl, name, &renamed) == IW_OK)
+		if (iw_rename_item_shell(owner, parent, child, name, &renamed) == IW_OK)
 		{
 			iw_pidl_free(renamed);
 			iw_rename_refresh();
@@ -282,6 +295,8 @@ static void iw_rename_single_selected(HWND owner, int32_t index)
 			              MB_ICONHAND | MB_OK | MB_HELP);
 		}
 	}
+	parent->lpVtbl->Release(parent);
+	iw_pidl_free(child);
 	iw_arena_free(&a);
 }
 

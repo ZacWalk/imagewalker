@@ -19,6 +19,7 @@
 #include "files.h"
 #include "metadata.h"
 #include "libdesktop/platform/app.h"
+#include "libdesktop/platform/image.h"
 #include "libdesktop/sys/atomic.h"
 #include "libdesktop/sys/cpu.h"
 #include "libdesktop/sys/path.h"
@@ -29,6 +30,7 @@
 #include "libdesktop/text/strings.h"
 #include "libdesktop/text/utf.h"
 #include "libdesktop/text/wildcard.h"
+#include "libfiles/hdr.h"
 #include "libfiles/media.h"
 #include "libfiles/types.h"
 
@@ -1342,6 +1344,20 @@ double iw3_audio_buffer_seconds(const iw3_audio_buffer* self)
 
 static uint32_t g_hw_decode_sessions = 0;
 
+static void hold_decode_guard(bool* held, bool active)
+{
+	if (*held == active || pf_settings() == NULL)
+	{
+		return;
+	}
+	*held = active;
+	const uint32_t previous = sys_atomic_add_u32(&g_hw_decode_sessions, active ? 1u : UINT32_MAX);
+	if (previous == (active ? 0u : 1u) && !sys_guard_set(pf_settings(), SYS_GUARD_HW_VIDEO_DECODE, active))
+	{
+		iw3_log(iw3_cs("hardware video"), iw3_cs("could not update the video recovery marker"));
+	}
+}
+
 int32_t iw3_av_try_send_packet(AVCodecContext* avctx, const AVPacket* avpkt)
 {
 	return avcodec_send_packet(avctx, avpkt);
@@ -2347,14 +2363,7 @@ void iw3_av_format_decoder_close(iw3_av_format_decoder* self)
 	self->subtitle_forced = false;
 	av_buffer_unref(&self->hw_device_ctx);
 
-	if (self->hw_decode_guard_held)
-	{
-		self->hw_decode_guard_held = false;
-		if (sys_atomic_add_u32(&g_hw_decode_sessions, UINT32_MAX) == 1u)
-		{
-			sys_guard_set(pf_settings(), SYS_GUARD_HW_VIDEO_DECODE, false);
-		}
-	}
+	hold_decode_guard(&self->hw_decode_guard_held, false);
 
 	iw3_av_pts_correction_clear(&self->pts_vid);
 	iw3_av_pts_correction_clear(&self->pts_aud);
@@ -3146,11 +3155,7 @@ void iw3_av_format_decoder_init_streams(iw3_av_format_decoder* self, int32_t vid
 
 				if (self->has_video && self->hw_device_ctx != NULL && !self->hw_decode_guard_held)
 				{
-					self->hw_decode_guard_held = true;
-					if (sys_atomic_add_u32(&g_hw_decode_sessions, 1u) == 0u)
-					{
-						sys_guard_set(pf_settings(), SYS_GUARD_HW_VIDEO_DECODE, true);
-					}
+					hold_decode_guard(&self->hw_decode_guard_held, true);
 					iw3_log(iw3_cs("iw3_av_format_decoder_init_streams"), iw3_cs("hardware video decode active"));
 				}
 			}
@@ -6133,6 +6138,7 @@ typedef struct media_track
 	media_ffmpeg_input input;
 	const AVStream* stream;
 	AVCodecContext* codec;
+	bool hw_guard;
 	AVPacket* packet;
 	AVFrame* frame;
 	bool flushing;
@@ -6160,6 +6166,7 @@ static void media_track_close(media_track* t)
 	av_frame_free(&t->frame);
 	av_packet_free(&t->packet);
 	avcodec_free_context(&t->codec);
+	hold_decode_guard(&t->hw_guard, false);
 	avcodec_free_context(&t->subtitle_decoder);
 	media_ffmpeg_input_close(&t->input);
 	iw3_array_free(&t->said);
@@ -6169,7 +6176,49 @@ static void media_track_close(media_track* t)
 	memset(t, 0, sizeof(*t));
 }
 
-static int media_track_open(media_track* t, media_ffmpeg_input* source, const AVStream* selected, const AVStream* text)
+static int media_open_codec(media_track* t, const AVCodec* impl, AVBufferRef* device)
+{
+	const AVCodecParameters* par = t->stream->codecpar;
+	t->codec = avcodec_alloc_context3(impl);
+	if (t->codec == NULL)
+	{
+		return AVERROR(ENOMEM);
+	}
+	const int code = avcodec_parameters_to_context(t->codec, par);
+	if (code < 0)
+	{
+		return code;
+	}
+	t->codec->pkt_timebase = t->stream->time_base;
+	t->codec->max_pixels = IW3_MEDIA_MAX_VIDEO_PIXELS;
+	t->codec->max_samples = 2 * 1024 * 1024;
+	if (device != NULL)
+	{
+		t->codec->hw_device_ctx = av_buffer_ref(device);
+		if (t->codec->hw_device_ctx == NULL)
+		{
+			return AVERROR(ENOMEM);
+		}
+		t->codec->get_format = get_hw_format;
+		t->codec->extra_hw_frames = IW3_HW_FRAMES_HELD_OUTSIDE_QUEUE;
+		t->codec->thread_count = 1;
+	}
+	else
+	{
+		const int32_t caps = impl->capabilities;
+		const bool threads = (caps & (AV_CODEC_CAP_FRAME_THREADS | AV_CODEC_CAP_SLICE_THREADS |
+		                              AV_CODEC_CAP_OTHER_THREADS)) != 0;
+		t->codec->thread_count = (par->codec_type == AVMEDIA_TYPE_VIDEO && threads)
+		                             ? iw3_av_video_decode_threads((caps & AV_CODEC_CAP_FRAME_THREADS) != 0,
+		                                                           decoded_frame_bytes(par), sys_cpu_count())
+		                             : 1;
+		t->codec->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+	}
+	return avcodec_open2(t->codec, impl, NULL);
+}
+
+static int media_track_open(media_track* t, media_ffmpeg_input* source, const AVStream* selected, const AVStream* text,
+                            bool gpu)
 {
 	t->input = *source;
 	memset(source, 0, sizeof(*source));
@@ -6196,25 +6245,28 @@ static int media_track_open(media_track* t, media_ffmpeg_input* source, const AV
 	{
 		return AVERROR_DECODER_NOT_FOUND;
 	}
-	t->codec = avcodec_alloc_context3(impl);
 	t->frame = av_frame_alloc();
 	t->packet = av_packet_alloc();
-	if (t->codec == NULL || t->frame == NULL || t->packet == NULL)
+	if (t->frame == NULL || t->packet == NULL)
 	{
 		return AVERROR(ENOMEM);
 	}
-	const int par_res = avcodec_parameters_to_context(t->codec, selected->codecpar);
-	if (par_res < 0)
+	if (gpu && (selected->disposition & AV_DISPOSITION_ATTACHED_PIC) == 0)
 	{
-		return par_res;
+		iw3_hw_decode_choice hw = choose_hw_decode(selected->codecpar, impl);
+		if (hw.device != NULL)
+		{
+			hold_decode_guard(&t->hw_guard, true);
+			if (media_open_codec(t, hw.codec, hw.device) < 0)
+			{
+				avcodec_free_context(&t->codec);
+				hold_decode_guard(&t->hw_guard, false);
+				iw3_log(iw3_cs("video reader"), iw3_cs("hardware decoder could not open - decoding in software"));
+			}
+			av_buffer_unref(&hw.device);
+		}
 	}
-	t->codec->pkt_timebase = selected->time_base;
-	t->codec->max_pixels = IW3_MEDIA_MAX_VIDEO_PIXELS;
-	t->codec->max_samples = 2 * 1024 * 1024;
-	const int64_t pixels = (int64_t)t->codec->width * (int64_t)t->codec->height;
-	t->codec->thread_count = (t->codec->codec_type == AVMEDIA_TYPE_VIDEO && pixels <= (int64_t)3840 * 2160) ? 4 : 1;
-
-	const int open_res = avcodec_open2(t->codec, impl, NULL);
+	const int open_res = t->codec == NULL ? media_open_codec(t, impl, NULL) : 0;
 	if (open_res < 0)
 	{
 		return open_res;
@@ -6398,16 +6450,605 @@ static int64_t media_track_time(const media_track* t)
 	return ts != AV_NOPTS_VALUE ? ts - t->origin : t->next_time;
 }
 
+/* ---- Picture conversion -------------------------------------------------------------------------------------- */
+
+static const int* scaler_coefficients(dd_yuv_matrix matrix)
+{
+	int colorspace = SWS_CS_ITU601;
+	switch (matrix)
+	{
+	case DD_YUV_BT709: colorspace = SWS_CS_ITU709; break;
+	case DD_YUV_BT2020: colorspace = SWS_CS_BT2020; break;
+	case DD_YUV_DEFAULT:
+	case DD_YUV_BT601: colorspace = SWS_CS_ITU601; break;
+	}
+	return sws_getCoefficients(colorspace);
+}
+
+/* swscale defaults to BT.601 limited range for any YUV source, which is wrong for most HD and for anything full
+   range, so the signalled matrix is pushed into the context. Refused, harmlessly, for an RGB source. */
+static void scaler_apply_colorspace(SwsContext* scaler, dd_yuv_matrix matrix, bool limited_range)
+{
+	const int* coefficients = scaler_coefficients(matrix);
+	const int src_range = limited_range ? 0 : 1;
+	sws_setColorspaceDetails(scaler, coefficients, src_range, coefficients, 1, 0, 1 << 16, 1 << 16);
+}
+
+/* PQ and HLG carry light an SDR display cannot show. Drawn as they are, reference white comes out a dull grey and
+   the colours wash out. */
+static bool media_is_hdr(const AVFrame* frame)
+{
+	return frame->color_trc == AVCOL_TRC_SMPTE2084 || frame->color_trc == AVCOL_TRC_ARIB_STD_B67;
+}
+
+/* What an SDR picture shows as white, in the light PQ and HLG describe: 203 nits, where BT.2408 puts HDR reference
+   white. */
+static const double IW3_SDR_WHITE_NITS = 203.0;
+
+enum
+{
+	IW3_TONE_MAP_SIZE = 33,
+	IW3_TONE_MAP_KEY_LEN = 21
+};
+
+/* The brightest light a PQ picture is meant to hold: the content's measured peak where the file records it, else
+   its mastering display's, else the 1000 nits most PQ is graded to. */
+static double pq_source_peak_nits(const AVFrame* frame)
+{
+	const AVFrameSideData* sd = av_frame_get_side_data(frame, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL);
+	if (sd != NULL && sd->size >= sizeof(AVContentLightMetadata))
+	{
+		AVContentLightMetadata cll;
+		memcpy(&cll, sd->data, sizeof cll);
+		if (cll.MaxCLL > 0)
+		{
+			return iw3_clamp_f64((double)cll.MaxCLL, IW3_SDR_WHITE_NITS, 10000.0);
+		}
+	}
+	sd = av_frame_get_side_data(frame, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA);
+	if (sd != NULL && sd->size >= sizeof(AVMasteringDisplayMetadata))
+	{
+		AVMasteringDisplayMetadata mdm;
+		memcpy(&mdm, sd->data, sizeof mdm);
+		if (mdm.has_luminance && mdm.max_luminance.num > 0 && mdm.max_luminance.den > 0)
+		{
+			return iw3_clamp_f64(av_q2d(mdm.max_luminance), IW3_SDR_WHITE_NITS, 10000.0);
+		}
+	}
+	return 1000.0;
+}
+
+typedef struct tone_map_key
+{
+	int32_t v[IW3_TONE_MAP_KEY_LEN];
+} tone_map_key;
+
+/* Everything the mapping reads from a frame. HLG is rendered from its transfer and primaries alone; PQ adds the peak
+   its highlights roll off from and what swscale reads of its mastering display. */
+static tone_map_key make_tone_map_key(const AVFrame* frame)
+{
+	tone_map_key key;
+	memset(&key, 0, sizeof key);
+	key.v[0] = (int32_t)frame->color_trc;
+	key.v[1] = (int32_t)frame->color_primaries;
+	if (frame->color_trc != AVCOL_TRC_SMPTE2084)
+	{
+		return key;
+	}
+	key.v[2] = (int32_t)lround(pq_source_peak_nits(frame));
+	const AVFrameSideData* sd = av_frame_get_side_data(frame, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA);
+	if (sd != NULL && sd->size >= sizeof(AVMasteringDisplayMetadata))
+	{
+		AVMasteringDisplayMetadata mdm;
+		memcpy(&mdm, sd->data, sizeof mdm);
+		if (mdm.has_luminance)
+		{
+			key.v[3] = 1;
+			key.v[4] = mdm.min_luminance.num;
+			key.v[5] = mdm.min_luminance.den;
+			key.v[6] = mdm.max_luminance.num;
+			key.v[7] = mdm.max_luminance.den;
+		}
+		if (mdm.has_primaries)
+		{
+			key.v[8] = 1;
+			for (int32_t i = 0; i < 3; ++i)
+			{
+				key.v[9 + i * 4] = mdm.display_primaries[i][0].num;
+				key.v[10 + i * 4] = mdm.display_primaries[i][0].den;
+				key.v[11 + i * 4] = mdm.display_primaries[i][1].num;
+				key.v[12 + i * 4] = mdm.display_primaries[i][1].den;
+			}
+		}
+	}
+	return key;
+}
+
+/* Every R'G'B' signal the YUV matrix can produce, taken by swscale to light in dst: PQ decoded, or HLG rendered for
+   SDR white, and the wide gamut mapped into BT.709 colorimetrically, so every light level stays where it was. */
+static bool tone_map_light(const AVFrame* frame, AVFrame* src, AVFrame* dst, SwsContext* ctx)
+{
+	/* 33 samples an axis is the size colour grading uses: trilinear blending between samples stays well inside one
+	   8-bit step of the mapping it approximates. */
+	const int32_t n = IW3_TONE_MAP_SIZE;
+	src->format = AV_PIX_FMT_RGB48LE;
+	src->width = n * n;
+	src->height = n;
+	src->color_trc = frame->color_trc;
+	src->color_primaries = frame->color_primaries;
+	src->colorspace = AVCOL_SPC_RGB;
+	src->color_range = AVCOL_RANGE_JPEG;
+
+	if (frame->color_trc == AVCOL_TRC_ARIB_STD_B67)
+	{
+		/* HLG is rendered for the display named here, SDR white: BT.2100's HLG EOTF then puts the signal's peak on
+		   white, highlights already rolled off by HLG's own log segment, as the platform's player shows it. */
+		AVMasteringDisplayMetadata* display = av_mastering_display_metadata_create_side_data(src);
+		if (display == NULL)
+		{
+			return false;
+		}
+		display->has_luminance = 1;
+		display->min_luminance = av_make_q(0, 1);
+		display->max_luminance = av_make_q((int)IW3_SDR_WHITE_NITS, 1);
+	}
+	else
+	{
+		const AVFrameSideData* sd = av_frame_get_side_data(frame, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA);
+		if (sd != NULL)
+		{
+			AVFrameSideData* copy = av_frame_new_side_data(src, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA, sd->size);
+			if (copy != NULL)
+			{
+				memcpy(copy->data, sd->data, sd->size);
+			}
+		}
+	}
+
+	if (av_frame_get_buffer(src, 0) < 0)
+	{
+		return false;
+	}
+	for (int32_t b = 0; b < n; ++b)
+	{
+		uint16_t* row = (uint16_t*)(src->data[0] + (ptrdiff_t)src->linesize[0] * b);
+		for (int32_t g = 0; g < n; ++g)
+		{
+			for (int32_t r = 0; r < n; ++r)
+			{
+				uint16_t* px = row + (size_t)(g * n + r) * 3;
+				px[0] = (uint16_t)(r * 65535 / (n - 1));
+				px[1] = (uint16_t)(g * 65535 / (n - 1));
+				px[2] = (uint16_t)(b * 65535 / (n - 1));
+			}
+		}
+	}
+
+	/* swscale's own perceptual tone mapping is not used: it rescales the whole PQ range, which pulls reference white
+	   down to a grey darker than the untouched signal shows. */
+	dst->format = AV_PIX_FMT_RGB48LE;
+	dst->width = src->width;
+	dst->height = src->height;
+	dst->color_trc = AVCOL_TRC_SMPTE2084;
+	dst->color_primaries = AVCOL_PRI_BT709;
+	dst->colorspace = AVCOL_SPC_RGB;
+	dst->color_range = AVCOL_RANGE_JPEG;
+	ctx->intent = SWS_INTENT_RELATIVE_COLORIMETRIC;
+	if (sws_scale_frame(ctx, dst, src) < 0)
+	{
+		iw3_log(iw3_cs("make_tone_map_lut"), iw3_cs("swscale could not map this HDR signal"));
+		return false;
+	}
+	return true;
+}
+
+/* The light of each cube sample, in light, rolled off and encoded as the SDR signal the cube answers. */
+static const iw3_tone_map_lut* tone_map_cube(const AVFrame* frame, const AVFrame* samples)
+{
+	const int32_t n = IW3_TONE_MAP_SIZE;
+	const bool hlg = frame->color_trc == AVCOL_TRC_ARIB_STD_B67;
+	const double source_peak = hlg ? 0.0 : lf_pq_from_nits(pq_source_peak_nits(frame));
+	const double target_peak = lf_pq_from_nits(IW3_SDR_WHITE_NITS);
+	const size_t sample_count = (size_t)n * (size_t)n * (size_t)n * 4;
+	iw3_tone_map_lut* lut = (iw3_tone_map_lut*)iw3_shared_alloc(sizeof(iw3_tone_map_lut) +
+	                                                                sample_count * sizeof(uint16_t),
+	                                                            IW3_SHARED_TONE_MAP_LUT, NULL);
+	if (lut == NULL)
+	{
+		return NULL;
+	}
+	lut->size = n;
+	lut->rgba.p = (uint8_t*)(lut + 1);
+	lut->rgba.count = sample_count;
+	lut->rgba.capacity = sample_count;
+	lut->rgba.stride = sizeof(uint16_t);
+	uint16_t* rgba = (uint16_t*)lut->rgba.p;
+
+	for (int32_t b = 0; b < n; ++b)
+	{
+		const uint16_t* row = (const uint16_t*)(samples->data[0] + (ptrdiff_t)samples->linesize[0] * b);
+		for (int32_t i = 0; i < n * n; ++i)
+		{
+			const uint16_t* px = row + (size_t)i * 3;
+			const double light[3] = {
+				lf_pq_to_nits((double)px[0] / 65535.0),
+				lf_pq_to_nits((double)px[1] / 65535.0),
+				lf_pq_to_nits((double)px[2] / 65535.0),
+			};
+
+			/* PQ is rolled off on luminance, by BT.2390's EETF, every channel scaled alike so a highlight keeps its
+			   hue as it compresses. HLG already peaks at white. */
+			const double luminance = 0.2126 * light[0] + 0.7152 * light[1] + 0.0722 * light[2];
+			const double mapped = hlg ? luminance
+			                          : lf_pq_to_nits(
+											lf_bt2390_eetf(lf_pq_from_nits(luminance), source_peak, target_peak));
+			const double gain = luminance > 0.0 ? mapped / luminance : 1.0;
+			const double white = mapped / IW3_SDR_WHITE_NITS < 1.0 ? mapped / IW3_SDR_WHITE_NITS : 1.0;
+			double relative[3];
+			double brightest = 0.0;
+			for (int32_t c = 0; c < 3; ++c)
+			{
+				relative[c] = light[c] * gain / IW3_SDR_WHITE_NITS;
+				brightest = relative[c] > brightest ? relative[c] : brightest;
+			}
+
+			/* A saturated highlight can carry one channel past white while its luminance fits: it is desaturated
+			   towards that luminance until it fits, where clipping the channel would shift its hue. */
+			if (brightest > 1.0 && brightest > white)
+			{
+				const double fit = (1.0 - white) / (brightest - white);
+				for (int32_t c = 0; c < 3; ++c)
+				{
+					relative[c] = white + (relative[c] - white) * fit;
+				}
+			}
+
+			/* Encoded for BT.1886, the display an SDR video signal is made for. */
+			uint16_t* out = rgba + ((size_t)b * (size_t)n * (size_t)n + (size_t)i) * 4;
+			for (int32_t c = 0; c < 3; ++c)
+			{
+				out[c] = (uint16_t)llround(pow(iw3_clamp_f64(relative[c], 0.0, 1.0), 1.0 / 2.4) * 65535.0);
+			}
+			out[3] = 0xffffu;
+		}
+	}
+	return lut;
+}
+
+/* The cube that maps every R'G'B' signal of an HDR clip to the BT.709 SDR picture Diffractor shows for it. Built
+   once per clip: swscale's colour management is far too costly to run on every frame. */
+static const iw3_tone_map_lut* make_tone_map_lut(const AVFrame* frame)
+{
+	AVFrame* src = av_frame_alloc();
+	AVFrame* dst = av_frame_alloc();
+	SwsContext* ctx = sws_alloc_context();
+	const iw3_tone_map_lut* lut = (src != NULL && dst != NULL && ctx != NULL && tone_map_light(frame, src, dst, ctx))
+	                                  ? tone_map_cube(frame, dst)
+	                                  : NULL;
+	av_frame_free(&src);
+	av_frame_free(&dst);
+	sws_free_context(&ctx);
+	return lut;
+}
+
+/* A decoded picture into a packed 8-bit one: the matrix and range the stream signals, and HDR tone-mapped to SDR
+   through a cube built once per clip. What it keeps - the scaler, the cube and the HDR signal rows - is reused frame
+   after frame, so a steady stream allocates nothing. */
+typedef struct media_converter
+{
+	SwsContext* scaler;
+	AVFrame* target;
+	pf_tone_mapper* mapper;
+	bool allow_gpu;
+	const iw3_tone_map_lut* lut; /* retained */
+	tone_map_key key;
+	bool lut_failed;
+	uint16_t* signal;
+	size_t signal_cap; /* samples */
+} media_converter;
+
+static void media_converter_free(media_converter* c)
+{
+	pf_tone_mapper_destroy(c->mapper);
+	sws_freeContext(c->scaler);
+	av_frame_free(&c->target);
+	iw3_tone_map_lut_release(c->lut);
+	if (c->signal != NULL)
+	{
+		dd_free(iw3_alloc(), c->signal, c->signal_cap * sizeof(uint16_t));
+	}
+	memset(c, 0, sizeof *c);
+}
+
+static void noop_buffer_free(void* opaque, uint8_t* data)
+{
+	(void)opaque;
+	(void)data;
+}
+
+/* threads of 0 converts on a slice thread per core, as a 4K picture needs to keep pace with its frame rate; 1 keeps
+   the conversion on the caller's thread, for work already spread across threads. */
+static SwsContext* media_converter_scaler(media_converter* c, const AVFrame* frame, int32_t width, int32_t height,
+                                          enum AVPixelFormat dst_format, unsigned flags, int threads)
+{
+	SwsContext* s = c->scaler;
+	if (s != NULL && s->src_w == frame->width && s->src_h == frame->height && s->src_format == frame->format &&
+	    s->dst_w == width && s->dst_h == height && s->dst_format == (int)dst_format && s->flags == flags)
+	{
+		return s;
+	}
+	sws_freeContext(c->scaler);
+	c->scaler = sws_alloc_context();
+	if (c->scaler == NULL)
+	{
+		return NULL;
+	}
+	s = c->scaler;
+	s->src_w = frame->width;
+	s->src_h = frame->height;
+	s->src_format = frame->format;
+	s->dst_w = width;
+	s->dst_h = height;
+	s->dst_format = dst_format;
+	s->flags = flags;
+	s->threads = threads;
+	if (sws_init_context(s, NULL, NULL) < 0)
+	{
+		sws_free_context(&c->scaler);
+		return NULL;
+	}
+	return s;
+}
+
+/* frame scaled into rows, one packed plane of the scaler's destination format. */
+static bool media_converter_scale(media_converter* c, const AVFrame* frame, uint8_t* rows, size_t stride)
+{
+	SwsContext* s = c->scaler;
+	if (s->threads <= 1)
+	{
+		uint8_t* data[4] = {rows, NULL, NULL, NULL};
+		const int linesize[4] = {(int)stride, 0, 0, 0};
+		return sws_scale(s, (const uint8_t* const*)frame->data, frame->linesize, 0, frame->height, data, linesize) ==
+		       s->dst_h;
+	}
+
+	/* sws_scale runs on one slice context alone; sws_scale_frame spreads the picture across all of them. Its target
+	   wraps the caller's rows, so it writes there rather than into a buffer of its own. */
+	if (c->target == NULL && (c->target = av_frame_alloc()) == NULL)
+	{
+		return false;
+	}
+	AVFrame* target = c->target;
+	target->buf[0] = av_buffer_create(rows, stride * (size_t)s->dst_h, noop_buffer_free, NULL, 0);
+	if (target->buf[0] == NULL)
+	{
+		return false;
+	}
+	target->data[0] = rows;
+	target->linesize[0] = (int)stride;
+	target->width = s->dst_w;
+	target->height = s->dst_h;
+	target->format = s->dst_format;
+	const int scaled = sws_scale_frame(s, target, frame);
+	av_frame_unref(target);
+	return scaled >= 0;
+}
+
+static uint16_t* media_converter_signal(media_converter* c, size_t samples)
+{
+	if (c->signal_cap < samples)
+	{
+		uint16_t* next = (uint16_t*)dd_alloc(iw3_alloc(), samples * sizeof(uint16_t));
+		if (next == NULL)
+		{
+			return NULL;
+		}
+		if (c->signal != NULL)
+		{
+			dd_free(iw3_alloc(), c->signal, c->signal_cap * sizeof(uint16_t));
+		}
+		c->signal = next;
+		c->signal_cap = samples;
+	}
+	return c->signal;
+}
+
+static const iw3_tone_map_lut* media_converter_lut(media_converter* c, const AVFrame* frame)
+{
+	const tone_map_key key = make_tone_map_key(frame);
+	if ((c->lut != NULL || c->lut_failed) && memcmp(&key, &c->key, sizeof key) == 0)
+	{
+		return c->lut;
+	}
+	iw3_tone_map_lut_release(c->lut);
+	c->lut = make_tone_map_lut(frame);
+	c->lut_failed = c->lut == NULL;
+	c->key = key;
+	return c->lut;
+}
+
+static bool media_gpu_hdr(media_converter* c, const AVFrame* frame, const iw3_tone_map_lut* lut, dd_yuv_matrix matrix,
+                          bool limited, dd_image_slice dst)
+{
+	const bool separate = frame->format == AV_PIX_FMT_YUV420P || frame->format == AV_PIX_FMT_YUV420P10LE ||
+	                      frame->format == AV_PIX_FMT_YUVJ420P;
+	if (!c->allow_gpu || frame->width != dst.width || frame->height != dst.height ||
+	    (!separate && frame->format != AV_PIX_FMT_NV12 && frame->format != AV_PIX_FMT_P010LE) ||
+	    frame->linesize[0] <= 0 || frame->linesize[1] <= 0 || (separate && frame->linesize[2] <= 0))
+	{
+		return false;
+	}
+	const pf_video_planes src = {.y = frame->data[0],
+	                             .u = frame->data[1],
+	                             .v = separate ? frame->data[2] : NULL,
+	                             .y_stride = frame->linesize[0],
+	                             .u_stride = frame->linesize[1],
+	                             .v_stride = frame->linesize[2],
+	                             .matrix = matrix,
+	                             .siting = iw3_av_chroma_siting(frame->chroma_location),
+	                             .limited_range = limited,
+	                             .ten_bit = frame->format == AV_PIX_FMT_YUV420P10LE ||
+	                                        frame->format == AV_PIX_FMT_P010LE};
+	const draw_tone_map map = iw3_tone_map_lut_view(lut);
+	if ((c->mapper != NULL || pf_tone_mapper_create(iw3_alloc(), &c->mapper) == DD_OK) &&
+	    pf_tone_mapper_apply(c->mapper, &src, &map, dst) == DD_OK)
+	{
+		return true;
+	}
+	pf_tone_mapper_destroy(c->mapper);
+	c->mapper = NULL;
+	c->allow_gpu = false;
+	iw3_log(iw3_cs("video reader"), iw3_cs("GPU tone mapping unavailable - converting in software"));
+	return false;
+}
+
+/* frame into out, a BGRA8 or BGRX8 picture of the size it is scaled to. */
+static bool media_converter_convert(media_converter* c, const AVFrame* frame, dd_image_slice out, unsigned flags,
+                                    int threads)
+{
+	dd_yuv_matrix matrix = DD_YUV_DEFAULT;
+	bool limited_range = true;
+	iw3_av_frame_color_space(frame, &matrix, &limited_range);
+
+	const iw3_tone_map_lut* lut = media_is_hdr(frame) ? media_converter_lut(c, frame) : NULL;
+	if (lut != NULL && media_gpu_hdr(c, frame, lut, matrix, limited_range, out))
+	{
+		return true;
+	}
+	const enum AVPixelFormat scaled_format = lut != NULL ? AV_PIX_FMT_RGB48LE : AV_PIX_FMT_BGRA;
+	SwsContext* s = media_converter_scaler(c, frame, out.width, out.height, scaled_format, flags, threads);
+	if (s == NULL)
+	{
+		return false;
+	}
+	scaler_apply_colorspace(s, matrix, limited_range);
+
+	if (lut == NULL)
+	{
+		return media_converter_scale(c, frame, out.pixels, (size_t)out.stride);
+	}
+
+	/* The matrix alone, into 16-bit R'G'B', then through the cube: the two steps Diffractor takes. */
+	const size_t row_samples = (size_t)out.width * 3;
+	uint16_t* signal = media_converter_signal(c, row_samples * (size_t)out.height);
+	if (signal == NULL || !media_converter_scale(c, frame, (uint8_t*)signal, row_samples * sizeof(uint16_t)))
+	{
+		return false;
+	}
+	const draw_tone_map map = iw3_tone_map_lut_view(lut);
+	for (int32_t y = 0; y < out.height; ++y)
+	{
+		uint32_t* row = (uint32_t*)(out.pixels + (ptrdiff_t)y * out.stride);
+		(void)draw_tone_map_apply(&map, dd_view_u16_make(signal + row_samples * (size_t)y, row_samples),
+		                          dd_slice_u32_make(row, (size_t)out.width));
+	}
+	return true;
+}
+
 /* ---- VideoReader --------------------------------------------------------------------------------------------- */
+
+enum
+{
+	/* Pictures in the player's queue, on screen, held as the frame before a seek target, and in the UI's hands. */
+	IW3_READER_POOLED_PICTURES = 12
+};
+
+/* How late a frame may run before the reader thins the picture: past this, it converts one frame a tenth of a
+   second and lets the decoder drop the frames nothing references. */
+static const int64_t IW3_CATCH_UP_TICKS = IW3_TICKS_PER_SECOND / 10;
 
 struct iw3_media_video_reader
 {
 	iw3_media_info info;
+	bool planar;
+	bool gpu_presentation;
+	AVFrame* downloaded;
 	char error[IW3_LINE_CAP];
 	media_track track;
 	bool has_track;
-	struct SwsContext* scale;
+	media_converter converter;
+	const iw3_image* pictures[IW3_READER_POOLED_PICTURES]; /* retained */
+	int64_t deadline;                                      /* INT64_MIN: none */
+	bool drop_decode;
+	int64_t kept_time; /* the last frame converted while late; INT64_MIN: none */
 };
+
+static void reader_release_pictures(iw3_media_video_reader* self)
+{
+	for (size_t i = 0; i < IW3_READER_POOLED_PICTURES; ++i)
+	{
+		iw3_image_release(self->pictures[i]);
+		self->pictures[i] = NULL;
+	}
+}
+
+/* A picture of this size nothing else holds - one the player has finished with - else a new one, kept for reuse.
+   Steady playback so draws on the same dozen pictures and allocates none. */
+static iw3_image* reader_acquire_picture(iw3_media_video_reader* self, dd_pixel_format format, int32_t width,
+                                         int32_t height)
+{
+	size_t free_slot = SIZE_MAX;
+	for (size_t i = 0; i < IW3_READER_POOLED_PICTURES; ++i)
+	{
+		const iw3_image* pic = self->pictures[i];
+		if (pic == NULL || sys_atomic_load_u32(&pic->shared.refs) == 1u)
+		{
+			if (pic != NULL && pic->pixels.format == format && pic->pixels.width == width &&
+			    pic->pixels.height == height)
+			{
+				iw3_image* reused = (iw3_image*)(uintptr_t)iw3_image_retain(pic);
+				reused->orientation = DD_ORIENTATION_NONE;
+				reused->limited_range = false;
+				reused->timestamp = 0;
+				return reused;
+			}
+			free_slot = free_slot == SIZE_MAX ? i : free_slot;
+		}
+	}
+	iw3_image* pic = iw3_image_create(format, width, height);
+	if (pic != NULL && free_slot != SIZE_MAX)
+	{
+		iw3_image_release(self->pictures[free_slot]);
+		self->pictures[free_slot] = iw3_image_retain(pic);
+	}
+	return pic;
+}
+
+/* The picture the caller handed back, when only it and the pool hold it: decoded into again, so a caller reading
+   frame after frame into one picture keeps that picture. */
+static iw3_image* reader_reuse_handed_back(const iw3_media_video_reader* self, const iw3_image* handed,
+                                           dd_pixel_format format, int32_t width, int32_t height)
+{
+	if (handed == NULL || handed->video != NULL || handed->pixels.format != format || handed->pixels.width != width ||
+	    handed->pixels.height != height)
+	{
+		return NULL;
+	}
+	uint32_t holders = 1u;
+	for (size_t i = 0; i < IW3_READER_POOLED_PICTURES; ++i)
+	{
+		holders += self->pictures[i] == handed ? 1u : 0u;
+	}
+	if (sys_atomic_load_u32(&handed->shared.refs) != holders)
+	{
+		return NULL;
+	}
+	iw3_image* reused = (iw3_image*)(uintptr_t)handed;
+	reused->orientation = DD_ORIENTATION_NONE;
+	reused->limited_range = false;
+	reused->timestamp = 0;
+	return reused;
+}
+
+static void reader_reset(iw3_media_video_reader* self)
+{
+	av_frame_free(&self->downloaded);
+	media_converter_free(&self->converter);
+	reader_release_pictures(self);
+	self->deadline = INT64_MIN;
+	self->drop_decode = false;
+	self->kept_time = INT64_MIN;
+}
 
 iw3_media_video_reader* iw3_media_video_reader_create(void)
 {
@@ -6418,6 +7059,8 @@ iw3_media_video_reader* iw3_media_video_reader_create(void)
 	}
 	memset(self, 0, sizeof(*self));
 	iw3_media_info_init(&self->info);
+	self->deadline = INT64_MIN;
+	self->kept_time = INT64_MIN;
 	return self;
 }
 
@@ -6427,7 +7070,7 @@ void iw3_media_video_reader_destroy(iw3_media_video_reader* self)
 	{
 		return;
 	}
-	sws_freeContext(self->scale);
+	reader_reset(self);
 	if (self->has_track)
 	{
 		media_track_close(&self->track);
@@ -6437,14 +7080,13 @@ void iw3_media_video_reader_destroy(iw3_media_video_reader* self)
 }
 
 bool iw3_media_video_reader_open(iw3_media_video_reader* self, dd_string path, const iw3_cancel* cancel, uint32_t gen,
-                                 int32_t stream, int32_t subtitle)
+                                 int32_t stream, int32_t subtitle, iw3_video_output output)
 {
 	if (self == NULL)
 	{
 		return false;
 	}
-	sws_freeContext(self->scale);
-	self->scale = NULL;
+	reader_reset(self);
 	if (self->has_track)
 	{
 		media_track_close(&self->track);
@@ -6476,7 +7118,10 @@ bool iw3_media_video_reader_open(iw3_media_video_reader* self, dd_string path, c
 	const AVStream* text = (subtitle >= 0 && (uint32_t)subtitle < input.format->nb_streams)
 	                           ? input.format->streams[subtitle]
 	                           : NULL;
-	const int tcode = media_track_open(&self->track, &input, selected, text);
+	self->planar = output.planar;
+	self->gpu_presentation = output.gpu;
+	self->converter.allow_gpu = output.gpu;
+	const int tcode = media_track_open(&self->track, &input, selected, text, output.gpu);
 	if (tcode < 0)
 	{
 		format_av_error("No supported video could be decoded", tcode, dd_slice_of(self->error, sizeof(self->error)));
@@ -6549,76 +7194,107 @@ void iw3_media_video_reader_publish_rendered_subtitles(iw3_media_video_reader* s
 	media_track_clear_rendered_subtitles(t);
 }
 
-static int media_color_matrix(const AVFrame* frame)
+static int64_t reader_frame_duration(const iw3_media_video_reader* self)
 {
-	if (frame->colorspace == AVCOL_SPC_BT709)
+	const AVFrame* frame = self->track.frame;
+	const int64_t duration = media_time_in_ticks(frame->duration, self->track.stream->time_base);
+	if (duration > 0)
 	{
-		return SWS_CS_ITU709;
+		return duration;
 	}
-	if (frame->colorspace == AVCOL_SPC_BT2020_NCL || frame->colorspace == AVCOL_SPC_BT2020_CL)
-	{
-		return SWS_CS_BT2020;
-	}
-	if (frame->colorspace == AVCOL_SPC_SMPTE170M || frame->colorspace == AVCOL_SPC_BT470BG)
-	{
-		return SWS_CS_ITU601;
-	}
-	if (frame->colorspace == AVCOL_SPC_SMPTE240M)
-	{
-		return SWS_CS_SMPTE240M;
-	}
-	const enum AVColorTransferCharacteristic trc = frame->color_trc;
-	if (frame->color_primaries == AVCOL_PRI_BT2020 || trc == AVCOL_TRC_SMPTE2084 || trc == AVCOL_TRC_ARIB_STD_B67 ||
-	    trc == AVCOL_TRC_BT2020_10 || trc == AVCOL_TRC_BT2020_12)
-	{
-		return SWS_CS_BT2020;
-	}
-	return (frame->width >= 1280 || frame->height > 576) ? SWS_CS_ITU709 : SWS_CS_ITU601;
+	const AVRational rate = self->track.stream->avg_frame_rate;
+	const AVRational tick_time = {1, IW3_TICKS_PER_SECOND};
+	return (rate.num > 0 && rate.den > 0) ? av_rescale_q(1, av_inv_q(rate), tick_time) : IW3_TICKS_PER_SECOND / 30;
 }
 
-iw3_media_read_result iw3_media_video_reader_read(iw3_media_video_reader* self, iw3_media_video_frame* result,
-                                                  ld_size limit)
+/* Whether a frame is worth its conversion. On time, every frame is. Running late - two frames behind the deadline -
+   only one a tenth of a second is, so the picture keeps moving while the decoder catches up; and past a tenth of a
+   second behind during playback, the decoder drops the frames no other frame references. */
+static bool reader_keep_frame(iw3_media_video_reader* self, int64_t time, int64_t duration)
 {
-	if (self == NULL || !self->has_track)
+	const bool late = self->deadline != INT64_MIN && time + 2 * duration <= self->deadline;
+	self->track.codec->skip_frame = (late && self->drop_decode && self->deadline - time >= IW3_CATCH_UP_TICKS)
+	                                    ? AVDISCARD_NONREF
+	                                    : AVDISCARD_DEFAULT;
+	if (late && self->kept_time != INT64_MIN && time >= self->kept_time && time - self->kept_time < IW3_CATCH_UP_TICKS)
 	{
-		return IW3_MEDIA_READ_END;
+		return false;
 	}
-	const int read = media_track_read(&self->track);
-	if (read == AVERROR_EOF)
-	{
-		return IW3_MEDIA_READ_END;
-	}
-	if (read < 0)
-	{
-		format_av_error("Video decoding stopped", read, dd_slice_of(self->error, sizeof(self->error)));
-		return IW3_MEDIA_READ_FAILED;
-	}
+	self->kept_time = late ? time : INT64_MIN;
+	return true;
+}
 
+static dd_orientation reader_orientation(const iw3_media_video_reader* self)
+{
+	const AVFrameSideData* fside = av_frame_get_side_data(self->track.frame, AV_FRAME_DATA_DISPLAYMATRIX);
+	if (fside != NULL)
+	{
+		return calc_orientation_impl(turn_from_display_matrix(fside->data, fside->size));
+	}
+	const AVCodecParameters* par = self->track.stream->codecpar;
+	const AVPacketSideData* pside = av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data,
+	                                                        AV_PKT_DATA_DISPLAYMATRIX);
+	return pside != NULL ? calc_orientation_impl(turn_from_display_matrix(pside->data, pside->size))
+	                     : DD_ORIENTATION_TOP_LEFT;
+}
+
+static dd_pixel_format reader_format(const iw3_media_video_reader* self, const AVFrame* frame, int32_t width,
+                                     int32_t height)
+{
+	if (self->planar && width == frame->width && height == frame->height && width % 2 == 0 && height % 2 == 0 &&
+	    !media_is_hdr(frame))
+	{
+		if (frame->format == AV_PIX_FMT_NV12 || frame->format == AV_PIX_FMT_YUV420P ||
+		    frame->format == AV_PIX_FMT_YUVJ420P)
+		{
+			return DD_PIXEL_NV12;
+		}
+		if (frame->format == AV_PIX_FMT_P010LE || frame->format == AV_PIX_FMT_YUV420P10LE)
+		{
+			return DD_PIXEL_P010;
+		}
+	}
+	return DD_PIXEL_BGRX8;
+}
+
+static bool reader_planes(media_converter* converter, const AVFrame* frame, iw3_image* img)
+{
+	iw3_av_frame_color_space(frame, &img->matrix, &img->limited_range);
+	img->siting = iw3_av_chroma_siting(frame->chroma_location);
+	const enum AVPixelFormat format = img->pixels.format == DD_PIXEL_NV12 ? AV_PIX_FMT_NV12 : AV_PIX_FMT_P010LE;
+	uint8_t* planes[4] = {img->pixels.pixels, img->pixels.chroma, NULL, NULL};
+	const int strides[4] = {(int)img->pixels.stride, (int)img->pixels.chroma_stride, 0, 0};
+	if (frame->format == format)
+	{
+		av_image_copy(planes, strides, (const uint8_t* const*)frame->data, frame->linesize, format, frame->width,
+		              frame->height);
+		return true;
+	}
+	SwsContext* scaler = media_converter_scaler(converter, frame, frame->width, frame->height, format, SWS_POINT, 1);
+	if (scaler == NULL)
+	{
+		return false;
+	}
+	const int* coefficients = scaler_coefficients(img->matrix);
+	const int full = img->limited_range ? 0 : 1;
+	return sws_setColorspaceDetails(scaler, coefficients, full, coefficients, full, 0, 1 << 16, 1 << 16) >= 0 &&
+	       sws_scale(scaler, (const uint8_t* const*)frame->data, frame->linesize, 0, frame->height, planes, strides) ==
+	           frame->height;
+}
+
+/* The decoded frame, scaled to fit limit - rotated by a quarter turn when the stream says so - into a picture from
+   the reader's pool. */
+static bool reader_convert(iw3_media_video_reader* self, iw3_media_video_frame* result, ld_size limit)
+{
 	const AVFrame* frame = self->track.frame;
 	if (!media_usable_size(frame->width, frame->height) || limit.width <= 0 || limit.height <= 0)
 	{
 		format_av_error("The video picture exceeds the playback size limit", AVERROR(EINVAL),
 		                dd_slice_of(self->error, sizeof(self->error)));
-		return IW3_MEDIA_READ_FAILED;
+		return false;
 	}
 
-	dd_orientation orient = DD_ORIENTATION_TOP_LEFT;
-	const AVFrameSideData* fside = av_frame_get_side_data(frame, AV_FRAME_DATA_DISPLAYMATRIX);
-	if (fside != NULL)
-	{
-		orient = calc_orientation_impl(turn_from_display_matrix(fside->data, fside->size));
-	}
-	else
-	{
-		const AVPacketSideData* pside = av_packet_side_data_get(self->track.stream->codecpar->coded_side_data,
-		                                                        self->track.stream->codecpar->nb_coded_side_data,
-		                                                        AV_PKT_DATA_DISPLAYMATRIX);
-		if (pside != NULL)
-		{
-			orient = calc_orientation_impl(turn_from_display_matrix(pside->data, pside->size));
-		}
-	}
-
+	const dd_orientation orient = reader_orientation(self);
 	const bool quarter = orient == DD_ORIENTATION_RIGHT_TOP || orient == DD_ORIENTATION_LEFT_BOTTOM ||
 	                     orient == DD_ORIENTATION_LEFT_TOP || orient == DD_ORIENTATION_RIGHT_BOTTOM;
 	const double aspect = (frame->sample_aspect_ratio.num > 0 && frame->sample_aspect_ratio.den > 0)
@@ -6640,63 +7316,191 @@ iw3_media_read_result iw3_media_video_reader_read(iw3_media_video_reader* self, 
 	const int32_t width = iw3_max_i32(1, (int32_t)llround(square_width * ratio));
 	const int32_t height = iw3_max_i32(1, (int32_t)llround((double)frame->height * ratio));
 
-	const enum AVPixelFormat sampler = (enum AVPixelFormat)frame->format;
-	self->scale = sws_getCachedContext(self->scale, frame->width, frame->height, sampler, width, height,
-	                                   AV_PIX_FMT_BGRA, SWS_BILINEAR, NULL, NULL, NULL);
-	if (self->scale == NULL)
-	{
-		format_av_error("Cannot convert the video picture", AVERROR(ENOMEM),
-		                dd_slice_of(self->error, sizeof(self->error)));
-		return IW3_MEDIA_READ_FAILED;
-	}
-	const AVPixFmtDescriptor* desc = av_pix_fmt_desc_get(sampler);
-	if (desc != NULL && (desc->flags & AV_PIX_FMT_FLAG_RGB) == 0)
-	{
-		const int* matrix = sws_getCoefficients(media_color_matrix(frame));
-		sws_setColorspaceDetails(self->scale, matrix, frame->color_range == AVCOL_RANGE_JPEG, matrix, 1, 0, 1 << 16,
-		                         1 << 16);
-	}
-
-	iw3_image* img = iw3_image_reuse(result->picture, DD_PIXEL_BGRX8, width, height);
+	const dd_pixel_format format = reader_format(self, frame, width, height);
+	iw3_image* const reused = reader_reuse_handed_back(self, result->picture, format, width, height);
+	iw3_image* img = reused != NULL ? reused : reader_acquire_picture(self, format, width, height);
 	if (img == NULL)
 	{
 		format_av_error("Cannot allocate the video picture", AVERROR(ENOMEM),
 		                dd_slice_of(self->error, sizeof(self->error)));
-		return IW3_MEDIA_READ_FAILED;
+		return false;
 	}
-	img->orientation = orient;
-
-	uint8_t* rows[4] = {img->pixels.pixels, NULL, NULL, NULL};
-	const int strides[4] = {(int)img->pixels.stride, 0, 0, 0};
-	if (sws_scale(self->scale, (const uint8_t* const*)frame->data, frame->linesize, 0, frame->height, rows, strides) !=
-	    height)
+	const bool converted = dd_pixel_is_planar(format)
+	                           ? reader_planes(&self->converter, frame, img)
+	                           : media_converter_convert(&self->converter, frame, img->pixels, SWS_BILINEAR, 0);
+	if (!converted)
 	{
-		if (img != result->picture)
+		if (reused == NULL)
 		{
 			iw3_image_release(img);
 		}
 		format_av_error("Cannot convert the video pixels", AVERROR_INVALIDDATA,
 		                dd_slice_of(self->error, sizeof(self->error)));
-		return IW3_MEDIA_READ_FAILED;
+		return false;
 	}
-
-	if (img != result->picture)
+	img->orientation = orient;
+	if (reused == NULL)
 	{
 		iw3_image_release(result->picture);
 		result->picture = img;
 	}
+	return true;
+}
 
-	result->duration = media_time_in_ticks(frame->duration, self->track.stream->time_base);
-	if (result->duration <= 0)
+/* Only an unscaled, upright picture can go straight from the decoder to the texture table. */
+static bool reader_video_surface(iw3_media_video_reader* self, iw3_media_video_frame* result, ld_size limit)
+{
+	const AVFrame* frame = self->track.frame;
+	const AVRational aspect = frame->sample_aspect_ratio;
+	if (!self->gpu_presentation || frame->format != AV_PIX_FMT_D3D11 || frame->hw_frames_ctx == NULL ||
+	    !media_usable_size(frame->width, frame->height) || frame->width > limit.width || frame->height > limit.height ||
+	    (aspect.num > 0 && aspect.den > 0 && aspect.num != aspect.den) ||
+	    reader_orientation(self) > DD_ORIENTATION_TOP_LEFT)
 	{
-		const AVRational rate = self->track.stream->avg_frame_rate;
-		const AVRational tick_time = {1, IW3_TICKS_PER_SECOND};
-		result->duration = (rate.num > 0 && rate.den > 0) ? av_rescale_q(1, av_inv_q(rate), tick_time)
-		                                                  : IW3_TICKS_PER_SECOND / 30;
+		return false;
 	}
-	result->time = media_track_time(&self->track);
-	self->track.next_time = result->time + (result->duration > 1 ? result->duration : 1);
-	return IW3_MEDIA_READ_SAMPLE;
+	const bool hdr = media_is_hdr(frame);
+	const iw3_tone_map_lut* lut = hdr ? media_converter_lut(&self->converter, frame) : NULL;
+	if (hdr && lut == NULL)
+	{
+		return false;
+	}
+	const draw_tone_map map = iw3_tone_map_lut_view(lut);
+	dd_yuv_matrix matrix = DD_YUV_DEFAULT;
+	bool limited = true;
+	iw3_av_frame_color_space(frame, &matrix, &limited);
+	const dd_chroma_siting siting = iw3_av_chroma_siting(frame->chroma_location);
+	pf_video_surface* video = NULL;
+	if (pf_video_surface_create(iw3_alloc(), frame->data[0], (uint32_t)(uintptr_t)frame->data[1], frame->width,
+	                            frame->height, matrix, siting, limited, hdr ? &map : NULL, &video) != DD_OK)
+	{
+		return false;
+	}
+	iw3_image* image = iw3_image_from_video(video, frame->width, frame->height);
+	if (image == NULL)
+	{
+		return false;
+	}
+	iw3_image_release(result->picture);
+	result->picture = image;
+	return true;
+}
+
+static int reader_download(iw3_media_video_reader* self)
+{
+	AVFrame* frame = self->track.frame;
+	if (frame->hw_frames_ctx == NULL)
+	{
+		return 0;
+	}
+	if (self->downloaded == NULL)
+	{
+		self->downloaded = av_frame_alloc();
+		if (self->downloaded == NULL)
+		{
+			return AVERROR(ENOMEM);
+		}
+	}
+	AVFrame* cpu = self->downloaded;
+	av_frame_unref(cpu);
+	const int transfer = av_hwframe_transfer_data(cpu, frame, 0);
+	const int code = transfer < 0 ? transfer : av_frame_copy_props(cpu, frame);
+	if (code >= 0)
+	{
+		av_frame_unref(frame);
+		av_frame_move_ref(frame, cpu);
+	}
+	return code;
+}
+
+/* A lost device must not end playback. Reopen just the video codec and decode back to the current timestamp. */
+static bool reader_recover(media_track* t, int64_t time)
+{
+	if (t->codec->hw_device_ctx == NULL || media_input_stopped(&t->input))
+	{
+		return false;
+	}
+	const AVCodec* software = avcodec_find_decoder(t->stream->codecpar->codec_id);
+	if (software == NULL)
+	{
+		return false;
+	}
+	iw3_log(iw3_cs("video reader"), iw3_cs("hardware decoding stopped - resuming in software"));
+	AVCodecContext* hardware = t->codec;
+	if (media_open_codec(t, software, NULL) < 0 || !media_track_seek(t, time))
+	{
+		avcodec_free_context(&t->codec);
+		t->codec = hardware;
+		return false;
+	}
+	avcodec_free_context(&hardware);
+	hold_decode_guard(&t->hw_guard, false);
+	return true;
+}
+
+iw3_media_read_result iw3_media_video_reader_read(iw3_media_video_reader* self, iw3_media_video_frame* result,
+                                                  ld_size limit)
+{
+	if (self == NULL || !self->has_track)
+	{
+		return IW3_MEDIA_READ_END;
+	}
+	int64_t resume = INT64_MIN;
+	for (;;)
+	{
+		const int read = media_track_read(&self->track);
+		if (read == AVERROR_EOF)
+		{
+			return IW3_MEDIA_READ_END;
+		}
+		if (read < 0)
+		{
+			resume = self->track.next_time;
+			if (reader_recover(&self->track, resume))
+			{
+				continue;
+			}
+			format_av_error("Video decoding stopped", read, dd_slice_of(self->error, sizeof(self->error)));
+			return IW3_MEDIA_READ_FAILED;
+		}
+
+		const int64_t duration = reader_frame_duration(self);
+		const int64_t time = media_track_time(&self->track);
+		self->track.next_time = time + (duration > 1 ? duration : 1);
+		if (time < resume || !reader_keep_frame(self, time, duration))
+		{
+			continue;
+		}
+		const bool resident = reader_video_surface(self, result, limit);
+		const int download = resident ? 0 : reader_download(self);
+		if (download < 0)
+		{
+			resume = time;
+			if (reader_recover(&self->track, resume))
+			{
+				continue;
+			}
+			format_av_error("Cannot read the hardware picture", download,
+			                dd_slice_of(self->error, sizeof(self->error)));
+			return IW3_MEDIA_READ_FAILED;
+		}
+		if (!resident && !reader_convert(self, result, limit))
+		{
+			return IW3_MEDIA_READ_FAILED;
+		}
+		result->duration = duration;
+		result->time = time;
+		return IW3_MEDIA_READ_SAMPLE;
+	}
+}
+
+void iw3_media_video_reader_set_deadline(iw3_media_video_reader* self, int64_t deadline, bool drop_decode)
+{
+	if (self != NULL)
+	{
+		self->deadline = deadline;
+		self->drop_decode = drop_decode;
+	}
 }
 
 bool iw3_media_video_reader_seek(iw3_media_video_reader* self, int64_t time)
@@ -6707,6 +7511,7 @@ bool iw3_media_video_reader_seek(iw3_media_video_reader* self, int64_t time)
 	}
 	const int64_t max_t = self->info.has_duration ? self->info.duration : IW3_MEDIA_MAXIMUM_TIME;
 	const int64_t target = time < 0 ? 0 : (time > max_t ? max_t : time);
+	self->kept_time = INT64_MIN;
 	return !self->has_track || media_track_seek(&self->track, target);
 }
 
@@ -6809,7 +7614,7 @@ bool iw3_media_audio_reader_open(iw3_media_audio_reader* self, dd_string path, c
 		return false;
 	}
 
-	const int tcode = media_track_open(&self->track, &input, selected, NULL);
+	const int tcode = media_track_open(&self->track, &input, selected, NULL, false);
 	if (tcode < 0)
 	{
 		format_av_error("No supported sound could be decoded", tcode, dd_slice_of(self->error, sizeof(self->error)));
@@ -7064,7 +7869,7 @@ bool iw3_media_software_decoder_open(iw3_media_software_decoder* self, dd_string
 	{
 		return false;
 	}
-	const bool video_opened = iw3_media_video_reader_open(video, path, cancel, gen, -1, -1);
+	const bool video_opened = iw3_media_video_reader_open(video, path, cancel, gen, -1, -1, (iw3_video_output){0});
 	(void)iw3_media_info_copy(&self->info, iw3_media_video_reader_info(video));
 	if (cancel != NULL && iw3_cancelled(cancel, gen))
 	{
@@ -7545,7 +8350,7 @@ iw3_audio_resampler* iw3_audio_resampler_create(const iw3_audio_info* info)
 
 struct iw3_av_scaler
 {
-	SwsContext* scaler;
+	media_converter converter;
 	AVFrame* progressive;
 	dd_arena scratch;
 };
@@ -7571,7 +8376,7 @@ void iw3_av_scaler_destroy(iw3_av_scaler* self)
 	}
 	dd_arena_free(&self->scratch);
 	av_frame_free(&self->progressive);
-	sws_freeContext(self->scaler);
+	media_converter_free(&self->converter);
 	dd_free(iw3_alloc(), self, sizeof *self);
 }
 
@@ -7582,21 +8387,6 @@ static uint64_t scaler_timestamp_from_seconds(double time)
 		return 0u;
 	}
 	return (uint64_t)llround(time * (double)IW3_TICKS_PER_SECOND);
-}
-
-static void scaler_apply_colorspace(SwsContext* scaler, dd_yuv_matrix matrix, bool limited_range)
-{
-	int colorspace = SWS_CS_ITU601;
-	switch (matrix)
-	{
-	case DD_YUV_BT709: colorspace = SWS_CS_ITU709; break;
-	case DD_YUV_BT2020: colorspace = SWS_CS_BT2020; break;
-	case DD_YUV_DEFAULT:
-	case DD_YUV_BT601: colorspace = SWS_CS_ITU601; break;
-	}
-	const int* coefficients = sws_getCoefficients(colorspace);
-	const int src_range = limited_range ? 0 : 1;
-	sws_setColorspaceDetails(scaler, coefficients, src_range, coefficients, 1, 0, 1 << 16, 1 << 16);
 }
 
 bool iw3_av_scaler_scale_frame(iw3_av_scaler* self, const struct AVFrame* frame, iw3_image** surface_out,
@@ -7636,17 +8426,9 @@ bool iw3_av_scaler_scale_frame(iw3_av_scaler* self, const struct AVFrame* frame,
 		return false;
 	}
 
-	self->scaler = sws_getCachedContext(self->scaler, frame->width, frame->height, fmt, dst_dims.width, dst_dims.height,
-	                                    AV_PIX_FMT_BGRA, SWS_BICUBIC, NULL, NULL, NULL);
-	if (self->scaler == NULL)
-	{
-		return false;
-	}
-
 	dd_yuv_matrix matrix = DD_YUV_DEFAULT;
 	bool limited_range = true;
 	iw3_av_frame_color_space(frame, &matrix, &limited_range);
-	scaler_apply_colorspace(self->scaler, matrix, limited_range);
 
 	const dd_pixel_format dst_fmt = (preserve_alpha && iw3_av_frame_uses_alpha(frame)) ? DD_PIXEL_BGRA8
 	                                                                                   : DD_PIXEL_BGRX8;
@@ -7659,11 +8441,8 @@ bool iw3_av_scaler_scale_frame(iw3_av_scaler* self, const struct AVFrame* frame,
 	surface->limited_range = limited_range;
 	surface->timestamp = scaler_timestamp_from_seconds(time);
 
-	uint8_t* data[4] = {surface->pixels.pixels, NULL, NULL, NULL};
-	const int linesize[4] = {(int)surface->pixels.stride, 0, 0, 0};
-	const bool ok = sws_scale(self->scaler, (const uint8_t* const*)frame->data, frame->linesize, 0, frame->height, data,
-	                          linesize) == dst_dims.height;
-	if (!ok)
+	/* Thumbnails are already decoded across the pool, so each converts on its own thread. */
+	if (!media_converter_convert(&self->converter, frame, surface->pixels, SWS_BICUBIC, 1))
 	{
 		iw3_image_release(surface);
 		return false;

@@ -78,6 +78,14 @@ enum
 	BATCH_ID_AVIF_LOSSLESS,
 	BATCH_ID_AVIF_NOTE,
 	BATCH_ID_SPLIT,
+	BATCH_ID_JPEG_QUALITY_ROW = 240,
+	BATCH_ID_WEBP_QUALITY_ROW,
+	BATCH_ID_JXL_QUALITY_ROW,
+	BATCH_ID_AVIF_QUALITY_ROW,
+	BATCH_ID_JPEG_QUALITY_NUMBER,
+	BATCH_ID_WEBP_QUALITY_NUMBER,
+	BATCH_ID_JXL_QUALITY_NUMBER,
+	BATCH_ID_AVIF_QUALITY_NUMBER,
 	IW3_BATCH_BROWSE_TOKEN = 0x42415431
 };
 
@@ -131,22 +139,30 @@ typedef struct iw3_view_batch_state
 	ui_separator_state options_divider;
 
 	ui_label_state jpeg_quality_label;
+	ui_box_state jpeg_quality_row;
 	ui_slider_state jpeg_quality_slider;
+	ui_number_state jpeg_quality_number;
 	ui_label_state jpeg_note;
 	ui_label_state png_note;
 
 	ui_label_state webp_quality_label;
+	ui_box_state webp_quality_row;
 	ui_slider_state webp_quality_slider;
+	ui_number_state webp_quality_number;
 	ui_check_state webp_lossless;
 	ui_label_state webp_note;
 
 	ui_label_state jxl_quality_label;
+	ui_box_state jxl_quality_row;
 	ui_slider_state jxl_quality_slider;
+	ui_number_state jxl_quality_number;
 	ui_check_state jxl_lossless;
 	ui_label_state jxl_note;
 
 	ui_label_state avif_quality_label;
+	ui_box_state avif_quality_row;
 	ui_slider_state avif_quality_slider;
+	ui_number_state avif_quality_number;
 	ui_check_state avif_lossless;
 	ui_label_state avif_note;
 
@@ -187,12 +203,12 @@ static const ui_def batch_def[] = {
      .pad = 12,
      .state = offsetof(iw3_view_batch_state, panel_scroll),
      .children = 1},
-	{.kind = UI_COLUMN, .children = 30, .gap = 6},
+	{.kind = UI_COLUMN, .children = 26, .gap = IW3_GAP_CONTROL},
 	/* Header card */
 	{.kind = UI_COLUMN,
      .children = 2,
      .pad = 8,
-     .gap = 4,
+     .gap = IW3_GAP_CONTROL,
      .flags = UI_PANEL,
      .state = offsetof(iw3_view_batch_state, header)},
 	{.kind = UI_ROW, .children = 2, .gap = 8},
@@ -316,17 +332,37 @@ static const ui_def batch_def[] = {
 	{.kind = UI_LABEL, .id = IW3_COLLISION_RADIO_AUTO_RENAME, .text = DD_STR("Auto-rename")},
 	{.kind = UI_SEPARATOR, .id = BATCH_ID_OPTIONS_DIVIDER, .state = offsetof(iw3_view_batch_state, options_divider)},
 	/* Per-format options */
+	{.kind = UI_ROW,
+     .id = BATCH_ID_JPEG_QUALITY_ROW,
+     .children = 2,
+     .gap = 6,
+     .flags = UI_WRAP,
+     .state = offsetof(iw3_view_batch_state, jpeg_quality_row)},
 	{.kind = UI_LABEL,
      .id = BATCH_ID_JPEG_QUALITY_LABEL,
+     .flags = UI_WRAP,
+     .width = 128,
      .text = DD_STR("Quality"),
      .state = offsetof(iw3_view_batch_state, jpeg_quality_label)},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = BATCH_ID_JPEG_QUALITY_SLIDER,
      .text = DD_STR("Quality"),
+     .width = 48,
+     .grow = 1,
      .min = 1.0,
      .max = 100.0,
      .step = 1.0,
      .state = offsetof(iw3_view_batch_state, jpeg_quality_slider)},
+	{.kind = UI_NUMBER,
+     .id = BATCH_ID_JPEG_QUALITY_NUMBER,
+     .text = DD_STR("Quality"),
+     .width = 56,
+     .style = UI_NUMBER_PLAIN,
+     .min = 1.0,
+     .max = 100.0,
+     .step = 1.0,
+     .state = offsetof(iw3_view_batch_state, jpeg_quality_number)},
 	{.kind = UI_LABEL,
      .id = BATCH_ID_JPEG_NOTE,
      .text = DD_STR("HDR photos are written in standard range; gain maps are not copied."),
@@ -337,17 +373,37 @@ static const ui_def batch_def[] = {
      .text = DD_STR("HDR photos are written in standard range; gain maps are left out."),
      .flags = UI_WRAP,
      .state = offsetof(iw3_view_batch_state, png_note)},
+	{.kind = UI_ROW,
+     .id = BATCH_ID_WEBP_QUALITY_ROW,
+     .children = 2,
+     .gap = 6,
+     .flags = UI_WRAP,
+     .state = offsetof(iw3_view_batch_state, webp_quality_row)},
 	{.kind = UI_LABEL,
      .id = BATCH_ID_WEBP_QUALITY_LABEL,
+     .flags = UI_WRAP,
+     .width = 128,
      .text = DD_STR("WebP quality"),
      .state = offsetof(iw3_view_batch_state, webp_quality_label)},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = BATCH_ID_WEBP_QUALITY_SLIDER,
      .text = DD_STR("WebP quality"),
+     .width = 48,
+     .grow = 1,
      .min = 1.0,
      .max = 100.0,
      .step = 1.0,
      .state = offsetof(iw3_view_batch_state, webp_quality_slider)},
+	{.kind = UI_NUMBER,
+     .id = BATCH_ID_WEBP_QUALITY_NUMBER,
+     .text = DD_STR("WebP quality"),
+     .width = 56,
+     .style = UI_NUMBER_PLAIN,
+     .min = 1.0,
+     .max = 100.0,
+     .step = 1.0,
+     .state = offsetof(iw3_view_batch_state, webp_quality_number)},
 	{.kind = UI_CHECK,
      .id = BATCH_ID_WEBP_LOSSLESS,
      .text = DD_STR("Lossless compression"),
@@ -357,17 +413,37 @@ static const ui_def batch_def[] = {
      .text = DD_STR("HDR photos, and those with a gain map, are written in standard range."),
      .flags = UI_WRAP,
      .state = offsetof(iw3_view_batch_state, webp_note)},
+	{.kind = UI_ROW,
+     .id = BATCH_ID_JXL_QUALITY_ROW,
+     .children = 2,
+     .gap = 6,
+     .flags = UI_WRAP,
+     .state = offsetof(iw3_view_batch_state, jxl_quality_row)},
 	{.kind = UI_LABEL,
      .id = BATCH_ID_JXL_QUALITY_LABEL,
+     .flags = UI_WRAP,
+     .width = 128,
      .text = DD_STR("JPEG XL quality"),
      .state = offsetof(iw3_view_batch_state, jxl_quality_label)},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = BATCH_ID_JXL_QUALITY_SLIDER,
      .text = DD_STR("JPEG XL quality"),
+     .width = 48,
+     .grow = 1,
      .min = 1.0,
      .max = 100.0,
      .step = 1.0,
      .state = offsetof(iw3_view_batch_state, jxl_quality_slider)},
+	{.kind = UI_NUMBER,
+     .id = BATCH_ID_JXL_QUALITY_NUMBER,
+     .text = DD_STR("JPEG XL quality"),
+     .width = 56,
+     .style = UI_NUMBER_PLAIN,
+     .min = 1.0,
+     .max = 100.0,
+     .step = 1.0,
+     .state = offsetof(iw3_view_batch_state, jxl_quality_number)},
 	{.kind = UI_CHECK,
      .id = BATCH_ID_JXL_LOSSLESS,
      .text = DD_STR("Lossless compression"),
@@ -377,17 +453,37 @@ static const ui_def batch_def[] = {
      .text = DD_STR("HDR photos are written in standard range; gain maps are left out."),
      .flags = UI_WRAP,
      .state = offsetof(iw3_view_batch_state, jxl_note)},
+	{.kind = UI_ROW,
+     .id = BATCH_ID_AVIF_QUALITY_ROW,
+     .children = 2,
+     .gap = 6,
+     .flags = UI_WRAP,
+     .state = offsetof(iw3_view_batch_state, avif_quality_row)},
 	{.kind = UI_LABEL,
      .id = BATCH_ID_AVIF_QUALITY_LABEL,
+     .flags = UI_WRAP,
+     .width = 128,
      .text = DD_STR("AVIF quality"),
      .state = offsetof(iw3_view_batch_state, avif_quality_label)},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = BATCH_ID_AVIF_QUALITY_SLIDER,
      .text = DD_STR("AVIF quality"),
+     .width = 48,
+     .grow = 1,
      .min = 1.0,
      .max = 100.0,
      .step = 1.0,
      .state = offsetof(iw3_view_batch_state, avif_quality_slider)},
+	{.kind = UI_NUMBER,
+     .id = BATCH_ID_AVIF_QUALITY_NUMBER,
+     .text = DD_STR("AVIF quality"),
+     .width = 56,
+     .style = UI_NUMBER_PLAIN,
+     .min = 1.0,
+     .max = 100.0,
+     .step = 1.0,
+     .state = offsetof(iw3_view_batch_state, avif_quality_number)},
 	{.kind = UI_CHECK,
      .id = BATCH_ID_AVIF_LOSSLESS,
      .text = DD_STR("Lossless compression"),
@@ -505,11 +601,15 @@ static void ensure_init(void)
 
 	const sys_settings* store = iw3_settings_store();
 	state.jpeg_quality_slider.value = codec_quality(store, iw3_cs("JpegQuality"), 85);
+	state.jpeg_quality_number.value = state.jpeg_quality_slider.value;
 	state.webp_quality_slider.value = codec_quality(store, iw3_cs("WebpQuality"), 85);
+	state.webp_quality_number.value = state.webp_quality_slider.value;
 	state.webp_lossless.value = codec_lossless(store, iw3_cs("WebpLossless"));
 	state.jxl_quality_slider.value = codec_quality(store, iw3_cs("JxlQuality"), 85);
+	state.jxl_quality_number.value = state.jxl_quality_slider.value;
 	state.jxl_lossless.value = codec_lossless(store, iw3_cs("JxlLossless"));
 	state.avif_quality_slider.value = codec_quality(store, iw3_cs("AvifQuality"), 80);
+	state.avif_quality_number.value = state.avif_quality_slider.value;
 	state.avif_lossless.value = codec_lossless(store, iw3_cs("AvifLossless"));
 }
 
@@ -712,30 +812,45 @@ static void sync_panel_visibility(const iw3_convert_settings* s)
 	const bool avif = s->format == IW3_SAVE_AVIF;
 
 	ui_show(&state.view, BATCH_ID_JPEG_QUALITY_LABEL, jpeg);
-	ui_show(&state.view, BATCH_ID_JPEG_QUALITY_SLIDER, jpeg);
+	ui_show(&state.view, BATCH_ID_JPEG_QUALITY_ROW, jpeg);
 	ui_show(&state.view, BATCH_ID_JPEG_NOTE, jpeg);
 	ui_show(&state.view, BATCH_ID_PNG_NOTE, png);
 
 	ui_show(&state.view, BATCH_ID_WEBP_QUALITY_LABEL, webp);
-	ui_show(&state.view, BATCH_ID_WEBP_QUALITY_SLIDER, webp);
+	ui_show(&state.view, BATCH_ID_WEBP_QUALITY_ROW, webp);
 	ui_show(&state.view, BATCH_ID_WEBP_LOSSLESS, webp);
 	ui_show(&state.view, BATCH_ID_WEBP_NOTE, webp);
 	ui_enable(&state.view, BATCH_ID_WEBP_QUALITY_SLIDER, webp && !s->lossless);
+	ui_enable(&state.view, BATCH_ID_WEBP_QUALITY_NUMBER, webp && !s->lossless);
 
 	ui_show(&state.view, BATCH_ID_JXL_QUALITY_LABEL, jxl);
-	ui_show(&state.view, BATCH_ID_JXL_QUALITY_SLIDER, jxl);
+	ui_show(&state.view, BATCH_ID_JXL_QUALITY_ROW, jxl);
 	ui_show(&state.view, BATCH_ID_JXL_LOSSLESS, jxl);
 	ui_show(&state.view, BATCH_ID_JXL_NOTE, jxl);
 	ui_enable(&state.view, BATCH_ID_JXL_QUALITY_SLIDER, jxl && !s->lossless);
+	ui_enable(&state.view, BATCH_ID_JXL_QUALITY_NUMBER, jxl && !s->lossless);
 
 	ui_show(&state.view, BATCH_ID_AVIF_QUALITY_LABEL, avif);
-	ui_show(&state.view, BATCH_ID_AVIF_QUALITY_SLIDER, avif);
+	ui_show(&state.view, BATCH_ID_AVIF_QUALITY_ROW, avif);
 	ui_show(&state.view, BATCH_ID_AVIF_LOSSLESS, avif);
 	ui_show(&state.view, BATCH_ID_AVIF_NOTE, avif);
 	ui_enable(&state.view, BATCH_ID_AVIF_QUALITY_SLIDER, avif && !s->lossless);
+	ui_enable(&state.view, BATCH_ID_AVIF_QUALITY_NUMBER, avif && !s->lossless);
 
 	ui_show(&state.view, BATCH_ID_OPTIONS_DIVIDER, jpeg || png || webp || jxl || avif);
 	ui_enable(&state.view, BATCH_ID_LIMIT_EDIT, s->limit_enabled);
+}
+
+static void sync_quality_pair(uint32_t slider_id, uint32_t number_id, ui_slider_state* slider, ui_number_state* number,
+                              double value)
+{
+	slider->value = value;
+	number->value = value;
+	if (ui_view_shown(&state.view))
+	{
+		ui_update(&state.view, slider_id);
+		ui_update(&state.view, number_id);
+	}
 }
 
 static void save_format_settings(void)
@@ -889,6 +1004,20 @@ static bool path_exists_any(dd_string path)
 	const dd_status st = sys_path_info(path, &info, NULL);
 	return st == DD_OK;
 }
+
+static void discard_batch_analyze(dd_view_u8 payload)
+{
+	if (payload.len != sizeof(batch_analyze_msg))
+	{
+		return;
+	}
+	batch_analyze_msg msg;
+	memcpy(&msg, payload.p, sizeof msg);
+	batch_analyze_done_free(msg.done);
+}
+
+static void on_batch_analyze_ui(dd_view_u8 payload);
+static const iw3_disposable_task batch_analyze_ui_task = {on_batch_analyze_ui, discard_batch_analyze};
 
 static void on_batch_analyze_ui(dd_view_u8 payload)
 {
@@ -1258,7 +1387,7 @@ static void on_batch_analyze_worker(void* block)
 	batch_analyze_done_free(done);
 
 	/* A closing app has no view left to answer. */
-	if (status != DD_CANCELLED && iw3_ui_post(on_batch_analyze_ui, IW3_PAYLOAD(msg)) != DD_OK)
+	if (status != DD_CANCELLED && iw3_ui_post_disposable(&batch_analyze_ui_task, IW3_PAYLOAD(msg)) != DD_OK)
 	{
 		/* Refused only when the run has ended or memory is out; the view is then gone or shows the stop. */
 		batch_analyze_done_free(msg.done);
@@ -1927,11 +2056,8 @@ bool iw3_view_batch_set_control(dd_string label, dd_string value)
 		{
 			return false;
 		}
-		state.jpeg_quality_slider.value = (double)iw3_clamp_i32((int32_t)q, 1, 100);
-		if (ui_view_shown(&state.view))
-		{
-			ui_update(&state.view, BATCH_ID_JPEG_QUALITY_SLIDER);
-		}
+		sync_quality_pair(BATCH_ID_JPEG_QUALITY_SLIDER, BATCH_ID_JPEG_QUALITY_NUMBER, &state.jpeg_quality_slider,
+		                  &state.jpeg_quality_number, (double)iw3_clamp_i32((int32_t)q, 1, 100));
 		refresh_changes_in_place();
 		return true;
 	}
@@ -1952,11 +2078,8 @@ bool iw3_view_batch_set_control(dd_string label, dd_string value)
 			{
 				return false;
 			}
-			state.webp_quality_slider.value = clamped;
-			if (ui_view_shown(&state.view))
-			{
-				ui_update(&state.view, BATCH_ID_WEBP_QUALITY_SLIDER);
-			}
+			sync_quality_pair(BATCH_ID_WEBP_QUALITY_SLIDER, BATCH_ID_WEBP_QUALITY_NUMBER, &state.webp_quality_slider,
+			                  &state.webp_quality_number, clamped);
 		}
 		else if (active == IW3_SAVE_JXL)
 		{
@@ -1964,11 +2087,8 @@ bool iw3_view_batch_set_control(dd_string label, dd_string value)
 			{
 				return false;
 			}
-			state.jxl_quality_slider.value = clamped;
-			if (ui_view_shown(&state.view))
-			{
-				ui_update(&state.view, BATCH_ID_JXL_QUALITY_SLIDER);
-			}
+			sync_quality_pair(BATCH_ID_JXL_QUALITY_SLIDER, BATCH_ID_JXL_QUALITY_NUMBER, &state.jxl_quality_slider,
+			                  &state.jxl_quality_number, clamped);
 		}
 		else
 		{
@@ -1976,11 +2096,8 @@ bool iw3_view_batch_set_control(dd_string label, dd_string value)
 			{
 				return false;
 			}
-			state.avif_quality_slider.value = clamped;
-			if (ui_view_shown(&state.view))
-			{
-				ui_update(&state.view, BATCH_ID_AVIF_QUALITY_SLIDER);
-			}
+			sync_quality_pair(BATCH_ID_AVIF_QUALITY_SLIDER, BATCH_ID_AVIF_QUALITY_NUMBER, &state.avif_quality_slider,
+			                  &state.avif_quality_number, clamped);
 		}
 		refresh_changes_in_place();
 		return true;
@@ -2459,11 +2576,37 @@ static uint32_t batch_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 			return UI_DONE;
 		}
 	}
-	if (e->type == UI_EV_CHANGE)
+	if (e->type == UI_EV_CHANGE || e->type == UI_EV_COMMIT)
 	{
-		if (e->id == BATCH_ID_LIMIT_EDIT || e->id == BATCH_ID_JPEG_QUALITY_SLIDER ||
-		    e->id == BATCH_ID_WEBP_QUALITY_SLIDER || e->id == BATCH_ID_JXL_QUALITY_SLIDER ||
-		    e->id == BATCH_ID_AVIF_QUALITY_SLIDER)
+		if (e->id == BATCH_ID_JPEG_QUALITY_SLIDER || e->id == BATCH_ID_JPEG_QUALITY_NUMBER)
+		{
+			sync_quality_pair(BATCH_ID_JPEG_QUALITY_SLIDER, BATCH_ID_JPEG_QUALITY_NUMBER, &state.jpeg_quality_slider,
+			                  &state.jpeg_quality_number, e->in.number);
+			refresh_changes_in_place();
+			return UI_DONE;
+		}
+		if (e->id == BATCH_ID_WEBP_QUALITY_SLIDER || e->id == BATCH_ID_WEBP_QUALITY_NUMBER)
+		{
+			sync_quality_pair(BATCH_ID_WEBP_QUALITY_SLIDER, BATCH_ID_WEBP_QUALITY_NUMBER, &state.webp_quality_slider,
+			                  &state.webp_quality_number, e->in.number);
+			refresh_changes_in_place();
+			return UI_DONE;
+		}
+		if (e->id == BATCH_ID_JXL_QUALITY_SLIDER || e->id == BATCH_ID_JXL_QUALITY_NUMBER)
+		{
+			sync_quality_pair(BATCH_ID_JXL_QUALITY_SLIDER, BATCH_ID_JXL_QUALITY_NUMBER, &state.jxl_quality_slider,
+			                  &state.jxl_quality_number, e->in.number);
+			refresh_changes_in_place();
+			return UI_DONE;
+		}
+		if (e->id == BATCH_ID_AVIF_QUALITY_SLIDER || e->id == BATCH_ID_AVIF_QUALITY_NUMBER)
+		{
+			sync_quality_pair(BATCH_ID_AVIF_QUALITY_SLIDER, BATCH_ID_AVIF_QUALITY_NUMBER, &state.avif_quality_slider,
+			                  &state.avif_quality_number, e->in.number);
+			refresh_changes_in_place();
+			return UI_DONE;
+		}
+		if (e->id == BATCH_ID_LIMIT_EDIT)
 		{
 			refresh_changes_in_place();
 			return UI_DONE;

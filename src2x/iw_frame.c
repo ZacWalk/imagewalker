@@ -335,12 +335,15 @@ bool iw_frame_open_folder(iw_wstring path)
 {
 	iw_error error;
 	memset(&error, 0, sizeof error);
-	if (iw_folder_open(&app.folder, path, &error) != IW_OK)
+	const iw_status status = iw_folder_open(&app.folder, path, &error);
+	/* The folder already open is refused without an error, as the legacy's OpenFolder refused it. */
+	if (status == IW_CANCELLED) return true;
+	if (status != IW_OK)
 	{
 		iw_arena scratch;
 		iw_arena_init_growable(&scratch, 0);
-		const size_t length = strlen(error.text);
-		iw_string utf8 = {(const uint8_t*)error.text, length};
+		const char* reason = error.text[0] != 0 ? error.text : "The folder cannot be opened.";
+		iw_string utf8 = {(const uint8_t*)reason, strlen(reason)};
 		iw_wstring text = iw_utf8_to_wide(&scratch, utf8);
 		iw_ui_message(app.ui.main, text, IW_WSTR("ImageWalker"), MB_ICONHAND | MB_OK);
 		iw_arena_free(&scratch);
@@ -405,6 +408,9 @@ static void iw_frame_save_settings(HWND main)
 {
 	app.settings.splitter_pos = iw_frame_saved_split();
 	app.settings.view_mode = iw_frame_items_mode() ? (int32_t)app.ui.mode : 0;
+	/* The folder shown is the next start's (FolderState::Save). */
+	const iw_wstring folder = iw_folder_parsing_name(&app.folder, &app.settings.strings);
+	if (folder.len > 0) app.settings.default_folder = folder;
 	for (int kind = 0; kind < IW_VIEW_COUNT; ++kind)
 	{
 		iw_view* view = app.ui.views[kind];
@@ -442,6 +448,30 @@ bool iw_frame_plan_placement(const WINDOWPLACEMENT* saved, bool has_saved, int s
 	RECT cut;
 	if (IntersectRect(&cut, &out->rcNormalPosition, &screen)) out->rcNormalPosition = cut;
 	return !IsRectEmpty(&out->rcNormalPosition);
+}
+
+RECT iw_frame_fit_work_area(RECT rect, RECT work)
+{
+	const LONG work_width = work.right - work.left;
+	const LONG work_height = work.bottom - work.top;
+	const LONG width = rect.right - rect.left < work_width ? rect.right - rect.left : work_width;
+	const LONG height = rect.bottom - rect.top < work_height ? rect.bottom - rect.top : work_height;
+	LONG left = rect.left;
+	LONG top = rect.top;
+	if (left + width > work.right) left = work.right - width;
+	if (top + height > work.bottom) top = work.bottom - height;
+	if (left < work.left) left = work.left;
+	if (top < work.top) top = work.top;
+	return (RECT){left, top, left + width, top + height};
+}
+
+/* The planned rectangle, brought onto the nearest monitor when no monitor shows any of it. */
+static void iw_frame_onto_monitor(WINDOWPLACEMENT* placement)
+{
+	if (MonitorFromRect(&placement->rcNormalPosition, MONITOR_DEFAULTTONULL) != NULL) return;
+	MONITORINFO monitor = {.cbSize = sizeof monitor};
+	if (!GetMonitorInfoW(MonitorFromRect(&placement->rcNormalPosition, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+	placement->rcNormalPosition = iw_frame_fit_work_area(placement->rcNormalPosition, monitor.rcWork);
 }
 
 static void iw_frame_screen_size(int* width, int* height)
@@ -1014,6 +1044,15 @@ static LRESULT CALLBACK iw_frame_proc(HWND hwnd, UINT message, WPARAM wparam, LP
 		app.ui.main = NULL;
 		return 0;
 
+	/* Windows may end without destroying the frame: the settings are saved now, as 1.0 saved them. */
+	case WM_ENDSESSION:
+		if (wparam && !app.testing && app.ui.main != NULL)
+		{
+			iw_frame_save_settings(hwnd);
+			iw_settings_save(&app.settings);
+		}
+		return 0;
+
 	case WM_CLOSE:
 	{
 		iw_view* view = app.ui.active;
@@ -1186,6 +1225,7 @@ iw_status iw_frame_create(const iw_args* args)
 	const bool has_saved = app.settings.placement.length == sizeof(WINDOWPLACEMENT);
 	const bool saved_rect = iw_frame_plan_placement(&app.settings.placement, has_saved, show, screen_width,
 	                                                screen_height, &placement);
+	if (saved_rect) iw_frame_onto_monitor(&placement);
 	if (app.testing) placement.showCmd = SW_HIDE;
 
 	const RECT rect = saved_rect ? placement.rcNormalPosition : (RECT){0, 0, 0, 0};

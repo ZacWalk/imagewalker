@@ -23,6 +23,7 @@
 #include "files.h"
 #include "lib64/sid_render.h"
 #include "libdesktop/platform/audio.h"
+#include "libdesktop/sys/atomic.h"
 #include "libdesktop/sys/file.h"
 #include "libdesktop/sys/listing.h"
 #include "libdesktop/sys/path.h"
@@ -252,11 +253,12 @@ static void build_avi(iw3_array* out, avi_pixel_fn* pixel)
 
 static uint32_t picture_pixel(const iw3_image* picture, int32_t x, int32_t y)
 {
-	if (picture == NULL || picture->pixels.pixels == NULL)
+	const dd_image_view view = iw3_image_view(picture);
+	if (view.pixels == NULL)
 	{
 		return 0;
 	}
-	const uint8_t* row = picture->pixels.pixels + (ptrdiff_t)y * picture->pixels.stride;
+	const uint8_t* row = view.pixels + (ptrdiff_t)y * view.stride;
 	uint32_t px = 0;
 	memcpy(&px, row + (size_t)x * 4, sizeof px);
 	return px & UINT32_C(0x00FFFFFF);
@@ -295,12 +297,12 @@ static bool av_write_bytes_cb(void* ctx, const iw3_staged_stream* stream)
 }
 
 static dd_status av_remux_staged(dd_string source, dd_string destination, dd_string ext,
-                                 const iw3_file_snapshot* expected, const iw3_av_edits* edits,
-                                 const iw3_cancel* cancel, uint32_t cancel_gen)
+                                 const iw3_file_snapshot* expected, const iw3_av_edits* edits, const iw3_cancel* cancel,
+                                 uint32_t cancel_gen)
 {
 	char tmp_buf[IW3_PATH_CAP];
-	const iw3_av_remux_result rr = iw3_av_remux_stage(source, destination, dd_slice_of(tmp_buf, sizeof tmp_buf),
-	                                                  edits, cancel, cancel_gen);
+	const iw3_av_remux_result rr = iw3_av_remux_stage(source, destination, dd_slice_of(tmp_buf, sizeof tmp_buf), edits,
+	                                                  cancel, cancel_gen);
 	if (rr.status != IW3_AV_REMUX_DONE)
 	{
 		return rr.status == IW3_AV_REMUX_CANCELLED ? DD_CANCELLED : DD_IO;
@@ -320,9 +322,8 @@ static dd_status av_remux_staged(dd_string source, dd_string destination, dd_str
 		iw3_array_free(&bytes);
 		return DD_IO;
 	}
-	const dd_status st =
-		iw3_write_staged_file(destination, expected, av_write_bytes_cb, &bytes, NULL, NULL,
-		                      dd_slice_u8_make(NULL, 0), NULL);
+	const dd_status st = iw3_write_staged_file(destination, expected, av_write_bytes_cb, &bytes, NULL, NULL,
+	                                           dd_slice_u8_make(NULL, 0), NULL);
 	iw3_array_free(&bytes);
 	return st;
 }
@@ -439,6 +440,16 @@ static bool player_playing_or_error(void* raw)
 	return st != NULL && (st->state == IW3_PLAYBACK_PLAYING || st->state == IW3_PLAYBACK_ERROR);
 }
 
+/* A host whose UI posts are refused while *ctx is set, as a full mailbox refuses them. */
+static dd_status refusing_host_queue_ui(void* ctx, const iw3_disposable_task* task, dd_view_u8 payload)
+{
+	if (sys_atomic_load_u32((const uint32_t*)ctx) != 0)
+	{
+		return DD_LIMIT;
+	}
+	return iw3_ui_post_disposable(task, payload);
+}
+
 static void count_status_cb(void* ctx, const iw3_playback_status* status)
 {
 	(void)status;
@@ -471,8 +482,7 @@ static void test_media_unavailable(dd_test* t, dd_string root, dd_string video, 
 	iw3_check(t, props.has_size && props.has_duration && props.media_error.len == 0,
 	          "file properties still report the media duration without Media Foundation");
 
-	const uint32_t img_px[4] = {UINT32_C(0xFF112233), UINT32_C(0xFF224466), UINT32_C(0xFF335577),
-	                            UINT32_C(0xFF446688)};
+	const uint32_t img_px[4] = {UINT32_C(0xFF112233), UINT32_C(0xFF224466), UINT32_C(0xFF335577), UINT32_C(0xFF446688)};
 	iw3_image* img = iw3_image_create(DD_PIXEL_BGRA8, 2, 2);
 	if (img != NULL)
 	{
@@ -480,9 +490,8 @@ static void test_media_unavailable(dd_test* t, dd_string root, dd_string video, 
 	}
 	const iw3_file_encode_params defaults = iw3_file_encode_params_default();
 	iw3_check(t,
-	          img != NULL &&
-	              iw3_save_image(img, image_path, IW3_SAVE_PNG, &defaults, true, NULL, NULL, NULL,
-	                             dd_slice_u8_make(NULL, 0)),
+	          img != NULL && iw3_save_image(img, image_path, IW3_SAVE_PNG, &defaults, true, NULL, NULL, NULL,
+	                                        dd_slice_u8_make(NULL, 0)),
 	          "PNG saving does not depend on optional Windows media components");
 	const iw3_image* decoded = iw3_load_image(image_path);
 	iw3_check(t,
@@ -544,10 +553,9 @@ static void test_media_decoder(dd_test* t, dd_string frames, dd_string audio, dd
 	iw3_media_decoder* video = iw3_media_decoder_create();
 	int64_t video_dur = 0;
 	iw3_check(t,
-	          video != NULL && iw3_media_decoder_open(video, frames, NULL, 0) &&
-	              iw3_media_decoder_has_video(video) && !iw3_media_decoder_has_audio(video) &&
-	              iw3_media_decoder_can_seek(video) && iw3_media_decoder_duration(video, &video_dur) &&
-	              video_dur == IW3_TICKS_PER_SECOND,
+	          video != NULL && iw3_media_decoder_open(video, frames, NULL, 0) && iw3_media_decoder_has_video(video) &&
+	              !iw3_media_decoder_has_audio(video) && iw3_media_decoder_can_seek(video) &&
+	              iw3_media_decoder_duration(video, &video_dur) && video_dur == IW3_TICKS_PER_SECOND,
 	          "the playback decoder opens a video without a window");
 
 	iw3_media_video_frame frame;
@@ -584,13 +592,16 @@ static void test_media_decoder(dd_test* t, dd_string frames, dd_string audio, dd
 	iw3_media_decoder_destroy(video);
 
 	iw3_media_video_reader* previews = iw3_media_video_reader_create();
-	const bool prev_open = previews != NULL && iw3_media_video_reader_open(previews, frames, NULL, 0, -1, -1);
-	const iw3_image* p55 =
-		prev_open ? iw3_media_picture_at(previews, IW3_TICKS_PER_SECOND * 55 / 100, (ld_size){8, 8}, NULL, 0) : NULL;
-	const iw3_image* p15 =
-		prev_open ? iw3_media_picture_at(previews, IW3_TICKS_PER_SECOND * 15 / 100, (ld_size){8, 8}, NULL, 0) : NULL;
-	const iw3_image* p5 =
-		prev_open ? iw3_media_picture_at(previews, IW3_TICKS_PER_SECOND * 5, (ld_size){8, 8}, NULL, 0) : NULL;
+	const bool prev_open = previews != NULL &&
+	                       iw3_media_video_reader_open(previews, frames, NULL, 0, -1, -1, (iw3_video_output){0});
+	const iw3_image* p55 = prev_open ? iw3_media_picture_at(previews, IW3_TICKS_PER_SECOND * 55 / 100, (ld_size){8, 8},
+	                                                        NULL, 0)
+	                                 : NULL;
+	const iw3_image* p15 = prev_open ? iw3_media_picture_at(previews, IW3_TICKS_PER_SECOND * 15 / 100, (ld_size){8, 8},
+	                                                        NULL, 0)
+	                                 : NULL;
+	const iw3_image* p5 = prev_open ? iw3_media_picture_at(previews, IW3_TICKS_PER_SECOND * 5, (ld_size){8, 8}, NULL, 0)
+	                                : NULL;
 	iw3_check(t,
 	          prev_open && p55 != NULL && (picture_pixel(p55, 0, 0) & 0xFFu) == 5u * 16u && p15 != NULL &&
 	              (picture_pixel(p15, 0, 0) & 0xFFu) == 1u * 16u && p5 != NULL &&
@@ -662,8 +673,7 @@ static void test_media_decoder(dd_test* t, dd_string frames, dd_string audio, dd
 	iw3_test_without_system_media_begin();
 	iw3_media_decoder* absent = iw3_media_decoder_create();
 	iw3_check(t,
-	          absent != NULL && iw3_media_decoder_open(absent, frames, NULL, 0) &&
-	              iw3_media_decoder_has_video(absent),
+	          absent != NULL && iw3_media_decoder_open(absent, frames, NULL, 0) && iw3_media_decoder_has_video(absent),
 	          "the playback decoder opens a supported video without Windows media components");
 	iw3_media_decoder_destroy(absent);
 	iw3_test_without_system_media_end();
@@ -709,8 +719,7 @@ static void test_media_playback(dd_test* t, dd_string frames, dd_string audio, d
 	};
 	const bool sought = iw3_test_wait_until(player_seek_settled, &sw, 2000);
 	st = iw3_av_player_status(player);
-	iw3_check(t, sought && st != NULL && st->state == IW3_PLAYBACK_PAUSED,
-	          "a paused seek shows the frame at its time");
+	iw3_check(t, sought && st != NULL && st->state == IW3_PLAYBACK_PAUSED, "a paused seek shows the frame at its time");
 
 	const int64_t paused_pos = st != NULL ? st->position : 0;
 	(void)iw3_test_wait_until(NULL, NULL, 150);
@@ -753,8 +762,7 @@ static void test_media_playback(dd_test* t, dd_string frames, dd_string audio, d
 	          "Play after the end starts again from the beginning");
 
 	iw3_av_player_stop(player);
-	iw3_check(t, iw3_test_wait_until(player_stopped_at_start, &w, 2000),
-	          "Stop rewinds to the first frame");
+	iw3_check(t, iw3_test_wait_until(player_stopped_at_start, &w, 2000), "Stop rewinds to the first frame");
 
 	iw3_av_open_options from = {.autoplay = false, .has_start = true, .start = IW3_TICKS_PER_SECOND * 35 / 100};
 	iw3_av_player_open(player, frames, &from);
@@ -792,14 +800,13 @@ static void test_media_playback(dd_test* t, dd_string frames, dd_string audio, d
 	{
 		const bool settled = iw3_test_wait_until(player_playing_or_error, &w, 5000);
 		st = iw3_av_player_status(player);
-		iw3_check(t,
-		          settled && st != NULL && st->state == IW3_PLAYBACK_PLAYING && !st->has_video && st->has_duration,
+		iw3_check(t, settled && st != NULL && st->state == IW3_PLAYBACK_PLAYING && !st->has_video && st->has_duration,
 		          "sound plays through the audio output");
 		if (st != NULL && (!settled || st->state != IW3_PLAYBACK_PLAYING || st->has_video || !st->has_duration))
 		{
 			char detail[384];
-			(void)snprintf(detail, sizeof detail, "Audio state %d, video %d, duration known %d: %.256s",
-			               (int)st->state, (int)st->has_video, (int)st->has_duration, st->error);
+			(void)snprintf(detail, sizeof detail, "Audio state %d, video %d, duration known %d: %.256s", (int)st->state,
+			               (int)st->has_video, (int)st->has_duration, st->error);
 			dd_test_note(t, detail);
 		}
 		w.want_state = IW3_PLAYBACK_ENDED;
@@ -831,6 +838,24 @@ static void test_media_playback(dd_test* t, dd_string frames, dd_string audio, d
 
 	iw3_av_player_close(player);
 	iw3_av_player_destroy(player);
+
+	/* Every report of a short clip is refused until it has ended: the session reports again once the mailbox takes
+	   posts, so neither its final state nor its last picture is lost. */
+	uint32_t refusing = 1;
+	const iw3_av_host refuser = {.queue_ui = refusing_host_queue_ui, .ctx = &refusing};
+	size_t refused_callbacks = 0;
+	iw3_av_player* refused = iw3_av_player_create(refuser, count_status_cb, &refused_callbacks);
+	if (refused != NULL)
+	{
+		iw3_av_player_open(refused, frames, NULL);
+		(void)iw3_test_wait_until(NULL, NULL, 1600);
+		sys_atomic_store_u32(&refusing, 0);
+		player_wait_ctx rw = {.player = refused, .want_state = IW3_PLAYBACK_ENDED, .need_picture = true};
+		iw3_check(t, iw3_test_wait_until(player_state_is, &rw, 3000),
+		          "refused playback reports are sent again, so the player still learns the clip ended and shows it");
+		iw3_av_player_close(refused);
+		iw3_av_player_destroy(refused);
+	}
 }
 
 static void test_media_edits(dd_test* t, dd_string audio, dd_string video, dd_string broken, dd_string root)
@@ -860,8 +885,7 @@ static void test_media_edits(dd_test* t, dd_string audio, dd_string video, dd_st
 	iw3_av_edit_plan_init(&info);
 	iw3_av_plan_edits(audio, iw3_cs(".wav"), &info);
 	iw3_check(t,
-	          info.readable && info.has_audio && !info.has_video && info.can_edit &&
-	              fabs(info.duration - 1.0) < 0.05,
+	          info.readable && info.has_audio && !info.has_video && info.can_edit && fabs(info.duration - 1.0) < 0.05,
 	          "FFmpeg identifies a one-second PCM input without using Windows playback");
 
 	const iw3_av_edits trim = {.end = 0.5};
@@ -871,8 +895,8 @@ static void test_media_edits(dd_test* t, dd_string audio, dd_string video, dd_st
 	iw3_av_edit_plan_init(&trimmed);
 	iw3_av_plan_edits(result_path, iw3_cs(".wav"), &trimmed);
 	uint8_t after_digest[32];
-	const bool same_orig =
-		has_orig_digest && iw3_file_digest(audio, NULL, 0, after_digest) && memcmp(orig_digest, after_digest, 32) == 0;
+	const bool same_orig = has_orig_digest && iw3_file_digest(audio, NULL, 0, after_digest) &&
+	                       memcmp(orig_digest, after_digest, 32) == 0;
 	iw3_check(t,
 	          written == DD_OK && trimmed.has_audio && trimmed.duration >= 0.45 && trimmed.duration < 0.75 && same_orig,
 	          "trim produces a shorter playable PCM copy and leaves source bytes untouched");
@@ -921,8 +945,7 @@ static void test_media_edits(dd_test* t, dd_string audio, dd_string video, dd_st
 	iw3_av_edit_plan mov_plan;
 	iw3_av_edit_plan_init(&mov_plan);
 	iw3_av_plan_edits(mov_copy, iw3_cs(".mov"), &mov_plan);
-	iw3_check(t,
-	          mov_written == DD_OK && mov_plan.has_video && moov != SIZE_MAX && mdat != SIZE_MAX && moov < mdat,
+	iw3_check(t, mov_written == DD_OK && mov_plan.has_video && moov != SIZE_MAX && mdat != SIZE_MAX && moov < mdat,
 	          "the staged movie can be reopened after the index-first rotation copy");
 	iw3_av_edit_plan_free(&mov_plan);
 	iw3_array_free(&atoms);
@@ -932,8 +955,7 @@ static void test_media_edits(dd_test* t, dd_string audio, dd_string video, dd_st
 	if (iw3_snapshot_file(result_path, &snap) && snap.exists)
 	{
 		uint8_t bak_digest[32];
-		const dd_status rep_st =
-			av_remux_staged(audio, result_path, iw3_cs(".wav"), &snap, &empty_draft, NULL, 0);
+		const dd_status rep_st = av_remux_staged(audio, result_path, iw3_cs(".wav"), &snap, &empty_draft, NULL, 0);
 		iw3_av_edit_plan rep_plan;
 		iw3_av_edit_plan_init(&rep_plan);
 		iw3_av_plan_edits(result_path, iw3_cs(".wav"), &rep_plan);
@@ -981,16 +1003,19 @@ static void check_media_draft(dd_test* t, dd_string src, dd_string dst)
 	iw3_edit_view_cancel_save();
 	(void)iw3_async_drain(128);
 	const iw3_playback_status* playback = iw3_edit_view_playback_for_tests();
-	iw3_check(t, playback != NULL && playback->volume == 0.0f && iw3_edit_view_av_edits().quarter_turns == 1 &&
-	                 iw3_edit_view_can_undo(), "cancel restores muted playback and keeps the rotated draft");
+	iw3_check(t,
+	          playback != NULL && playback->volume == 0.0f && iw3_edit_view_av_edits().quarter_turns == 1 &&
+	              iw3_edit_view_can_undo(),
+	          "cancel restores muted playback and keeps the rotated draft");
 	iw3_edit_view_undo();
 	iw3_check(t, !iw3_edit_view_has_changes(), "Undo removes the rotation");
 	iw3_check(t, iw3_edit_view_save_media_copy_for_tests(dst), "a copy starts after cancellation");
 	iw3_edit_view_trim(0.0, 0.3);
 	(void)iw3_async_drain(128);
 	sys_file_info info;
-	iw3_check(t, sys_path_info(dst, &info, NULL) == DD_OK && iw3_path_equal(iw3_edit_view_path(), src) &&
-	                 iw3_edit_view_av_edits().end == 0.3 && iw3_edit_view_can_undo() && iw3_edit_view_can_play(),
+	iw3_check(t,
+	          sys_path_info(dst, &info, NULL) == DD_OK && iw3_path_equal(iw3_edit_view_path(), src) &&
+	              iw3_edit_view_av_edits().end == 0.3 && iw3_edit_view_can_undo() && iw3_edit_view_can_play(),
 	          "a completed copy does not switch files or erase a newer trim");
 	iw3_edit_view_reset();
 	(void)iw3_async_drain(128);
@@ -1035,8 +1060,10 @@ void iw3_test_media_stage(dd_test* t)
 	}
 	const iw3_av_remux_result failed = iw3_av_remux_stage(iw3_cs(dst), iw3_cs(dst), dd_slice_of(stage, sizeof stage),
 	                                                      &edits, NULL, 0);
-	iw3_check(t, failed.status == IW3_AV_REMUX_FAILED && known && iw3_file_digest(iw3_cs(neighbour), NULL, 0, after) &&
-	                 memcmp(before, after, sizeof before) == 0, "failure leaves the existing neighbour intact");
+	iw3_check(t,
+	          failed.status == IW3_AV_REMUX_FAILED && known && iw3_file_digest(iw3_cs(neighbour), NULL, 0, after) &&
+	              memcmp(before, after, sizeof before) == 0,
+	          "failure leaves the existing neighbour intact");
 	check_media_draft(t, iw3_cs(src), iw3_cs(dst));
 	(void)sys_path_delete(iw3_cs(src), NULL);
 	(void)sys_path_delete(iw3_cs(neighbour), NULL);
@@ -1110,10 +1137,9 @@ static void test_subtitle_files(dd_test* t)
 {
 	const int64_t second = IW3_TICKS_PER_SECOND;
 	const dd_string names[11] = {
-		iw3_cs("Movie.mkv"),          iw3_cs("Movie.srt"),           iw3_cs("Movie.en.forced.srt"),
-		iw3_cs("Movie.English.vtt"),  iw3_cs("Movie.idx"),           iw3_cs("Movie.sub"),
-		iw3_cs("Movie.de.sup"),       iw3_cs("Other.srt"),           iw3_cs("Johnny.mkv"),
-		iw3_cs("Johnny.English.mkv"), iw3_cs("Johnny.English.srt"),
+		iw3_cs("Movie.mkv"),  iw3_cs("Movie.srt"),          iw3_cs("Movie.en.forced.srt"), iw3_cs("Movie.English.vtt"),
+		iw3_cs("Movie.idx"),  iw3_cs("Movie.sub"),          iw3_cs("Movie.de.sup"),        iw3_cs("Other.srt"),
+		iw3_cs("Johnny.mkv"), iw3_cs("Johnny.English.mkv"), iw3_cs("Johnny.English.srt"),
 	};
 	uint8_t (*const paths)[5][IW3_PATH_CAP] = dd_alloc(t->alloc, sizeof *paths);
 	iw3_check(t, paths != NULL, "subtitle fixture path storage is available");
@@ -1122,12 +1148,12 @@ static void test_subtitle_files(dd_test* t)
 		return;
 	}
 	const dd_string movie_p = iw3_test_fixture_path("films\\Movie.mkv", dd_slice_of((*paths)[0], IW3_PATH_CAP));
-	const dd_string exp_en_forced =
-	    iw3_test_fixture_path("films\\Movie.en.forced.srt", dd_slice_of((*paths)[1], IW3_PATH_CAP));
+	const dd_string exp_en_forced = iw3_test_fixture_path("films\\Movie.en.forced.srt",
+	                                                      dd_slice_of((*paths)[1], IW3_PATH_CAP));
 	const dd_string exp_srt = iw3_test_fixture_path("films\\Movie.srt", dd_slice_of((*paths)[2], IW3_PATH_CAP));
 	const dd_string johnny_p = iw3_test_fixture_path("films\\Johnny.mkv", dd_slice_of((*paths)[3], IW3_PATH_CAP));
-	const dd_string johnny_en_p =
-	    iw3_test_fixture_path("films\\Johnny.English.mkv", dd_slice_of((*paths)[4], IW3_PATH_CAP));
+	const dd_string johnny_en_p = iw3_test_fixture_path("films\\Johnny.English.mkv",
+	                                                    dd_slice_of((*paths)[4], IW3_PATH_CAP));
 
 	iw3_array found;
 	iw3_array_init(&found, sizeof(iw3_subtitle_offer));
@@ -1175,38 +1201,35 @@ static void test_subtitle_files(dd_test* t)
 	iw3_array_init(&unnamed_arr, sizeof(iw3_subtitle_offer));
 	(void)iw3_array_append(&unnamed_arr, dd_view_of((const uint8_t*)&unnamed, sizeof unnamed));
 
-	const iw3_subtitle_choice c_fre =
-		iw3_choose_subtitles(&offers_arr, IW3_SUBTITLE_MODE_FOREIGN, iw3_cs("eng"), iw3_cs("fre"));
-	const iw3_subtitle_choice c_eng =
-		iw3_choose_subtitles(&offers_arr, IW3_SUBTITLE_MODE_FOREIGN, iw3_cs("eng"), iw3_cs("eng"));
-	const iw3_subtitle_choice c_none =
-		iw3_choose_subtitles(&offers_arr, IW3_SUBTITLE_MODE_FOREIGN, iw3_cs("eng"), iw3_string_empty());
-	const iw3_subtitle_choice u_none =
-		iw3_choose_subtitles(&unnamed_arr, IW3_SUBTITLE_MODE_FOREIGN, iw3_cs("eng"), iw3_string_empty());
-	const iw3_subtitle_choice u_jpn =
-		iw3_choose_subtitles(&unnamed_arr, IW3_SUBTITLE_MODE_FOREIGN, iw3_cs("eng"), iw3_cs("jpn"));
+	const iw3_subtitle_choice c_fre = iw3_choose_subtitles(&offers_arr, IW3_SUBTITLE_MODE_FOREIGN, iw3_cs("eng"),
+	                                                       iw3_cs("fre"));
+	const iw3_subtitle_choice c_eng = iw3_choose_subtitles(&offers_arr, IW3_SUBTITLE_MODE_FOREIGN, iw3_cs("eng"),
+	                                                       iw3_cs("eng"));
+	const iw3_subtitle_choice c_none = iw3_choose_subtitles(&offers_arr, IW3_SUBTITLE_MODE_FOREIGN, iw3_cs("eng"),
+	                                                        iw3_string_empty());
+	const iw3_subtitle_choice u_none = iw3_choose_subtitles(&unnamed_arr, IW3_SUBTITLE_MODE_FOREIGN, iw3_cs("eng"),
+	                                                        iw3_string_empty());
+	const iw3_subtitle_choice u_jpn = iw3_choose_subtitles(&unnamed_arr, IW3_SUBTITLE_MODE_FOREIGN, iw3_cs("eng"),
+	                                                       iw3_cs("jpn"));
 	iw3_check(t,
-	          c_fre.stream == 2 && c_eng.stream == 3 && c_none.stream == 3 &&
-	              iw3_subtitle_choice_is_none(&u_none) && !iw3_subtitle_choice_is_none(&u_jpn),
+	          c_fre.stream == 2 && c_eng.stream == 3 && c_none.stream == 3 && iw3_subtitle_choice_is_none(&u_none) &&
+	              !iw3_subtitle_choice_is_none(&u_jpn),
 	          "English subtitles show by themselves for speech in another language");
 	iw3_array_free(&offers_arr);
 	iw3_array_free(&unnamed_arr);
 
 	uint8_t lbuf[64];
 	iw3_check(t,
-	          iw3_same_language(iw3_cs("en"), iw3_cs("eng")) &&
-	              iw3_same_language(iw3_cs("English"), iw3_cs("en-GB")) &&
-	              iw3_same_language(iw3_cs("pt-BR"), iw3_cs("por")) &&
-	              !iw3_same_language(iw3_cs("en"), iw3_cs("de")) &&
+	          iw3_same_language(iw3_cs("en"), iw3_cs("eng")) && iw3_same_language(iw3_cs("English"), iw3_cs("en-GB")) &&
+	              iw3_same_language(iw3_cs("pt-BR"), iw3_cs("por")) && !iw3_same_language(iw3_cs("en"), iw3_cs("de")) &&
 	              dd_string_eq(iw3_language_name(iw3_cs("fre"), dd_slice_of(lbuf, sizeof lbuf)), iw3_cs("French")) &&
 	              iw3_language_name(iw3_cs("und"), dd_slice_of(lbuf, sizeof lbuf)).len == 0,
 	          "a language's codes and its name are one language");
 
 	iw3_array cues;
 	iw3_array_init(&cues, sizeof(iw3_media_subtitle_event));
-	const char* srt_in =
-		"1\r\n00:00:01,000 --> 00:00:02,500\r\nHello <i>world</i>\r\n\r\n2\r\n"
-		"00:00:03,000 --> 00:00:04,000 X1:10\r\nSecond line\r\ncaf\xE9\r\n";
+	const char* srt_in = "1\r\n00:00:01,000 --> 00:00:02,500\r\nHello <i>world</i>\r\n\r\n2\r\n"
+						 "00:00:03,000 --> 00:00:04,000 X1:10\r\nSecond line\r\ncaf\xE9\r\n";
 	iw3_parse_subtitles(dd_view_of((const uint8_t*)srt_in, strlen(srt_in)), iw3_cs(".srt"), 25.0, &cues);
 	const iw3_media_subtitle_event* c = (const iw3_media_subtitle_event*)cues.p;
 	iw3_check(t,
@@ -1252,9 +1275,8 @@ static void test_subtitle_files(dd_test* t)
 	          "SubStation's lines keep their commas and breaks, without overrides, comments or drawings");
 
 	iw3_array_clear(&cues);
-	const char* smi_in =
-		"<SAMI><BODY>\n<SYNC Start=1000><P Class=ENCC>One<br>two\n"
-		"<SYNC Start=2500><P Class=ENCC>&nbsp;\n<SYNC Start=3000><P>Three\n</BODY></SAMI>";
+	const char* smi_in = "<SAMI><BODY>\n<SYNC Start=1000><P Class=ENCC>One<br>two\n"
+						 "<SYNC Start=2500><P Class=ENCC>&nbsp;\n<SYNC Start=3000><P>Three\n</BODY></SAMI>";
 	iw3_parse_subtitles(dd_view_of((const uint8_t*)smi_in, strlen(smi_in)), iw3_cs("smi"), 25.0, &cues);
 	c = (const iw3_media_subtitle_event*)cues.p;
 	const bool smi_ok = cues.count == 2 && c[0].start == second && c[0].end == second * 5 / 2 &&
@@ -1280,15 +1302,35 @@ void iw3_test_audio_visualizer(dd_test* t)
 	const ld_rect large = iw3_music_visualizer_band((ld_rect){10, 20, 1930, 1100});
 	const ld_rect wide = iw3_music_visualizer_band((ld_rect){0, 0, 3840, 2160});
 	const ld_rect small = iw3_music_visualizer_band((ld_rect){0, 0, 500, 300});
-	iw3_check(t, large.left + large.right == 1940 && large.top + large.bottom == 1120 &&
-	                 large.right - large.left == wide.right - wide.left && large.right - large.left < 960 &&
-	                 small.left > 0 && small.top > 0 && small.right < 500 && small.bottom < 300 &&
-	                 large.right - large.left == 2 * (small.right - small.left) &&
-	                 large.bottom - large.top == 2 * (small.bottom - small.top),
+	iw3_check(t,
+	          large.left + large.right == 1940 && large.top + large.bottom == 1120 &&
+	              large.right - large.left == wide.right - wide.left && large.right - large.left < 960 &&
+	              small.left > 0 && small.top > 0 && small.right < 500 && small.bottom < 300 &&
+	              large.right - large.left == 2 * (small.right - small.left) &&
+	              large.bottom - large.top == 2 * (small.bottom - small.top),
 	          "the spectrum grows in whole steps, centred with margins and capped on large screens");
-	iw3_check(t, iw3_music_visualizer_level(0, 0) == 0.0f && iw3_music_visualizer_level(5, 31) < 0.1f &&
-	                 iw3_music_visualizer_level(5, 0) > 0.0f && iw3_music_visualizer_level(250, 0) > 0.7f,
+	iw3_check(t,
+	          iw3_music_visualizer_level(0, 0) == 0.0f && iw3_music_visualizer_level(5, 31) < 0.1f &&
+	              iw3_music_visualizer_level(5, 0) > 0.0f && iw3_music_visualizer_level(250, 0) > 0.7f,
 	          "quiet peaks stay low across the band");
+
+	dd_arena arena;
+	dd_arena_init_growable(&arena, t->alloc, 4096);
+	draw_list list;
+	draw_recorder rec = draw_list_begin(&list, &arena);
+	const ui_paint_event paint = {.pixels = {10, 20, 1930, 1100}, .scale = 1.5f, .rec = &rec, .scratch = &arena};
+	iw3_music_visualizer_paint(NULL, &paint, true);
+	DD_EXPECT(t, draw_list_end(&rec) == DD_OK);
+	const draw_cmd_view cmds = draw_list_commands(&list);
+	if (DD_EXPECT(t, cmds.len > 0 && cmds.p[0].op == DRAW_OP_FILL_ROUNDED_RECT))
+	{
+		const ld_rect panel = cmds.p[0].p.rect.rect;
+		iw3_check(t,
+		          panel.left == large.left - 12 && panel.top == large.top - 12 && panel.right == large.right + 12 &&
+		              panel.bottom == large.bottom + 12,
+		          "the fullscreen background covers only the spectrum and its scaled padding");
+	}
+	dd_arena_free(&arena);
 
 	iw3_audio_scope* scope = dd_alloc(t->alloc, sizeof *scope);
 	if (!DD_EXPECT(t, scope != NULL))
@@ -1305,10 +1347,21 @@ void iw3_test_audio_visualizer(dd_test* t)
 	                     IW3_TICKS_PER_SECOND);
 	const int64_t before = IW3_TICKS_PER_SECOND + IW3_TICKS_PER_SECOND / 100;
 	const int64_t after = IW3_TICKS_PER_SECOND + IW3_TICKS_PER_SECOND / 50;
-	iw3_check(t, !iw3_audio_scope_step(scope, before, 0.0) && !iw3_audio_scope_step(scope, before, 0.0) &&
-	                 iw3_audio_scope_at_rest(scope), "the FFT window waits for the device clock to reach its centre");
+	iw3_check(t,
+	          !iw3_audio_scope_step(scope, before, 0.0) && !iw3_audio_scope_step(scope, before, 0.0) &&
+	              iw3_audio_scope_at_rest(scope),
+	          "the FFT window waits for the device clock to reach its centre");
 	(void)iw3_audio_scope_step(scope, after, 0.0);
 	const iw3_audio_scope_levels first = iw3_audio_scope_levels_get(scope);
+	// The full-scale tone at bin 32 must retain its Hann gain through the float FFT path.
+	const int32_t* edges = iw3_av_visualizer_frequency_scale();
+	for (size_t i = 0; i < IW3_AV_VISUALIZER_BAR_COUNT; ++i)
+	{
+		if (edges[i] <= 32 && edges[i + 1] > 32)
+		{
+			DD_EXPECT(t, scope->spectrum.target.data[0][i] == 500 && scope->spectrum.target.data[1][i] == 500);
+		}
+	}
 	(void)iw3_audio_scope_step(scope, after, 0.0);
 	const iw3_audio_scope_levels second = iw3_audio_scope_levels_get(scope);
 	iw3_check(t, !iw3_audio_scope_at_rest(scope) && memcmp(first.data, second.data, sizeof first.data) == 0,
@@ -1318,6 +1371,21 @@ void iw3_test_audio_visualizer(dd_test* t)
 		(void)iw3_audio_scope_step(scope, after + (int64_t)i * IW3_TICKS_PER_SECOND / 120, 0.0);
 	}
 	iw3_check(t, iw3_audio_scope_at_rest(scope), "the spectrum decays all the way to silence at 120 Hz");
+
+	int16_t samples[2 * IW3_AV_FFT_BUFFER_SIZE];
+	for (size_t i = 0; i < IW3_AV_FFT_BUFFER_SIZE; ++i)
+	{
+		const double phase = 6.28318530717958647692 * (double)i / (double)IW3_AV_FFT_BUFFER_SIZE;
+		samples[2 * i] = (int16_t)(16384.0 * sin(5.0 * phase));
+		samples[2 * i + 1] = (int16_t)(8192.0 * sin(480.0 * phase));
+	}
+	iw3_audio_scope_reset(scope);
+	const dd_view_i16 stereo = {samples, 2 * IW3_AV_FFT_BUFFER_SIZE};
+	DD_EXPECT(t, iw3_av_visualizer_update(&scope->spectrum, stereo, 48000, 0.0) == IW3_AV_FFT_BUFFER_SIZE);
+	(void)iw3_av_visualizer_step(&scope->spectrum, 0.02);
+	const iw3_av_visualizer_frame* target = &scope->spectrum.target;
+	DD_EXPECT(t, target->data[0][4] == 250 && target->data[1][4] == 0);
+	DD_EXPECT(t, target->data[1][31] == 125 && target->data[0][31] == 0);
 	iw3_audio_scope_free(scope);
 	dd_free(t->alloc, scope, sizeof *scope);
 }
@@ -1445,11 +1513,12 @@ void iw3_test_media(dd_test* t)
 	/* Resume positions */
 	{
 		const int64_t second = IW3_TICKS_PER_SECOND;
-		iw3_check(t,
-		          !iw3_should_resume_at(10 * second, 5 * second) && !iw3_should_resume_at(60 * second, 2 * second) &&
-		              iw3_should_resume_at(60 * second, 3 * second) && iw3_should_resume_at(60 * second, 54 * second) &&
-		              !iw3_should_resume_at(60 * second, 55 * second),
-		          "playback resumes only in what is over ten seconds long, from more than two seconds in and five before the end");
+		iw3_check(
+			t,
+			!iw3_should_resume_at(10 * second, 5 * second) && !iw3_should_resume_at(60 * second, 2 * second) &&
+				iw3_should_resume_at(60 * second, 3 * second) && iw3_should_resume_at(60 * second, 54 * second) &&
+				!iw3_should_resume_at(60 * second, 55 * second),
+			"playback resumes only in what is over ten seconds long, from more than two seconds in and five before the end");
 
 		iw3_resume_positions_reset();
 		iw3_resume_positions_remember(iw3_cs("walk.mp4"), 30 * second, 60 * second);
@@ -1490,8 +1559,7 @@ void iw3_test_media(dd_test* t)
 		              dd_string_eq(iw3_media_subtitle_text(iw3_cs("mov_text"), dd_view_of(timed, sizeof timed),
 		                                                   dd_slice_of(b3, sizeof b3)),
 		                           iw3_cs("Hello")) &&
-		              iw3_media_subtitle_text(iw3_cs("dvd_subtitle"),
-		                                      dd_view_of((const uint8_t*)dvd_s, strlen(dvd_s)),
+		              iw3_media_subtitle_text(iw3_cs("dvd_subtitle"), dd_view_of((const uint8_t*)dvd_s, strlen(dvd_s)),
 		                                      dd_slice_of(b4, sizeof b4))
 		                      .len == 0,
 		          "subtitles' text is read without its markup, and a picture subtitle is not read as text");
@@ -1596,9 +1664,8 @@ void iw3_test_media(dd_test* t)
 
 	iw3_media_probe(video, NULL, 0, &info);
 	iw3_check(t,
-	          info.error[0] == '\0' && info.has_video && info.width == 16 && info.height == 16 &&
-	              info.has_duration && info.duration == IW3_TICKS_PER_SECOND && info.frame_rate == 10.0 &&
-	              info.codec.len != 0,
+	          info.error[0] == '\0' && info.has_video && info.width == 16 && info.height == 16 && info.has_duration &&
+	              info.duration == IW3_TICKS_PER_SECOND && info.frame_rate == 10.0 && info.codec.len != 0,
 	          "AVI metadata reports dimensions, duration, frame rate and codec");
 	iw3_media_info_free(&info);
 
@@ -1647,8 +1714,7 @@ void iw3_test_media(dd_test* t)
 	(void)iw3_cancel_begin(&cancel);
 	const iw3_image* cposter = iw3_media_poster(video, 8, 8, &cancel, cgen);
 	iw3_media_probe(video, &cancel, cgen, &info);
-	iw3_check(t, !info.has_video && cposter == NULL,
-	          "cancelled metadata and poster requests do not publish results");
+	iw3_check(t, !info.has_video && cposter == NULL, "cancelled metadata and poster requests do not publish results");
 	iw3_media_info_free(&info);
 	if (cposter != NULL)
 	{
@@ -1659,8 +1725,7 @@ void iw3_test_media(dd_test* t)
 	{
 		iw3_file_snapshot now_snap;
 		memset(&now_snap, 0, sizeof now_snap);
-		iw3_check(t,
-		          has_orig && iw3_snapshot_file(video, &now_snap) && iw3_file_snapshot_eq(&original, &now_snap),
+		iw3_check(t, has_orig && iw3_snapshot_file(video, &now_snap) && iw3_file_snapshot_eq(&original, &now_snap),
 		          "probing and poster decoding never modify their source file");
 	}
 	else
@@ -1688,13 +1753,11 @@ void iw3_test_media(dd_test* t)
 	(void)iw3_array_append(&sort_arr, dd_view_of((const uint8_t*)items, sizeof items));
 	iw3_sort_items(&sort_arr, IW3_SORT_DURATION, true);
 	const iw3_folder_item* si = (const iw3_folder_item*)sort_arr.p;
-	iw3_check(t,
-	          si[0].kind == IW3_ITEM_FOLDER && si[1].duration == 10 && si[2].duration == 20 && !si[3].has_duration,
+	iw3_check(t, si[0].kind == IW3_ITEM_FOLDER && si[1].duration == 10 && si[2].duration == 20 && !si[3].has_duration,
 	          "duration sort keeps folders first and unknowns last");
 	iw3_sort_items(&sort_arr, IW3_SORT_DURATION, false);
 	si = (const iw3_folder_item*)sort_arr.p;
-	iw3_check(t,
-	          si[0].kind == IW3_ITEM_FOLDER && si[1].duration == 20 && si[2].duration == 10 && !si[3].has_duration,
+	iw3_check(t, si[0].kind == IW3_ITEM_FOLDER && si[1].duration == 20 && si[2].duration == 10 && !si[3].has_duration,
 	          "descending duration preserves missing-value policy");
 	iw3_array_free(&sort_arr);
 
@@ -1739,9 +1802,8 @@ void iw3_test_media(dd_test* t)
 		};
 		iw3_media_audio_block block;
 		iw3_media_audio_block_init(&block);
-		const bool init =
-			speech != NULL && iw3_media_decoder_open(speech, tone, NULL, 0) &&
-			iw3_media_decoder_decode_audio(speech, &fmt);
+		const bool init = speech != NULL && iw3_media_decoder_open(speech, tone, NULL, 0) &&
+		                  iw3_media_decoder_decode_audio(speech, &fmt);
 		const bool read1 = init && iw3_media_decoder_read_audio(speech, &block) == IW3_MEDIA_READ_SAMPLE;
 		bool nonzero = false;
 		if (read1)
@@ -1759,8 +1821,7 @@ void iw3_test_media(dd_test* t)
 		          "bundled decode converts compressed audio to nonzero interleaved output PCM");
 		const bool sought = init && iw3_media_decoder_seek(speech, IW3_TICKS_PER_SECOND / 2);
 		const bool read2 = sought && iw3_media_decoder_read_audio(speech, &block) == IW3_MEDIA_READ_SAMPLE;
-		iw3_check(t,
-		          read2 && block.time >= IW3_TICKS_PER_SECOND / 2 && block.time < 3 * IW3_TICKS_PER_SECOND / 4,
+		iw3_check(t, read2 && block.time >= IW3_TICKS_PER_SECOND / 2 && block.time < 3 * IW3_TICKS_PER_SECOND / 4,
 		          "seeking compressed audio drops the old resampler state and resumes at the requested time");
 		iw3_media_audio_block_free(&block);
 		iw3_media_decoder_destroy(speech);
@@ -1808,18 +1869,9 @@ static void build_sid_tune(iw3_array* out)
 	(void)iw3_array_append(out, dd_view_of(hdr, sizeof hdr));
 
 	static const uint8_t code[] = {
-		0x00, 0x10,
-		0xA9, 0x0F, 0x8D, 0x18, 0xD4,
-		0xA9, 0x45, 0x8D, 0x00, 0xD4,
-		0xA9, 0x1D, 0x8D, 0x01, 0xD4,
-		0xA9, 0x09, 0x8D, 0x05, 0xD4,
-		0xA9, 0xF0, 0x8D, 0x06, 0xD4,
-		0xA9, 0x21, 0x8D, 0x04, 0xD4,
-		0x60, 0xEA,
-		0xE6, 0xFB, 0xA5, 0xFB,
-		0xC9, 0x19, 0xD0, 0x05,
-		0xA9, 0x20, 0x8D, 0x04, 0xD4,
-		0x60,
+		0x00, 0x10, 0xA9, 0x0F, 0x8D, 0x18, 0xD4, 0xA9, 0x45, 0x8D, 0x00, 0xD4, 0xA9, 0x1D, 0x8D, 0x01,
+		0xD4, 0xA9, 0x09, 0x8D, 0x05, 0xD4, 0xA9, 0xF0, 0x8D, 0x06, 0xD4, 0xA9, 0x21, 0x8D, 0x04, 0xD4,
+		0x60, 0xEA, 0xE6, 0xFB, 0xA5, 0xFB, 0xC9, 0x19, 0xD0, 0x05, 0xA9, 0x20, 0x8D, 0x04, 0xD4, 0x60,
 	};
 	(void)iw3_array_append(out, dd_view_of(code, sizeof code));
 }
@@ -1924,6 +1976,7 @@ static bool retro_snapshot_shows(iw3_main_window_access* host, dd_test* t, const
 	{
 		return false;
 	}
+	(void)iw3_ui_test_frame(&host->ui_fx->window);
 	const ui_snapshot* snap = iw3_ui_test_snapshot(&host->ui_fx->window);
 	if (snap == NULL)
 	{
@@ -1931,8 +1984,9 @@ static bool retro_snapshot_shows(iw3_main_window_access* host, dd_test* t, const
 	}
 	bool found = false;
 	size_t n_nodes = 0;
-	const ui_snapshot_node* nodes = (const ui_snapshot_node*)dd_block_array(
-		&snap->block, snap->nodes, sizeof(ui_snapshot_node), _Alignof(ui_snapshot_node), &n_nodes);
+	const ui_snapshot_node* nodes = (const ui_snapshot_node*)dd_block_array(&snap->block, snap->nodes,
+	                                                                        sizeof(ui_snapshot_node),
+	                                                                        _Alignof(ui_snapshot_node), &n_nodes);
 	const dd_string pat = iw3_cs(needle);
 	for (size_t i = 0; i < n_nodes && !found; ++i)
 	{
@@ -1992,8 +2046,11 @@ static void check_retro_monitor_paint(dd_test* t, draw_text_cache* text, dd_stri
 	const dd_arena_mark start = dd_arena_save(&frame);
 	draw_list list;
 	draw_recorder rec = draw_list_begin(&list, &frame);
-	const ui_paint_event paint = {
-		.rec = &rec, .pixels = {0, 0, 1120, 700}, .scale = 1.0f, .text = text, .scratch = &frame};
+	const ui_paint_event paint = {.rec = &rec,
+	                              .pixels = {0, 0, 1120, 700},
+	                              .scale = 1.0f,
+	                              .text = text,
+	                              .scratch = &frame};
 	if (display.sid != NULL && sid != NULL)
 	{
 		iw3_sid_monitor_init(sid, &display, false, false);
@@ -2138,8 +2195,7 @@ void iw3_test_retro_previews(dd_test* t)
 	const iw3_item_metadata mod_details = iw3_read_metadata(song);
 	iw3_check(t,
 	          mod_info.has_audio && mod_info.has_duration && mod_info.duration > 0 &&
-	              dd_string_eq(mod_details.title, iw3_cs("ImageWalker tracker")) &&
-	              mod_details.codec.len != 0,
+	              dd_string_eq(mod_details.title, iw3_cs("ImageWalker tracker")) && mod_details.codec.len != 0,
 	          "a tracker module plays as sound, with its title and its format");
 	iw3_media_info_free(&mod_info);
 
@@ -2203,8 +2259,7 @@ void iw3_test_retro_previews(dd_test* t)
 			          "a SID tune is played, never opened for editing");
 			iw3_check(t,
 			          retro_snapshot_shows(&host, t, "ImageWalker Test Tune") &&
-			              retro_snapshot_shows(&host, t, "MOS 6581") &&
-			              retro_snapshot_shows(&host, t, "Tune 2 of 3"),
+			              retro_snapshot_shows(&host, t, "MOS 6581") && retro_snapshot_shows(&host, t, "Tune 2 of 3"),
 			          "its panel shows the tune's title, its chip and which of its tunes plays");
 
 			iw3_view_items_choose_sid_song(3);
@@ -2216,8 +2271,7 @@ void iw3_test_retro_previews(dd_test* t)
 			p = iw3_app_player();
 			iw3_check(t, mod_ok && p != NULL && iw3_av_player_status(p)->state != IW3_PLAYBACK_ERROR,
 			          "selecting a tracker module opens it in the player");
-			iw3_check(t, retro_snapshot_shows(&host, t, "ImageWalker tracker"),
-			          "its panel shows the module's title");
+			iw3_check(t, retro_snapshot_shows(&host, t, "ImageWalker tracker"), "its panel shows the module's title");
 		}
 	}
 
@@ -2237,31 +2291,19 @@ void iw3_test_retro_previews(dd_test* t)
 	iw3_check(t, iw3_test_wait_until(retro_c64_running_with_pictures, NULL, 30000),
 	          "Start runs it on a Commodore 64, whose pictures show as it makes them");
 	iw3_check(t, iw3_view_items_holding_screen(), "the screen stays on while the machine runs");
-	const bool space_taken = ui_window_input(host.ui_fx->window.w,
-	                                         &(ui_input){.kind = UI_IN_KEY_DOWN, .via = UI_VIA_KEY, .key = UI_KEY_SPACE});
-	iw3_check(t, space_taken && iw3_app_player() == NULL,
-	          "Space is the machine's fire button, not the player's");
+	const bool space_taken = ui_window_input(host.ui_fx->window.w, &(ui_input){.kind = UI_IN_KEY_DOWN,
+	                                                                           .via = UI_VIA_KEY,
+	                                                                           .key = UI_KEY_SPACE});
+	iw3_check(t, space_taken && iw3_app_player() == NULL, "Space is the machine's fire button, not the player's");
 
 	{
 		const int32_t focus = iw3_view_items_focused_index();
 		const bool muted = iw3_view_items_muted();
 		const bool auto_play = iw3_view_items_playback()->auto_play;
-		static const uint16_t keys[] = {'E',
-		                                'K',
-		                                '1',
-		                                UI_KEY_BACKSPACE,
-		                                UI_KEY_LEFT,
-		                                UI_KEY_RIGHT,
-		                                UI_KEY_UP,
-		                                UI_KEY_DOWN,
-		                                UI_KEY_HOME,
-		                                UI_KEY_END,
-		                                UI_KEY_PAGE_UP,
-		                                UI_KEY_PAGE_DOWN,
-		                                UI_KEY_F1,
-		                                UI_KEY_F1 + 6,
-		                                UI_KEY_F1 + 8,
-		                                UI_KEY_PAUSE};
+		static const uint16_t keys[] =
+			{'E',       'K',           '1',           UI_KEY_BACKSPACE, UI_KEY_LEFT,    UI_KEY_RIGHT,
+		     UI_KEY_UP, UI_KEY_DOWN,   UI_KEY_HOME,   UI_KEY_END,       UI_KEY_PAGE_UP, UI_KEY_PAGE_DOWN,
+		     UI_KEY_F1, UI_KEY_F1 + 6, UI_KEY_F1 + 8, UI_KEY_PAUSE};
 		bool taken = true;
 		for (size_t i = 0; i < sizeof keys / sizeof keys[0]; ++i)
 		{

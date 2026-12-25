@@ -14,6 +14,9 @@
 #include "av_visualizer.h"
 
 #include "libdesktop/draw/surface.h"
+#include "libdesktop/platform/image.h"
+#include "libdesktop/platform/system.h"
+#include "libdesktop/sys/settings.h"
 #include "libdesktop/sys/atomic.h"
 #include "libdesktop/sys/file.h"
 #include "libdesktop/sys/listing.h"
@@ -31,7 +34,6 @@
 enum
 {
 	IW3_FRAMES_AHEAD = 6,
-	IW3_POOLED_PICTURES = IW3_FRAMES_AHEAD + 4,
 	IW3_STATUS_INTERVAL_MS = 100,
 	IW3_IDLE_WAIT_MS = 250,
 	IW3_PRESENT_WAIT_MS = 20,
@@ -358,7 +360,8 @@ static iw3_media_read_result video_source_read(iw3_av_video_source* v, iw3_media
 {
 	if (v->bundled != NULL)
 	{
-		ld_size no_limit = {INT32_MAX, INT32_MAX};
+		/* The compositor scales resident frames; the software decoder's 1080p cap is not a playback limit. */
+		const ld_size no_limit = {INT32_MAX, INT32_MAX};
 		return iw3_media_video_reader_read(v->bundled, frame, no_limit);
 	}
 	return iw3_media_system_decoder_read_video(v->sys, frame);
@@ -421,7 +424,17 @@ typedef struct iw3_av_player_link
 	iw3_shared shared; /* IW3_SHARED_PLAYER_LINK */
 	sys_mutex mutex;
 	iw3_av_player* player;
+	uint32_t picture_posted; /* atomic: a picture post is on its way to the UI thread */
 } iw3_av_player_link;
+
+/* The session's failure, its block made with the session so the one report the player must hear needs no allocation
+   when it fails, and goes as a parcel, which no full mailbox can refuse. */
+typedef struct iw3_av_failure_parcel
+{
+	iw3_ui_parcel parcel;
+	const iw3_av_player_link* link; /* retained */
+	char message[IW3_LINE_CAP];
+} iw3_av_failure_parcel;
 
 struct iw3_av_session
 {
@@ -430,6 +443,7 @@ struct iw3_av_session
 	dd_string path; /* interned */
 	const iw3_av_player_link* link;
 	iw3_av_open_options options;
+	iw3_video_output output;
 	char output_id[128];
 	iw3_audio_scope* scope; /* owned by player */
 	iw3_av_host host;
@@ -472,8 +486,6 @@ struct iw3_av_session
 	uint64_t subtitle_generation;
 	bool file_captions;
 	iw3_array file_lines; /* iw3_media_subtitle_event */
-	iw3_image* pictures[IW3_POOLED_PICTURES];
-	size_t picture_count;
 
 	sys_mutex picture_mutex;
 	const iw3_image* picture;
@@ -481,7 +493,10 @@ struct iw3_av_session
 	uint32_t presented_gen;
 	uint32_t texture_gen;
 	draw_texture_ref last_texture_ref;
-	uint32_t picture_posted; /* atomic */
+	bool picture_retry; /* a refused picture post, retried by the presenter */
+
+	iw3_av_failure_parcel* failure; /* until sent */
+	uint32_t failure_sent;          /* atomic */
 
 	iw3_av_audio_source audio_source;
 
@@ -526,20 +541,13 @@ struct iw3_av_player
 
 typedef struct iw3_av_status_post
 {
-	const iw3_av_player_link* link;
+	const iw3_av_player_link* link; /* retained */
 	iw3_playback_status* status;
 } iw3_av_status_post;
 
-typedef struct iw3_av_failure_post
-{
-	const iw3_av_player_link* link;
-	char* message;
-	size_t size;
-} iw3_av_failure_post;
-
 typedef struct iw3_av_picture_post
 {
-	const iw3_av_player_link* link;
+	const iw3_av_player_link* link; /* retained */
 } iw3_av_picture_post;
 
 static void player_reported(iw3_av_player* player, const iw3_playback_status* status);
@@ -568,30 +576,37 @@ static void on_status_post(dd_view_u8 payload)
 	iw3_shared_release(&msg.link->shared);
 }
 
-static void on_failure_post(dd_view_u8 payload)
+static void discard_status_post(dd_view_u8 payload)
 {
-	if (payload.len != sizeof(iw3_av_failure_post))
+	if (payload.len != sizeof(iw3_av_status_post))
 	{
 		return;
 	}
-	iw3_av_failure_post msg;
+	iw3_av_status_post msg;
 	memcpy(&msg, payload.p, sizeof msg);
-	sys_mutex_lock_exclusive((sys_mutex*)(uintptr_t)&msg.link->mutex);
-	iw3_av_player* player = msg.link->player;
-	if (player != NULL && msg.message != NULL)
+	if (msg.status != NULL)
 	{
-		((iw3_av_player_link*)(uintptr_t)msg.link)->player = NULL;
-	}
-	sys_mutex_unlock_exclusive((sys_mutex*)(uintptr_t)&msg.link->mutex);
-	if (player != NULL && msg.message != NULL)
-	{
-		player_failed(player, iw3_cs(msg.message));
-	}
-	if (msg.message != NULL)
-	{
-		dd_free(iw3_alloc_process(), msg.message, msg.size);
+		dd_free(iw3_alloc_process(), msg.status, sizeof(iw3_playback_status));
 	}
 	iw3_shared_release(&msg.link->shared);
+}
+
+static const iw3_disposable_task status_post_task = {on_status_post, discard_status_post};
+
+static void on_failure_parcel(iw3_ui_parcel* parcel)
+{
+	iw3_av_failure_parcel* msg = (iw3_av_failure_parcel*)parcel;
+	iw3_av_player_link* link = (iw3_av_player_link*)(uintptr_t)msg->link;
+	sys_mutex_lock_exclusive(&link->mutex);
+	iw3_av_player* player = link->player;
+	link->player = NULL;
+	sys_mutex_unlock_exclusive(&link->mutex);
+	if (player != NULL)
+	{
+		player_failed(player, iw3_text_of(dd_view_of(msg->message, sizeof msg->message)));
+	}
+	iw3_shared_release(&link->shared);
+	dd_free(iw3_alloc_process(), msg, sizeof *msg);
 }
 
 static void on_picture_post(dd_view_u8 payload)
@@ -602,59 +617,84 @@ static void on_picture_post(dd_view_u8 payload)
 	}
 	iw3_av_picture_post msg;
 	memcpy(&msg, payload.p, sizeof msg);
-	sys_mutex_lock_exclusive((sys_mutex*)(uintptr_t)&msg.link->mutex);
-	iw3_av_player* player = msg.link->player;
+	iw3_av_player_link* link = (iw3_av_player_link*)(uintptr_t)msg.link;
+	sys_mutex_lock_exclusive(&link->mutex);
+	/* Cleared before the picture is taken, so a newer one the session shows from now on posts again. */
+	sys_atomic_store_u32(&link->picture_posted, 0);
+	iw3_av_player* player = link->player;
 	if (player != NULL)
 	{
 		player_show_picture(player);
 	}
-	sys_mutex_unlock_exclusive((sys_mutex*)(uintptr_t)&msg.link->mutex);
-	iw3_shared_release(&msg.link->shared);
+	sys_mutex_unlock_exclusive(&link->mutex);
+	iw3_shared_release(&link->shared);
 }
 
-static void session_post_status_owned(const iw3_av_session* ses, iw3_playback_status* status)
+static void discard_picture_post(dd_view_u8 payload)
+{
+	if (payload.len != sizeof(iw3_av_picture_post))
+	{
+		return;
+	}
+	iw3_av_picture_post msg;
+	memcpy(&msg, payload.p, sizeof msg);
+	iw3_av_player_link* link = (iw3_av_player_link*)(uintptr_t)msg.link;
+	sys_atomic_store_u32(&link->picture_posted, 0);
+	iw3_shared_release(&link->shared);
+}
+
+static const iw3_disposable_task picture_post_task = {on_picture_post, discard_picture_post};
+
+/* Posts a status the session owns; false when it was refused, the status then freed, for the presenter to report
+   again at its next pass. */
+static bool session_post_status_owned(const iw3_av_session* ses, iw3_playback_status* status)
 {
 	iw3_av_status_post msg;
 	msg.link = (const iw3_av_player_link*)iw3_shared_retain(&ses->link->shared);
 	msg.status = status;
-	if (iw3_av_host_queue_ui(&ses->host, on_status_post, IW3_PAYLOAD(msg)) != DD_OK)
+	if (iw3_av_host_queue_ui(&ses->host, &status_post_task, IW3_PAYLOAD(msg)) != DD_OK)
 	{
 		dd_free(iw3_alloc_process(), status, sizeof(iw3_playback_status));
 		iw3_shared_release(&msg.link->shared);
+		return false;
 	}
+	return true;
 }
 
-static void session_post_failure(const iw3_av_session* ses, dd_string error)
+/* Reports the session's first failure to its player, which shuts it down; a later one adds nothing. Any thread. */
+static void session_post_failure(iw3_av_session* ses, dd_string error)
 {
-	size_t cap = error.len + 1;
-	char* copy = (char*)dd_alloc(iw3_alloc_process(), cap);
-	if (copy == NULL)
+	if (sys_atomic_exchange_u32(&ses->failure_sent, 1) != 0)
 	{
 		return;
 	}
-	if (error.len > 0)
+	iw3_av_failure_parcel* msg = ses->failure;
+	ses->failure = NULL;
+	if (msg == NULL)
 	{
-		memcpy(copy, error.p, error.len);
+		return;
 	}
-	copy[error.len] = '\0';
-	iw3_av_failure_post msg;
-	msg.link = (const iw3_av_player_link*)iw3_shared_retain(&ses->link->shared);
-	msg.message = copy;
-	msg.size = cap;
-	if (iw3_av_host_queue_ui(&ses->host, on_failure_post, IW3_PAYLOAD(msg)) != DD_OK)
-	{
-		dd_free(iw3_alloc_process(), copy, cap);
-		iw3_shared_release(&msg.link->shared);
-	}
+	iw3_text_copy(dd_slice_of(msg->message, sizeof msg->message), error);
+	msg->link = (const iw3_av_player_link*)iw3_shared_retain(&ses->link->shared);
+	iw3_ui_post_parcel(&msg->parcel, on_failure_parcel);
 }
 
-static void session_post_picture(const iw3_av_session* ses)
+/* Under the session's mutex. A refused post is retried by the presenter at its next pass: a paused or scrubbed
+   picture may be the last the session shows. */
+static void session_post_picture_locked(iw3_av_session* ses)
 {
-	iw3_av_picture_post msg;
-	msg.link = (const iw3_av_player_link*)iw3_shared_retain(&ses->link->shared);
-	if (iw3_av_host_queue_ui(&ses->host, on_picture_post, IW3_PAYLOAD(msg)) != DD_OK)
+	iw3_av_player_link* link = (iw3_av_player_link*)(uintptr_t)ses->link;
+	if (sys_atomic_exchange_u32(&link->picture_posted, 1) != 0)
 	{
+		return;
+	}
+	iw3_av_picture_post msg;
+	msg.link = (const iw3_av_player_link*)iw3_shared_retain(&link->shared);
+	if (iw3_av_host_queue_ui(&ses->host, &picture_post_task, IW3_PAYLOAD(msg)) != DD_OK)
+	{
+		sys_atomic_store_u32(&link->picture_posted, 0);
 		iw3_shared_release(&msg.link->shared);
+		ses->picture_retry = true;
 	}
 }
 
@@ -757,34 +797,6 @@ static void session_status_locked(const iw3_av_session* ses, iw3_playback_status
 	}
 }
 
-static iw3_image* session_free_picture_locked(iw3_av_session* ses, int32_t width, int32_t height)
-{
-	for (size_t i = 0; i < ses->picture_count; ++i)
-	{
-		iw3_image* pic = ses->pictures[i];
-		if (pic != NULL && sys_atomic_load_u32(&pic->shared.refs) == 1 && pic->pixels.width == width &&
-		    pic->pixels.height == height)
-		{
-			return (iw3_image*)(uintptr_t)iw3_image_retain(pic);
-		}
-	}
-	if (width <= 0 || height <= 0)
-	{
-		return NULL;
-	}
-	iw3_image* pic = iw3_image_create(DD_PIXEL_BGRA8, width, height);
-	if (pic == NULL)
-	{
-		return NULL;
-	}
-	if (ses->picture_count < IW3_POOLED_PICTURES)
-	{
-		ses->pictures[ses->picture_count] = (iw3_image*)(uintptr_t)iw3_image_retain(pic);
-		ses->picture_count += 1;
-	}
-	return pic;
-}
-
 static bool session_wants_picture_locked(const iw3_av_session* ses)
 {
 	if (ses->video_ended)
@@ -811,10 +823,7 @@ static void session_show_locked(iw3_av_session* ses, iw3_media_video_frame* fram
 	ses->picture_gen += 1;
 	frame->picture = NULL;
 	sys_mutex_unlock_exclusive(&ses->picture_mutex);
-	if (sys_atomic_exchange_u32(&ses->picture_posted, 1) == 0)
-	{
-		session_post_picture(ses);
-	}
+	session_post_picture_locked(ses);
 }
 
 static bool session_finished_locked(const iw3_av_session* ses)
@@ -872,6 +881,11 @@ static void session_presenter_main(void* ctx)
 			return;
 		}
 		uint32_t wait_ms = ses->playing ? IW3_PRESENT_WAIT_MS : IW3_IDLE_WAIT_MS;
+		if (ses->picture_retry)
+		{
+			ses->picture_retry = false;
+			session_post_picture_locked(ses);
+		}
 		if (ses->frames.count > 0)
 		{
 			iw3_media_video_frame* front = (iw3_media_video_frame*)iw3_array_at(&ses->frames, 0);
@@ -952,10 +966,18 @@ static void session_presenter_main(void* ctx)
 			{
 				session_status_locked(ses, st);
 			}
-			sys_mutex_unlock_exclusive(&ses->mutex);
-			if (st != NULL)
+			else
 			{
-				session_post_status_owned(ses, st);
+				ses->report_now = true;
+			}
+			sys_mutex_unlock_exclusive(&ses->mutex);
+			if (st != NULL && !session_post_status_owned(ses, st))
+			{
+				/* Reported again at the next pass, after the wait: a dropped final status would leave the player
+				   showing playback that has ended. */
+				sys_mutex_lock_exclusive(&ses->mutex);
+				ses->report_now = true;
+				sys_mutex_unlock_exclusive(&ses->mutex);
 			}
 		}
 		else
@@ -1283,11 +1305,18 @@ static void session_decode_video(iw3_av_session* ses, iw3_av_video_source* video
 			continue;
 		}
 
-		iw3_media_video_frame frame;
-		memset(&frame, 0, sizeof frame);
-		frame.picture = session_free_picture_locked(ses, 0, 0);
+		/* Playing, frames are due by the clock, and the reader thins those already late; seeking, every frame
+		   before the target is late, and only the last of them need be converted. */
+		const bool on_clock = ses->playing && !ses->scrubbing && ses->target_queued && ses->presented;
+		const int64_t deadline = on_clock ? clock_now(&ses->clock) : target;
 		sys_mutex_unlock_exclusive(&ses->mutex);
 
+		iw3_media_video_frame frame;
+		memset(&frame, 0, sizeof frame);
+		if (video->bundled != NULL)
+		{
+			iw3_media_video_reader_set_deadline(video->bundled, deadline, on_clock);
+		}
 		iw3_media_read_result res = video_source_read(video, &frame);
 
 		iw3_array lines;
@@ -1513,7 +1542,7 @@ static void session_video_main(void* ctx)
 		video.bundled = iw3_media_video_reader_create();
 		if (video.bundled != NULL &&
 		    !iw3_media_video_reader_open(video.bundled, ses->path, &ses->stop_cancel, ses->stop_gen, ses->options.video,
-		                                 subtitle_file.len == 0 ? subtitle : -1))
+		                                 subtitle_file.len == 0 ? subtitle : -1, ses->output))
 		{
 			iw3_media_video_reader_destroy(video.bundled);
 			video.bundled = NULL;
@@ -1743,13 +1772,10 @@ static void session_release_fn(iw3_shared* s)
 	iw3_array_free(&ses->subtitles);
 	iw3_subtitle_events_free(&ses->rendered_subtitles);
 	iw3_array_free(&ses->file_lines);
-	for (size_t i = 0; i < ses->picture_count; ++i)
+	if (ses->failure != NULL)
 	{
-		if (ses->pictures[i] != NULL)
-		{
-			iw3_image_release(ses->pictures[i]);
-			ses->pictures[i] = NULL;
-		}
+		dd_free(iw3_alloc_process(), ses->failure, sizeof *ses->failure);
+		ses->failure = NULL;
 	}
 	if (ses->picture != NULL)
 	{
@@ -1781,6 +1807,9 @@ static iw3_av_session* session_create(dd_string path, const iw3_av_player_link* 
 	ses->path = iw3_intern(path);
 	ses->link = (const iw3_av_player_link*)iw3_shared_retain(&link->shared);
 	ses->options = *options;
+	ses->output.planar = options->planar;
+	ses->output.gpu = pf_gpu_device() != NULL && !sys_guard_suppressed(SYS_GUARD_GPU_RENDER) &&
+	                  !sys_guard_suppressed(SYS_GUARD_HW_VIDEO_DECODE);
 	ses->options.subtitle_file = iw3_intern(options->subtitle_file);
 	iw3_text_copy(dd_slice_of(ses->output_id, sizeof ses->output_id), output_id);
 	ses->scope = scope;
@@ -1796,6 +1825,14 @@ static iw3_av_session* session_create(dd_string path, const iw3_av_player_link* 
 	iw3_array_init(&ses->subtitles, sizeof(iw3_media_subtitle_event));
 	iw3_subtitle_events_init(&ses->rendered_subtitles);
 	iw3_array_init(&ses->file_lines, sizeof(iw3_media_subtitle_event));
+
+	ses->failure = (iw3_av_failure_parcel*)dd_alloc(iw3_alloc_process(), sizeof *ses->failure);
+	if (ses->failure == NULL)
+	{
+		iw3_shared_release(&ses->shared);
+		return NULL;
+	}
+	memset(ses->failure, 0, sizeof *ses->failure);
 
 	dd_error err = {0};
 	if (sys_event_init(&ses->video_wake, false, false, &err) != DD_OK ||
@@ -1970,7 +2007,6 @@ static void player_show_picture(iw3_av_player* player)
 	{
 		return;
 	}
-	sys_atomic_store_u32(&player->session->picture_posted, 0);
 	sys_mutex_lock_exclusive(&player->session->picture_mutex);
 	const iw3_image* pic = player->session->picture != NULL ? iw3_image_retain(player->session->picture) : NULL;
 	sys_mutex_unlock_exclusive(&player->session->picture_mutex);
@@ -2650,6 +2686,29 @@ uint64_t iw3_av_session_subtitles_key(const iw3_av_session* ses, double time_now
 	return key;
 }
 
+static void release_video_picture(const void* owner)
+{
+	iw3_image_release(owner);
+}
+
+dd_status iw3_av_set_video_texture(draw_textures* textures, const iw3_image* picture, draw_texture_ref* ref)
+{
+	(void)iw3_image_retain(picture);
+	if (picture != NULL && picture->video != NULL &&
+	    pf_video_surface_set_frame(textures, picture->video, picture->pixels.width, picture->pixels.height, picture,
+	                               release_video_picture, ref) == DD_OK)
+	{
+		return DD_OK;
+	}
+	const dd_status status = draw_textures_set_frame(textures, iw3_image_view(picture), picture, release_video_picture,
+	                                                 ref);
+	if (status != DD_OK)
+	{
+		iw3_image_release(picture);
+	}
+	return status;
+}
+
 bool iw3_av_session_update_texture(iw3_av_session* ses, draw_textures* textures, draw_texture_ref* tex_ref,
                                    bool* out_invalid)
 {
@@ -2675,30 +2734,19 @@ bool iw3_av_session_update_texture(iw3_av_session* ses, draw_textures* textures,
 	}
 
 	bool updated = false;
-	const dd_image_view* existing = draw_textures_get(textures, *tex_ref);
-	const bool needs_upload = existing == NULL || gen != last_gen || last_ref.index != tex_ref->index ||
+	const bool exists = draw_textures_info(textures, *tex_ref) != NULL;
+	const bool needs_upload = !exists || gen != last_gen || last_ref.index != tex_ref->index ||
 	                          last_ref.generation != tex_ref->generation;
 
 	if (needs_upload)
 	{
-		const dd_image_view view = iw3_image_view(pic);
-		bool ok = false;
-		bool created = false;
-
-		if (existing != NULL && existing->width == view.width && existing->height == view.height &&
-		    existing->format == view.format)
+		const uint32_t previous = tex_ref->generation;
+		const dd_status status = iw3_av_set_video_texture(textures, pic, tex_ref);
+		if (status != DD_OK)
 		{
-			ok = (draw_textures_replace(textures, *tex_ref, view) == DD_OK);
+			iw3_log(iw3_cs("video texture"), dd_status_name(status));
 		}
 		else
-		{
-			draw_textures_remove(textures, *tex_ref);
-			*tex_ref = (draw_texture_ref){0, 0};
-			ok = (draw_textures_put(textures, view, tex_ref) == DD_OK);
-			created = ok;
-		}
-
-		if (ok)
 		{
 			sys_mutex_lock_exclusive(&ses->mutex);
 			ses->last_frame_time = ses->scrubbing ? ses->target : clock_now(&ses->clock);
@@ -2711,7 +2759,7 @@ bool iw3_av_session_update_texture(iw3_av_session* ses, draw_textures* textures,
 
 			if (out_invalid != NULL)
 			{
-				*out_invalid = created;
+				*out_invalid = !exists || previous != tex_ref->generation;
 			}
 			updated = true;
 		}

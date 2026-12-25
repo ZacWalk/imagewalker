@@ -167,7 +167,7 @@ typedef enum iw3_c64_screen_part
 
 typedef struct iw3_c64_screen_state
 {
-	ui_framebuffer_state fb;
+	ui_picture_state fb;
 	ui_canvas_state controls;
 	struct iw3_display_state* display; /* borrowed from media view */
 	bool other_screen;

@@ -386,7 +386,7 @@ typedef struct iw3_folder_search_block
 } iw3_folder_search_block;
 
 static const ui_def iw3_folder_search_def[] = {
-	{.kind = UI_COLUMN, .children = 7, .pad = 16, .gap = 10},
+	{.kind = UI_COLUMN, .children = 7, .pad = 16, .gap = IW3_GAP_GROUP},
 	{.kind = UI_ROW, .children = 2, .flags = UI_CAPTION, .state = offsetof(iw3_folder_search_block, caption)},
 	{.kind = UI_LABEL,
      .id = IW3_FS_TITLE,
@@ -904,6 +904,24 @@ static void discard_fs_bg(dd_view_u8 payload)
 	free_extra_roots(req.extra_roots);
 }
 
+static void discard_fs_bg_res(dd_view_u8 payload)
+{
+	if (payload.len != sizeof(iw3_fs_bg_res))
+	{
+		return;
+	}
+	iw3_fs_bg_res res;
+	memcpy(&res, payload.p, sizeof res);
+	if (res.items != NULL)
+	{
+		iw3_array_free(res.items);
+		dd_free(iw3_alloc(), res.items, sizeof(iw3_array));
+	}
+}
+
+static void on_fs_bg_ui(dd_view_u8 payload);
+static const iw3_disposable_task fs_bg_ui_task = {on_fs_bg_ui, discard_fs_bg_res};
+
 static void on_fs_bg_ui(dd_view_u8 payload)
 {
 	if (payload.len != sizeof(iw3_fs_bg_res))
@@ -1026,7 +1044,7 @@ static void on_fs_bg_worker(dd_view_u8 payload)
 	}
 
 	const iw3_fs_bg_res res = {.gen = req->gen, .items = out};
-	if (iw3_ui_post(on_fs_bg_ui, IW3_PAYLOAD(res)) != DD_OK)
+	if (iw3_ui_post_disposable(&fs_bg_ui_task, IW3_PAYLOAD(res)) != DD_OK)
 	{
 		iw3_array_free(out);
 		dd_free(iw3_alloc(), out, sizeof(iw3_array));
@@ -1047,6 +1065,24 @@ typedef struct iw3_fs_live_res
 	dd_string query;
 	iw3_array* items;
 } iw3_fs_live_res;
+
+static void discard_fs_live_res(dd_view_u8 payload)
+{
+	if (payload.len != sizeof(iw3_fs_live_res))
+	{
+		return;
+	}
+	iw3_fs_live_res res;
+	memcpy(&res, payload.p, sizeof res);
+	if (res.items != NULL)
+	{
+		iw3_array_free(res.items);
+		dd_free(iw3_alloc(), res.items, sizeof(iw3_array));
+	}
+}
+
+static void on_fs_live_ui(dd_view_u8 payload);
+static const iw3_disposable_task fs_live_ui_task = {on_fs_live_ui, discard_fs_live_res};
 
 static void on_fs_live_ui(dd_view_u8 payload)
 {
@@ -1143,7 +1179,7 @@ static void on_fs_live_worker(dd_view_u8 payload)
 	}
 
 	const iw3_fs_live_res res = {.gen = req->gen, .query = req->query, .items = out};
-	if (iw3_ui_post(on_fs_live_ui, IW3_PAYLOAD(res)) != DD_OK)
+	if (iw3_ui_post_disposable(&fs_live_ui_task, IW3_PAYLOAD(res)) != DD_OK)
 	{
 		iw3_array_free(out);
 		dd_free(iw3_alloc(), out, sizeof(iw3_array));
@@ -1698,7 +1734,7 @@ typedef struct iw3_ow_block
 } iw3_ow_block;
 
 static const ui_def iw3_ow_def[] = {
-	{.kind = UI_COLUMN, .children = 7, .pad = 16, .gap = 10},
+	{.kind = UI_COLUMN, .children = 7, .pad = 16, .gap = IW3_GAP_GROUP},
 	{.kind = UI_ROW, .children = 2, .flags = UI_CAPTION, .state = offsetof(iw3_ow_block, caption)},
 	{.kind = UI_LABEL,
      .id = IW3_OW_TITLE,
@@ -2391,25 +2427,30 @@ typedef struct iw3_rename_block
 } iw3_rename_block;
 
 static const ui_def iw3_rename_def[] = {
-	{.kind = UI_COLUMN, .children = 7, .pad = 16, .gap = 8},
-	{.kind = UI_ROW, .children = 1, .flags = UI_CAPTION, .state = offsetof(iw3_rename_block, caption)},
-	{.kind = UI_BUTTON,
-     .id = IW3_RN_CAPTION_CLOSE,
-     .icon = IW3_ICON_CLOSE,
-     .text = DD_STR("Close"),
-     .flags = UI_NO_FOCUS,
-     .state = offsetof(iw3_rename_block, caption_close)},
-	{.kind = UI_ROW, .children = 2, .gap = 8, .align = UI_ALIGN_CENTRE},
-	{.kind = UI_ICON, .id = IW3_RN_ICON, .width = 24, .height = 24, .state = offsetof(iw3_rename_block, icon)},
+	{.kind = UI_COLUMN, .children = 6, .pad = 16, .gap = IW3_GAP_GROUP},
+	{.kind = UI_ROW, .children = 2, .gap = 10, .flags = UI_CAPTION, .state = offsetof(iw3_rename_block, caption)},
 	{.kind = UI_LABEL,
      .id = IW3_RN_TITLE,
      .grow = 1,
      .state = offsetof(iw3_rename_block, title),
      .buffer = offsetof(iw3_rename_block, title_buf),
      .capacity = sizeof(((iw3_rename_block*)0)->title_buf),
-     .style = UI_TEXT_HEADING},
+     .style = UI_TEXT_HEADING,
+     .flags = UI_WRAP},
+	{.kind = UI_BUTTON,
+     .id = IW3_RN_CAPTION_CLOSE,
+     .icon = IW3_ICON_CLOSE,
+     .text = DD_STR("Close"),
+     .width = 32,
+     .height = 32,
+     .style = UI_BUTTON_ICON,
+     .flags = UI_NO_FOCUS | UI_BUTTON_ICON_ONLY,
+     .state = offsetof(iw3_rename_block, caption_close)},
+	{.kind = UI_ROW, .children = 2, .gap = 8, .align = UI_ALIGN_CENTRE},
+	{.kind = UI_ICON, .id = IW3_RN_ICON, .width = 24, .height = 24, .state = offsetof(iw3_rename_block, icon)},
 	{.kind = UI_LABEL,
      .id = IW3_RN_MESSAGE,
+     .grow = 1,
      .state = offsetof(iw3_rename_block, message),
      .buffer = offsetof(iw3_rename_block, message_buf),
      .capacity = sizeof(((iw3_rename_block*)0)->message_buf),
@@ -2697,7 +2738,8 @@ enum
 	IW3_TR_TITLE = 1,
 	IW3_TR_SUMMARY,
 	IW3_TR_LIST,
-	IW3_TR_CLOSE
+	IW3_TR_CLOSE,
+	IW3_TR_CAPTION_CLOSE
 };
 
 typedef struct iw3_tr_row
@@ -2718,6 +2760,7 @@ typedef struct iw3_tr_block
 {
 	ui_view view;
 	ui_box_state caption;
+	ui_button_state caption_close;
 	ui_label_state title;
 	char title_buf[IW3_LINE_CAP];
 	ui_label_state summary;
@@ -2728,23 +2771,25 @@ typedef struct iw3_tr_block
 } iw3_tr_block;
 
 static const ui_def iw3_tr_def[] = {
-	{.kind = UI_COLUMN, .children = 4, .pad = 16, .gap = 8},
-	{.kind = UI_ROW, .children = 1, .flags = UI_CAPTION, .state = offsetof(iw3_tr_block, caption)},
-	{.kind = UI_BUTTON,
-     .id = IW3_TR_CLOSE,
-     .icon = IW3_ICON_CLOSE,
-     .text = DD_STR("Close"),
-     .min_width = 88,
-     .state = offsetof(iw3_tr_block, close_btn),
-     .buffer = offsetof(iw3_tr_block, close_buf),
-     .capacity = sizeof(((iw3_tr_block*)0)->close_buf),
-     .flags = UI_PRIMARY | UI_CANCEL},
+	{.kind = UI_COLUMN, .children = 4, .pad = 16, .gap = IW3_GAP_GROUP},
+	{.kind = UI_ROW, .children = 2, .gap = 10, .flags = UI_CAPTION, .state = offsetof(iw3_tr_block, caption)},
 	{.kind = UI_LABEL,
      .id = IW3_TR_TITLE,
+     .grow = 1,
      .state = offsetof(iw3_tr_block, title),
      .buffer = offsetof(iw3_tr_block, title_buf),
      .capacity = sizeof(((iw3_tr_block*)0)->title_buf),
-     .style = UI_TEXT_HEADING},
+     .style = UI_TEXT_HEADING,
+     .flags = UI_WRAP},
+	{.kind = UI_BUTTON,
+     .id = IW3_TR_CAPTION_CLOSE,
+     .icon = IW3_ICON_CLOSE,
+     .text = DD_STR("Close"),
+     .width = 32,
+     .height = 32,
+     .style = UI_BUTTON_ICON,
+     .flags = UI_NO_FOCUS | UI_BUTTON_ICON_ONLY,
+     .state = offsetof(iw3_tr_block, caption_close)},
 	{.kind = UI_LABEL,
      .id = IW3_TR_SUMMARY,
      .state = offsetof(iw3_tr_block, summary),
@@ -2757,6 +2802,14 @@ static const ui_def iw3_tr_def[] = {
      .grow = 1,
      .state = offsetof(iw3_tr_block, list),
      .flags = UI_BORDER | UI_FOCUSABLE},
+	{.kind = UI_ROW, .children = 1, .align = UI_JUSTIFY_CENTRE},
+	{.kind = UI_BUTTON,
+     .id = IW3_TR_CLOSE,
+     .min_width = 88,
+     .state = offsetof(iw3_tr_block, close_btn),
+     .buffer = offsetof(iw3_tr_block, close_buf),
+     .capacity = sizeof(((iw3_tr_block*)0)->close_buf),
+     .flags = UI_PRIMARY | UI_CANCEL},
 };
 
 static const ui_view transfer_report_view = {
@@ -2786,7 +2839,7 @@ static uint32_t tr_dialog_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 	switch (e->type)
 	{
 	case UI_EV_PRESS:
-		if (e->id == IW3_TR_CLOSE)
+		if (e->id == IW3_TR_CLOSE || e->id == IW3_TR_CAPTION_CLOSE)
 		{
 			ui_view_close(view);
 			return UI_DONE;

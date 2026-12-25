@@ -204,6 +204,9 @@ typedef struct iw_image
 /* An empty image with a growable arena. original_format starts as IW_PF_24, the legacy's PixelFormat default: a loader that
    sets nothing leaves the image at 24-bit. */
 void iw_image_init(iw_image* image);
+/* Gives an image built page by page the first page's size, as a loaded image has: width and height, and the stated size
+   when none is set. */
+void iw_image_size_from_pages(iw_image* image);
 /* Frees the arena: every page, palette and byte of the image. */
 void iw_image_free(iw_image* image);
 /* A deep copy of src into dst, which must be initialised, in dst's arena. */

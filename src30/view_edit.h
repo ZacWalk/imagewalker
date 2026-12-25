@@ -57,8 +57,8 @@ dd_string iw3_edit_repair_report(int32_t skipped, double ended_at, dd_slice_u8 o
 /* Returns the HDR / gain-map / bit-depth notice for the panel, or empty if 8-bit SDR. Static storage. */
 dd_string iw3_edit_photo_note(bool is_hdr, bool has_gain_map, int32_t bit_depth, dd_slice_u8 out);
 
-/* Returns the warning when saving an HDR or gain-map photo to an SDR destination format, or empty. Writes into out. */
-dd_string iw3_edit_save_loss(bool is_hdr, bool has_gain_map, dd_string destination, dd_slice_u8 out);
+/* Returns the warning when saving would narrow HDR/depth or omit the source gain map, or empty. Writes into out. */
+dd_string iw3_edit_save_loss(bool is_hdr, bool has_gain_map, int32_t bit_depth, dd_string destination, dd_slice_u8 out);
 
 /* Returns true if an unsaveable source format (e.g., HEIF with HDR/gain-map/>8-bit) should fall back to AVIF. */
 bool iw3_edit_offers_avif(dd_string source, bool is_hdr, bool has_gain_map, int32_t bit_depth);
@@ -173,6 +173,7 @@ void iw3_edit_view_prepare_for_tests(dd_string path, const iw3_image* preview);
 void iw3_edit_view_set_source_for_tests(dd_string path, const iw3_image* image);
 typedef dd_status iw3_edit_test_save_picker_fn(void* ctx, const pf_file_dialog* dialog);
 void iw3_edit_view_set_save_picker_for_tests(iw3_edit_test_save_picker_fn* fn, void* ctx);
+bool iw3_edit_view_auto_result_for_tests(bool* found, bool* current);
 bool iw3_edit_view_save_action_pending_for_tests(void);
 bool iw3_edit_view_save_to(dd_string path, bool create_backup);
 bool iw3_edit_view_offers_webp_for_tests(void);

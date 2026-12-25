@@ -156,11 +156,15 @@ enum
 	ID_EDIT_REPAIR_CHECK,
 	ID_EDIT_QUALITY_GROUP,
 	ID_EDIT_JPEG_QUALITY,
+	ID_EDIT_JPEG_QUALITY_NUMBER,
 	ID_EDIT_WEBP_QUALITY,
+	ID_EDIT_WEBP_QUALITY_NUMBER,
 	ID_EDIT_WEBP_LOSSLESS,
 	ID_EDIT_JXL_QUALITY,
+	ID_EDIT_JXL_QUALITY_NUMBER,
 	ID_EDIT_JXL_LOSSLESS,
 	ID_EDIT_AVIF_QUALITY,
+	ID_EDIT_AVIF_QUALITY_NUMBER,
 	ID_EDIT_AVIF_LOSSLESS,
 	ID_EDIT_SPLIT,
 	ID_EDIT_CARD_ICON
@@ -473,45 +477,69 @@ dd_string iw3_edit_photo_note(bool is_hdr, bool has_gain_map, int32_t bit_depth,
 		return iw3_text_copy(
 			out,
 			iw3_cs(
-				"This photo is HDR. It is shown here in standard range; use Save as to keep the HDR original intact."));
+				"This photo is HDR. It is shown here in standard range; PNG, JPEG XL and AVIF Save as keep its HDR signal."));
 	}
 	if (has_gain_map)
 	{
 		return iw3_text_copy(
-			out, iw3_cs("This photo carries an HDR gain map. Use Save as to keep the original gain map intact."));
+			out,
+			iw3_cs("This photo carries an HDR gain map. Editing keeps the base photo but not the original gain map."));
 	}
 	if (bit_depth > 8)
 	{
 		char buf[160];
-		snprintf(buf, sizeof buf, "This photo is %" PRId32 "-bit. Use Save as to keep the original bit depth intact.",
+		snprintf(buf, sizeof buf, "This photo is %" PRId32 "-bit. PNG and JPEG XL keep it; AVIF keeps up to 12 bits.",
 		         bit_depth);
 		return iw3_text_copy(out, iw3_cs(buf));
 	}
 	return (dd_string){out.p, 0};
 }
 
-dd_string iw3_edit_save_loss(bool is_hdr, bool has_gain_map, dd_string destination, dd_slice_u8 out)
+dd_string iw3_edit_save_loss(bool is_hdr, bool has_gain_map, int32_t bit_depth, dd_string destination, dd_slice_u8 out)
 {
 	if (out.p == NULL || out.len == 0)
 	{
 		return (dd_string){NULL, 0};
 	}
 	out.p[0] = 0;
-	if (!is_hdr && !has_gain_map)
+	if (!is_hdr && !has_gain_map && bit_depth <= 8)
 	{
 		return (dd_string){out.p, 0};
 	}
 	const dd_string ext = sys_path_extension(destination);
+	const bool is_png = iw3_text_ieq(ext, iw3_cs(".png"));
+	const bool is_jxl = iw3_text_ieq(ext, iw3_cs(".jxl"));
+	const bool is_avif = iw3_text_ieq(ext, iw3_cs(".avif"));
+	const bool keeps_hdr = is_png || is_jxl || is_avif;
 	char buf[256];
-	if (is_hdr)
+	if (is_hdr && !keeps_hdr)
 	{
 		snprintf(buf, sizeof buf, "%.*s files saved here will be standard range (SDR), discarding HDR. Save it anyway?",
 		         (int)ext.len, (const char*)ext.p);
 	}
-	else
+	else if (has_gain_map)
 	{
 		snprintf(buf, sizeof buf, "%.*s files saved here will not keep the original HDR gain map. Save it anyway?",
 		         (int)ext.len, (const char*)ext.p);
+	}
+	else if (bit_depth > 8 && (!keeps_hdr || (is_avif && bit_depth > 12)))
+	{
+		if (is_avif)
+		{
+			snprintf(buf, sizeof buf,
+			         "AVIF writes at most 12 bits; this %" PRId32 "-bit photo will be reduced. Save it anyway?",
+			         bit_depth);
+		}
+		else
+		{
+			snprintf(buf, sizeof buf,
+			         "%.*s files saved here will round the %" PRId32 "-bit photo to 8 bits. Save it anyway?",
+			         (int)ext.len, (const char*)ext.p, bit_depth);
+		}
+	}
+	else
+	{
+		return (dd_string){out.p, 0};
 	}
 	return iw3_text_copy(out, iw3_cs(buf));
 }
@@ -814,11 +842,15 @@ typedef struct iw3_edit_view_block
 	ui_check_state repair_check;
 	ui_box_state quality_group;
 	ui_slider_state jpeg_quality_slider;
+	ui_number_state jpeg_quality_number;
 	ui_slider_state webp_quality_slider;
+	ui_number_state webp_quality_number;
 	ui_check_state webp_lossless_check;
 	ui_slider_state jxl_quality_slider;
+	ui_number_state jxl_quality_number;
 	ui_check_state jxl_lossless_check;
 	ui_slider_state avif_quality_slider;
+	ui_number_state avif_quality_number;
 	ui_check_state avif_lossless_check;
 	ui_label_state static_labels[21];
 } iw3_edit_view_block;
@@ -917,6 +949,7 @@ typedef struct iw3_edit_view_module
 	bool media_repair;
 	int32_t unmuted_volume;
 	int32_t scrubber_drag; /* 0: none, 1: start, 2: end, 3: playhead */
+	float scrubber_grab;
 	int64_t media_position_ticks;
 	int64_t media_drag_ticks;
 	bool resume_after_drag;
@@ -944,6 +977,9 @@ typedef struct iw3_edit_view_module
 /* Defined, with its view's definition, after it. */
 static iw3_edit_view_module g_edit;
 static uint64_t s_edit_request_id;
+static bool s_auto_result_seen;
+static bool s_auto_result_found;
+static bool s_auto_result_current;
 
 /* Forward declarations */
 static void edit_load_photo(void);
@@ -1416,11 +1452,15 @@ static void edit_update_panel_visibility(void)
 		ui_enable(&b->view, ID_EDIT_GEO_GROUP, interactive);
 		ui_enable(&b->view, ID_EDIT_COLOR_GROUP, interactive);
 		ui_enable(&b->view, ID_EDIT_JPEG_QUALITY, interactive);
+		ui_enable(&b->view, ID_EDIT_JPEG_QUALITY_NUMBER, interactive);
 		ui_enable(&b->view, ID_EDIT_WEBP_QUALITY, interactive && !g_edit.webp_lossless);
+		ui_enable(&b->view, ID_EDIT_WEBP_QUALITY_NUMBER, interactive && !g_edit.webp_lossless);
 		ui_enable(&b->view, ID_EDIT_WEBP_LOSSLESS, interactive);
 		ui_enable(&b->view, ID_EDIT_JXL_QUALITY, interactive && !g_edit.jxl_lossless);
+		ui_enable(&b->view, ID_EDIT_JXL_QUALITY_NUMBER, interactive && !g_edit.jxl_lossless);
 		ui_enable(&b->view, ID_EDIT_JXL_LOSSLESS, interactive);
 		ui_enable(&b->view, ID_EDIT_AVIF_QUALITY, interactive && !g_edit.avif_lossless);
+		ui_enable(&b->view, ID_EDIT_AVIF_QUALITY_NUMBER, interactive && !g_edit.avif_lossless);
 		ui_enable(&b->view, ID_EDIT_AVIF_LOSSLESS, interactive);
 	}
 	else if (av_edit)
@@ -1444,7 +1484,7 @@ static void edit_populate_controls(void)
 	edit_ensure_init();
 	iw3_edit_view_block* b = &g_edit.block;
 	const iw3_settings* st = iw3_setting();
-	g_edit.jpeg_quality = clamp_i32(st->edit.jpeg_quality > 0 ? st->edit.jpeg_quality : 90, 10, 100);
+	g_edit.jpeg_quality = clamp_i32(st->edit.jpeg_quality > 0 ? st->edit.jpeg_quality : 90, 1, 100);
 	g_edit.webp_quality = clamp_i32(st->edit.webp_quality > 0 ? st->edit.webp_quality : 90, 1, 100);
 	g_edit.webp_lossless = st->edit.webp_lossless;
 	g_edit.jxl_quality = clamp_i32(st->edit.jxl_quality > 0 ? st->edit.jxl_quality : 90, 1, 100);
@@ -1465,11 +1505,15 @@ static void edit_populate_controls(void)
 	b->index_first_check.value = g_edit.media_index_first ? UI_CHECK_ON : UI_CHECK_OFF;
 	b->repair_check.value = g_edit.media_repair ? UI_CHECK_ON : UI_CHECK_OFF;
 	b->jpeg_quality_slider.value = (double)g_edit.jpeg_quality;
+	b->jpeg_quality_number.value = (double)g_edit.jpeg_quality;
 	b->webp_quality_slider.value = (double)g_edit.webp_quality;
+	b->webp_quality_number.value = (double)g_edit.webp_quality;
 	b->webp_lossless_check.value = g_edit.webp_lossless ? UI_CHECK_ON : UI_CHECK_OFF;
 	b->jxl_quality_slider.value = (double)g_edit.jxl_quality;
+	b->jxl_quality_number.value = (double)g_edit.jxl_quality;
 	b->jxl_lossless_check.value = g_edit.jxl_lossless ? UI_CHECK_ON : UI_CHECK_OFF;
 	b->avif_quality_slider.value = (double)g_edit.avif_quality;
+	b->avif_quality_number.value = (double)g_edit.avif_quality;
 	b->avif_lossless_check.value = g_edit.avif_lossless ? UI_CHECK_ON : UI_CHECK_OFF;
 
 	edit_update_hdr_notice();
@@ -1478,6 +1522,15 @@ static void edit_populate_controls(void)
 	{
 		ui_update_view(&b->view);
 	}
+}
+
+static void edit_sync_quality(uint32_t slider_id, uint32_t number_id, ui_slider_state* slider, ui_number_state* number,
+                              int32_t value)
+{
+	slider->value = (double)value;
+	number->value = (double)value;
+	ui_update(&g_edit.block.view, slider_id);
+	ui_update(&g_edit.block.view, number_id);
 }
 
 static void edit_persist_options(void)
@@ -1622,12 +1675,34 @@ typedef struct iw3_edit_photo_load_task
 	int32_t bit_depth;
 } iw3_edit_photo_load_task;
 
+/* Releases the heap task a disposable UI post carried when the post is dropped unrun. */
+static void discard_task_block(dd_view_u8 payload, iw3_block_release_fn* release)
+{
+	void* block = NULL;
+	if (payload.len == sizeof block)
+	{
+		memcpy(&block, payload.p, sizeof block);
+	}
+	if (block != NULL)
+	{
+		release(block);
+	}
+}
+
 static void free_photo_load(void* block)
 {
 	iw3_edit_photo_load_task* task = block;
 	iw3_image_release(task->decoded);
 	dd_free(iw3_alloc(), task, sizeof *task);
 }
+
+static void discard_photo_load(dd_view_u8 payload)
+{
+	discard_task_block(payload, free_photo_load);
+}
+
+static void edit_photo_load_ui(dd_view_u8 payload);
+static const iw3_disposable_task photo_load_ui_task = {edit_photo_load_ui, discard_photo_load};
 
 static void edit_photo_load_ui(dd_view_u8 payload)
 {
@@ -1679,7 +1754,7 @@ static void edit_photo_load_worker(void* block)
 	{
 		task->has_snapshot = true;
 		edit_scan_signal(task->path, &task->hdr, &task->gain_map, &task->bit_depth);
-		task->decoded = iw3_load_image_for_area(task->path, IW3_EDIT_PREVIEW_LIMIT, IW3_EDIT_PREVIEW_LIMIT);
+		task->decoded = iw3_load_shown_image(task->path, IW3_EDIT_PREVIEW_LIMIT, IW3_EDIT_PREVIEW_LIMIT);
 		if (edit_valid_image(task->decoded))
 		{
 			task->has_digest = iw3_file_digest(task->path, NULL, 0, task->digest);
@@ -1691,7 +1766,7 @@ static void edit_photo_load_worker(void* block)
 		}
 	}
 
-	if (iw3_ui_post(edit_photo_load_ui, IW3_PAYLOAD(task)) != DD_OK)
+	if (iw3_ui_post_disposable(&photo_load_ui_task, IW3_PAYLOAD(task)) != DD_OK)
 	{
 		free_photo_load(task);
 	}
@@ -1775,6 +1850,14 @@ static void free_strip_thumb(void* block)
 	dd_free(iw3_alloc(), task, sizeof *task);
 }
 
+static void discard_strip_thumb(dd_view_u8 payload)
+{
+	discard_task_block(payload, free_strip_thumb);
+}
+
+static void edit_strip_thumb_ui(dd_view_u8 payload);
+static const iw3_disposable_task strip_thumb_ui_task = {edit_strip_thumb_ui, discard_strip_thumb};
+
 static void edit_strip_thumb_ui(dd_view_u8 payload)
 {
 	if (payload.len != sizeof(iw3_strip_thumb_task*))
@@ -1805,7 +1888,7 @@ static void edit_strip_thumb_worker(void* block)
 
 	task->image = iw3_load_thumbnail(task->path, IW3_EDIT_STRIP_PICTURE, IW3_EDIT_STRIP_PICTURE);
 
-	if (iw3_ui_post(edit_strip_thumb_ui, IW3_PAYLOAD(task)) != DD_OK)
+	if (iw3_ui_post_disposable(&strip_thumb_ui_task, IW3_PAYLOAD(task)) != DD_OK)
 	{
 		free_strip_thumb(task);
 	}
@@ -1862,6 +1945,14 @@ static void free_media_inspection(void* block)
 	dd_free(iw3_alloc(), task, sizeof *task);
 }
 
+static void discard_media_inspect(dd_view_u8 payload)
+{
+	discard_task_block(payload, free_media_inspection);
+}
+
+static void edit_media_inspect_ui(dd_view_u8 payload);
+static const iw3_disposable_task media_inspect_ui_task = {edit_media_inspect_ui, discard_media_inspect};
+
 static void edit_media_inspect_ui(dd_view_u8 payload)
 {
 	if (payload.len != sizeof(iw3_media_inspect_task*))
@@ -1911,7 +2002,7 @@ static void edit_media_inspect_worker(void* block)
 		}
 	}
 
-	if (iw3_ui_post(edit_media_inspect_ui, IW3_PAYLOAD(task)) != DD_OK)
+	if (iw3_ui_post_disposable(&media_inspect_ui_task, IW3_PAYLOAD(task)) != DD_OK)
 	{
 		free_media_inspection(task);
 	}
@@ -2020,14 +2111,9 @@ static void edit_av_on_picture(void* ctx, const iw3_image* picture, uint32_t gen
 	{
 		return;
 	}
-	draw_textures* const textures = iw3_items_textures();
-	if (generation != g_edit.video_frame_gen && textures != NULL)
+	if (generation != g_edit.video_frame_gen && iw3_items_put_video_frame(&g_edit.video_texture, picture) == DD_OK)
 	{
-		edit_release_tex(&g_edit.video_texture);
-		if (draw_textures_put(textures, iw3_image_view(picture), &g_edit.video_texture) == DD_OK)
-		{
-			g_edit.video_frame_gen = generation;
-		}
+		g_edit.video_frame_gen = generation;
 	}
 	if (ui_view_shown(&g_edit.block.view))
 	{
@@ -2041,10 +2127,10 @@ static void edit_av_invalidate_host(void* ctx, uint32_t invalid)
 	iw3_frame_invalidate_view(invalid);
 }
 
-static dd_status edit_av_queue_ui_host(void* ctx, iw3_task_fn* fn, dd_view_u8 payload)
+static dd_status edit_av_queue_ui_host(void* ctx, const iw3_disposable_task* task, dd_view_u8 payload)
 {
 	(void)ctx;
-	return iw3_ui_post(fn, payload);
+	return iw3_ui_post_disposable(task, payload);
 }
 
 static void edit_start_playback(void)
@@ -2427,6 +2513,14 @@ static void edit_apply_save_result(iw3_edit_save_task* task)
 	dd_free(iw3_alloc(), task, sizeof *task);
 }
 
+static void discard_save(dd_view_u8 payload)
+{
+	discard_task_block(payload, free_edit_save);
+}
+
+static void edit_save_ui(dd_view_u8 payload);
+static const iw3_disposable_task edit_save_ui_task = {edit_save_ui, discard_save};
+
 static void edit_save_ui(dd_view_u8 payload)
 {
 	if (payload.len == sizeof(iw3_edit_save_task*))
@@ -2441,6 +2535,49 @@ static void edit_save_ui_after_refusal(iw3_ui_parcel* parcel)
 {
 	iw3_edit_save_task* task = (iw3_edit_save_task*)parcel;
 	edit_apply_save_result(task);
+}
+
+static bool edit_prepare_photo_output(iw3_image** image, iw3_image_save_format format, const iw3_picture_signal* signal)
+{
+	if (image == NULL || *image == NULL || (format != IW3_SAVE_JPEG && format != IW3_SAVE_WEBP) ||
+	    !draw_pixel_is_wide((*image)->pixels.format))
+	{
+		return image != NULL && *image != NULL;
+	}
+
+	const dd_image_view source = iw3_image_view(*image);
+	const dd_pixel_format output_format = draw_pixel_has_alpha(source.format) ? DD_PIXEL_BGRA8 : DD_PIXEL_BGRX8;
+	iw3_image* output = iw3_image_create(output_format, source.width, source.height);
+	if (output == NULL)
+	{
+		return false;
+	}
+	output->orientation = (*image)->orientation;
+	output->limited_range = (*image)->limited_range;
+	output->timestamp = (*image)->timestamp;
+
+	bool ok = false;
+	if (signal != NULL && signal->has_hdr)
+	{
+		dd_arena scratch;
+		dd_arena_init_growable(&scratch, iw3_alloc(), 0);
+		dd_error error;
+		memset(&error, 0, sizeof error);
+		ok = lf_map_hdr_to_sdr(&source, &signal->hdr, &scratch, output->pixels, &error) == DD_OK;
+		dd_arena_free(&scratch);
+	}
+	else
+	{
+		ok = draw_surface_to_8_bit(source, output->pixels) == DD_OK;
+	}
+	if (!ok)
+	{
+		iw3_image_release(output);
+		return false;
+	}
+	iw3_image_release(*image);
+	*image = output;
+	return true;
 }
 
 static void edit_run_photo_save(iw3_edit_save_task* task)
@@ -2459,20 +2596,50 @@ static void edit_run_photo_save(iw3_edit_save_task* task)
 	{
 		return;
 	}
-	const iw3_image* full = iw3_load_image(src);
-	if (!edit_valid_image(full))
+	iw3_picture_signal signal;
+	iw3_picture_signal_init(&signal);
+	const iw3_image* full = iw3_load_image_for_edit(src, &signal);
+	if (!edit_valid_image(full) || signal.narrowed || signal.tone_mapped)
 	{
 		iw3_text_copy(dd_slice_of(task->error, sizeof task->error),
 		              iw3_cs("The full-resolution photo could not be decoded. Nothing was saved."));
+		iw3_image_release(full);
+		iw3_picture_signal_free(&signal);
 		return;
 	}
-	iw3_image* rendered = iw3_apply_image_edits(full, &task->photo_edits, true);
+	iw3_array profile;
+	iw3_array_init(&profile, 1);
+	const dd_status profile_status = iw3_read_colour_profile_bytes(src, &profile);
+	iw3_image* rendered = profile_status == DD_OK ? iw3_apply_image_edits(full, &task->photo_edits, true,
+	                                                                      signal.has_hdr ? &signal.hdr : NULL,
+	                                                                      dd_view_u8_make(profile.p, profile.count))
+	                                              : NULL;
+	iw3_array_free(&profile);
 	if (!edit_valid_image(rendered))
 	{
 		iw3_text_copy(dd_slice_of(task->error, sizeof task->error),
-		              iw3_cs("These edits leave no usable image. Adjust or reset the geometry."));
+		              profile_status == DD_OK
+		                  ? iw3_cs("These edits leave no usable image. Adjust or reset the geometry.")
+		                  : iw3_cs("The source colour profile could not be read. Nothing was saved."));
 		iw3_image_release(full);
+		iw3_picture_signal_free(&signal);
 		return;
+	}
+	task->encode_params.has_hdr = signal.has_hdr;
+	task->encode_params.hdr = signal.hdr;
+	if (!edit_prepare_photo_output(&rendered, task->save_format, &signal))
+	{
+		iw3_text_copy(
+			dd_slice_of(task->error, sizeof task->error),
+			iw3_cs("The edited HDR or high-depth photo could not be prepared in this format. Nothing was saved."));
+		iw3_image_release(rendered);
+		iw3_image_release(full);
+		iw3_picture_signal_free(&signal);
+		return;
+	}
+	if (draw_pixel_is_packed(rendered->pixels.format))
+	{
+		task->encode_params.has_hdr = false;
 	}
 	iw3_undo_history* undo_hist = iw3_undo_history_instance();
 	iw3_undo_batch* journal = undo_hist != NULL ? iw3_undo_history_begin(undo_hist, iw3_cs("Photo Edit")) : NULL;
@@ -2523,6 +2690,7 @@ static void edit_run_photo_save(iw3_edit_save_task* task)
 	}
 	iw3_image_release(rendered);
 	iw3_image_release(full);
+	iw3_picture_signal_free(&signal);
 }
 
 static void edit_save_worker(void* block)
@@ -2621,7 +2789,7 @@ static void edit_save_worker(void* block)
 		edit_run_photo_save(task);
 	}
 
-	if (iw3_ui_post(edit_save_ui, IW3_PAYLOAD(task)) != DD_OK)
+	if (iw3_ui_post_disposable(&edit_save_ui_task, IW3_PAYLOAD(task)) != DD_OK)
 	{
 		task->delivery_refused = true;
 		iw3_ui_post_parcel(&task->completion, edit_save_ui_after_refusal);
@@ -2690,6 +2858,7 @@ static bool edit_init_photo_save_task(iw3_edit_save_task* task, dd_string dst, b
 	task->photo_edits = g_edit.edits;
 	task->save_format = save_fmt;
 	task->encode_params = iw3_file_encode_params_default();
+	task->encode_params.bit_depth = g_edit.source_bit_depth >= 12 ? 12 : 10;
 	task->encode_params.carry = IW3_CARRY_ALL;
 	task->encode_params.metadata_source = iw3_cs(task->src_path);
 	switch (save_fmt)
@@ -3367,6 +3536,9 @@ void iw3_edit_view_rotate_anticlockwise(void)
 		const ld_rect c = iw3_effective_crop(edit_original_size(), &g_edit.edits);
 		g_edit.edits.crop = rect_xywh(c.top, sz.width - c.right, rect_h(c), rect_w(c));
 	}
+	const int32_t horizontal = g_edit.edits.perspective_horizontal;
+	g_edit.edits.perspective_horizontal = g_edit.edits.perspective_vertical;
+	g_edit.edits.perspective_vertical = -horizontal;
 	g_edit.edits.rotation = (g_edit.edits.rotation + 3) % 4;
 	g_edit.perspective_handles = false;
 	edit_commit_photo_change(&prev, 0);
@@ -3396,6 +3568,9 @@ void iw3_edit_view_rotate_clockwise(void)
 		const ld_rect c = iw3_effective_crop(edit_original_size(), &g_edit.edits);
 		g_edit.edits.crop = rect_xywh(sz.height - c.bottom, c.left, rect_h(c), rect_w(c));
 	}
+	const int32_t horizontal = g_edit.edits.perspective_horizontal;
+	g_edit.edits.perspective_horizontal = -g_edit.edits.perspective_vertical;
+	g_edit.edits.perspective_vertical = horizontal;
 	g_edit.edits.rotation = (g_edit.edits.rotation + 1) % 4;
 	g_edit.perspective_handles = false;
 	edit_commit_photo_change(&prev, 0);
@@ -3435,82 +3610,194 @@ void iw3_edit_view_color_reset(void)
 	edit_commit_photo_change(&prev, 0);
 }
 
-void iw3_edit_view_auto_color(void)
+typedef enum iw3_edit_auto_kind
+{
+	IW3_EDIT_AUTO_COLOR = 0,
+	IW3_EDIT_AUTO_STRAIGHTEN,
+	IW3_EDIT_AUTO_DOCUMENT
+} iw3_edit_auto_kind;
+
+typedef struct iw3_edit_auto_task
+{
+	iw3_edit_auto_kind kind;
+	const iw3_image* source;
+	iw3_image_edits geometry;
+	iw3_image_edits result;
+	iw3_quad corners;
+	ld_size original_size;
+	iw3_photo_edit_version version;
+	bool found;
+	bool oversized;
+} iw3_edit_auto_task;
+
+static void edit_free_auto(void* block)
+{
+	iw3_edit_auto_task* task = block;
+	iw3_image_release(task->source);
+	dd_free(iw3_alloc(), task, sizeof *task);
+}
+
+static void edit_auto_ui(dd_view_u8 payload);
+
+static void edit_discard_auto(dd_view_u8 payload)
+{
+	discard_task_block(payload, edit_free_auto);
+}
+
+static const iw3_disposable_task edit_auto_ui_task = {edit_auto_ui, edit_discard_auto};
+
+static void edit_auto_ui(dd_view_u8 payload)
+{
+	if (payload.len != sizeof(iw3_edit_auto_task*))
+	{
+		return;
+	}
+	iw3_edit_auto_task* task = NULL;
+	memcpy(&task, payload.p, sizeof task);
+	const bool current = edit_photo_version_current(task->version);
+	s_auto_result_seen = true;
+	s_auto_result_found = task->found;
+	s_auto_result_current = current;
+	if (current)
+	{
+		if (!task->found)
+		{
+			switch (task->kind)
+			{
+			case IW3_EDIT_AUTO_COLOR:
+				edit_set_status(iw3_cs("This photo has no visible pixels to adjust automatically."));
+				break;
+			case IW3_EDIT_AUTO_STRAIGHTEN:
+				edit_set_status(iw3_cs("This photo has too few straight edges to straighten automatically."));
+				break;
+			case IW3_EDIT_AUTO_DOCUMENT:
+				edit_set_status(
+					task->oversized
+						? iw3_cs(
+							  "The detected perspective exceeds the supported image size. Adjust the corners manually.")
+						: iw3_cs(
+							  "No document detected. A complete, contrasting four-sided page is required; adjust perspective corners manually."));
+				break;
+			}
+		}
+		else
+		{
+			const iw3_image_edits previous = g_edit.edits;
+			switch (task->kind)
+			{
+			case IW3_EDIT_AUTO_COLOR:
+			case IW3_EDIT_AUTO_STRAIGHTEN: g_edit.edits = task->result; break;
+			case IW3_EDIT_AUTO_DOCUMENT:
+				g_edit.edits.has_perspective = true;
+				g_edit.edits.perspective = task->corners;
+				g_edit.edits.perspective_horizontal = 0;
+				g_edit.edits.perspective_vertical = 0;
+				g_edit.edits.crop = (ld_rect){0, 0, 0, 0};
+				g_edit.edits.straighten = 0;
+				g_edit.perspective_handles = true;
+				g_edit.show_result = false;
+				break;
+			}
+			edit_commit_photo_change(&previous, 0);
+		}
+	}
+	edit_free_auto(task);
+}
+
+static void edit_auto_worker(void* block)
+{
+	iw3_edit_auto_task* task = block;
+	switch (task->kind)
+	{
+	case IW3_EDIT_AUTO_COLOR: task->found = iw3_auto_color(task->source, &task->result); break;
+	case IW3_EDIT_AUTO_STRAIGHTEN:
+	{
+		iw3_image* current = iw3_apply_image_edits(task->source, &task->geometry, true, NULL, iw3_bytes_empty());
+		task->found = current != NULL && iw3_auto_straighten(current, &task->result);
+		iw3_image_release(current);
+		break;
+	}
+	case IW3_EDIT_AUTO_DOCUMENT:
+	{
+		task->found = iw3_detect_document(task->source, &task->corners);
+		if (task->found)
+		{
+			const ld_size size = iw3_perspective_size(task->original_size, task->corners);
+			task->found = size.width >= 2 && size.height >= 2;
+			task->oversized = !task->found;
+		}
+		break;
+	}
+	}
+	if (iw3_ui_post_disposable(&edit_auto_ui_task, IW3_PAYLOAD(task)) != DD_OK)
+	{
+		edit_free_auto(task);
+	}
+}
+
+static void edit_queue_auto(iw3_edit_auto_kind kind)
 {
 	if (!iw3_edit_view_is_photo())
 	{
 		return;
 	}
-	const iw3_image_edits prev = g_edit.edits;
-	if (!iw3_auto_color(g_edit.source, &g_edit.edits))
+	const iw3_image* source = edit_valid_image(g_edit.preview_source.image) ? g_edit.preview_source.image
+	                                                                        : g_edit.source;
+	iw3_edit_auto_task* task = dd_alloc(iw3_alloc(), sizeof *task);
+	if (task == NULL)
 	{
-		edit_set_status(iw3_cs("This photo has no visible pixels to adjust automatically."));
+		edit_set_status(iw3_cs("Automatic adjustment could not be started. The draft has been kept."));
 		return;
 	}
-	edit_commit_photo_change(&prev, 0);
+	memset(task, 0, sizeof *task);
+	task->kind = kind;
+	s_auto_result_seen = false;
+	task->source = iw3_image_retain(source);
+	task->result = g_edit.edits;
+	task->geometry = source == g_edit.source ? g_edit.edits
+	                                         : iw3_scaled_edits(&g_edit.edits, edit_original_size(),
+	                                                            (ld_size){source->pixels.width, source->pixels.height});
+	task->original_size = edit_original_size();
+	task->version = edit_photo_version();
+	task->geometry.straighten = 0;
+	task->geometry.crop = (ld_rect){0, 0, 0, 0};
+	iw3_image_edits_reset_color(&task->geometry);
+	edit_set_status(kind == IW3_EDIT_AUTO_COLOR
+	                    ? iw3_cs("Analyzing colour...")
+	                    : (kind == IW3_EDIT_AUTO_STRAIGHTEN ? iw3_cs("Looking for straight edges...")
+	                                                        : iw3_cs("Looking for a document...")));
+	if (iw3_async_post_owned(IW3_QUEUE_IMAGE, edit_auto_worker, task, edit_free_auto) != DD_OK)
+	{
+		edit_set_status(iw3_cs("The image worker is unavailable. The draft has been kept."));
+	}
+}
+
+void iw3_edit_view_auto_color(void)
+{
+	edit_queue_auto(IW3_EDIT_AUTO_COLOR);
 }
 
 void iw3_edit_view_auto_straighten(void)
 {
-	if (!iw3_edit_view_is_photo())
-	{
-		return;
-	}
-	const iw3_image_edits prev = g_edit.edits;
-	iw3_image_edits geom = g_edit.edits;
-	geom.straighten = 0;
-	geom.crop = (ld_rect){0, 0, 0, 0};
-	iw3_image_edits_reset_color(&geom);
-	iw3_image* cur = iw3_apply_image_edits(g_edit.source, &geom, false);
-	if (!edit_valid_image(cur))
-	{
-		iw3_image_release(cur);
-		edit_set_status(
-			iw3_cs("The perspective could not be rendered within the image memory limits. The draft has been kept."));
-		return;
-	}
-	iw3_image_edits cand = g_edit.edits;
-	const bool ok = iw3_auto_straighten(cur, &cand);
-	iw3_image_release(cur);
-	if (!ok)
-	{
-		edit_set_status(iw3_cs("This photo has too few straight edges to straighten automatically."));
-		return;
-	}
-	g_edit.edits = cand;
-	edit_commit_photo_change(&prev, 0);
+	edit_queue_auto(IW3_EDIT_AUTO_STRAIGHTEN);
 }
 
 void iw3_edit_view_auto_document(void)
 {
-	if (!iw3_edit_view_is_photo())
+	edit_queue_auto(IW3_EDIT_AUTO_DOCUMENT);
+}
+
+bool iw3_edit_view_auto_result_for_tests(bool* found, bool* current)
+{
+	if (found != NULL)
 	{
-		return;
+		*found = s_auto_result_found;
 	}
-	iw3_quad corners;
-	if (!iw3_detect_document(g_edit.source, &corners))
+	if (current != NULL)
 	{
-		edit_set_status(iw3_cs(
-			"No document detected. A complete, contrasting four-sided page is required; adjust perspective corners manually."));
-		return;
+		*current = s_auto_result_current;
 	}
-	const ld_size psize = iw3_perspective_size(edit_original_size(), corners);
-	if (psize.width < 2 || psize.height < 2)
-	{
-		edit_set_status(
-			iw3_cs("The detected perspective exceeds the supported image size. Adjust the corners manually."));
-		return;
-	}
-	const iw3_image_edits prev = g_edit.edits;
-	g_edit.edits.has_perspective = true;
-	g_edit.edits.perspective = corners;
-	g_edit.edits.perspective_horizontal = 0;
-	g_edit.edits.perspective_vertical = 0;
-	g_edit.edits.crop = (ld_rect){0, 0, 0, 0};
-	g_edit.edits.straighten = 0;
-	g_edit.perspective_handles = true;
-	g_edit.show_result = false;
-	edit_commit_photo_change(&prev, 0);
+	return s_auto_result_seen;
 }
 
 bool iw3_edit_view_save_media_copy_for_tests(dd_string path)
@@ -3981,7 +4268,8 @@ static void edit_paint_photo_canvas(const ui_paint_event* p)
 		    !iw3_image_edits_eq(&g_edit.rendered_edits, &prev_edits) || g_edit.rendered_cropped != show_cropped)
 		{
 			iw3_image_release(g_edit.rendered_preview);
-			g_edit.rendered_preview = iw3_apply_image_edits(preview, &prev_edits, show_cropped);
+			g_edit.rendered_preview = iw3_apply_image_edits(preview, &prev_edits, show_cropped, NULL,
+			                                                iw3_bytes_empty());
 			g_edit.rendered_source_size = psz;
 			g_edit.rendered_edits = prev_edits;
 			g_edit.rendered_cropped = show_cropped;
@@ -4020,14 +4308,14 @@ static void edit_paint_photo_canvas(const ui_paint_event* p)
 			draw_list_image(p->rec, g_edit.preview_texture,
 			                scale_rect(fit_centered((ld_size){preview->pixels.width, preview->pixels.height}, before),
 			                           scale),
-			                (ld_rect){0, 0, 0, 0}, 0, 1.0f, DRAW_SAMPLER_BILINEAR);
+			                (ld_rect){0, 0, 0, 0}, 0, 1.0f, DRAW_SAMPLER_BICUBIC);
 		}
 		if (shown_tex.generation != 0)
 		{
 			draw_list_image(p->rec, shown_tex,
 			                scale_rect(fit_centered((ld_size){shown->pixels.width, shown->pixels.height}, after),
 			                           scale),
-			                (ld_rect){0, 0, 0, 0}, 0, 1.0f, DRAW_SAMPLER_BILINEAR);
+			                (ld_rect){0, 0, 0, 0}, 0, 1.0f, DRAW_SAMPLER_BICUBIC);
 		}
 		return;
 	}
@@ -4037,7 +4325,7 @@ static void edit_paint_photo_canvas(const ui_paint_event* p)
 	if (shown_tex.generation != 0)
 	{
 		draw_list_image(p->rec, shown_tex, scale_rect(fitted, scale), (ld_rect){0, 0, 0, 0}, 0, 1.0f,
-		                DRAW_SAMPLER_BILINEAR);
+		                DRAW_SAMPLER_BICUBIC);
 	}
 
 	int32_t compare_x;
@@ -4052,7 +4340,7 @@ static void edit_paint_photo_canvas(const ui_paint_event* p)
 			draw_list_image(p->rec, g_edit.preview_texture,
 			                scale_rect(fit_centered((ld_size){preview->pixels.width, preview->pixels.height}, inset),
 			                           scale),
-			                (ld_rect){0, 0, 0, 0}, 0, 1.0f, DRAW_SAMPLER_BILINEAR);
+			                (ld_rect){0, 0, 0, 0}, 0, 1.0f, DRAW_SAMPLER_BICUBIC);
 		}
 		draw_list_clip_pop(p->rec);
 		draw_list_fill_rect(p->rec, scale_rect(rect_xywh(compare_x - 1, 0, 2, pbh), scale), text_clr);
@@ -4139,10 +4427,9 @@ static void edit_paint_photo_canvas(const ui_paint_event* p)
 
 static void edit_paint_media_canvas(const ui_paint_event* p)
 {
-	const float scale = p->scale;
 	const ld_rectf bf = g_edit.block.media_canvas.control.bounds;
 	const ld_rect bounds = rect_xywh(0, 0, (int32_t)bf.width, (int32_t)bf.height);
-	draw_list_fill_rect(p->rec, scale_rect(bounds, scale), draw_color_rgba8(0, 0, 0, 255));
+	draw_list_fill_rect(p->rec, p->pixels, draw_color_rgba8(0, 0, 0, 255));
 
 	if (g_edit.video_texture.generation != 0 && g_edit.playback.has_video)
 	{
@@ -4151,7 +4438,7 @@ static void edit_paint_media_canvas(const ui_paint_event* p)
 		if (frame != NULL)
 		{
 			const ld_rect dst = fit_centered((ld_size){frame->pixels.width, frame->pixels.height}, bounds);
-			draw_list_image(p->rec, g_edit.video_texture, scale_rect(dst, scale), (ld_rect){0, 0, 0, 0}, 0, 1.0f,
+			draw_list_image(p->rec, g_edit.video_texture, canvas_px(p, dst), (ld_rect){0, 0, 0, 0}, 0, 1.0f,
 			                DRAW_SAMPLER_BILINEAR);
 			iw3_image_release(frame);
 			return;
@@ -4173,8 +4460,7 @@ static void edit_paint_media_canvas(const ui_paint_event* p)
 	}
 	if (msg.len > 0)
 	{
-		edit_draw_text(p, DRAW_TEXT_SINGLE_LINE_CENTRE, msg, scale_rect(bounds, scale),
-		               draw_color_rgba8(230, 230, 230, 255));
+		edit_draw_text(p, DRAW_TEXT_SINGLE_LINE_CENTRE, msg, p->pixels, draw_color_rgba8(230, 230, 230, 255));
 	}
 }
 
@@ -4206,6 +4492,15 @@ static void edit_paint_scrubber(const ui_paint_event* p)
 
 	const draw_color accent = iw3_theme_draw_color(IW3_ROLE_HIGHLIGHT);
 	const draw_color text_clr = iw3_theme_draw_color(IW3_ROLE_WINDOW_TEXT);
+	draw_list_fill_rect(p->rec, canvas_px(p, rect_xywh(g_edit.scrubber_rect.left, 7, srw, 4)), text_clr);
+	if (g_edit.scrubber_drag == 1 || g_edit.scrubber_drag == 2)
+	{
+		const double start = g_edit.av_before_drag.trim_start;
+		const double end = g_edit.av_before_drag.trim_end > 0.0 ? g_edit.av_before_drag.trim_end : dur;
+		const int32_t x1 = g_edit.scrubber_rect.left + round_f64_i32(clamp_f64(start / dur, 0.0, 1.0) * srw);
+		const int32_t x2 = g_edit.scrubber_rect.left + round_f64_i32(clamp_f64(end / dur, 0.0, 1.0) * srw);
+		draw_list_fill_rect(p->rec, canvas_px(p, rect_xywh(x1, 7, x2 - x1, 4)), accent);
+	}
 	draw_list_fill_rect(p->rec, canvas_px(p, g_edit.scrubber_rect), iw3_theme_draw_color(IW3_ROLE_SHADOW));
 	if (out_x > in_x)
 	{
@@ -4213,13 +4508,13 @@ static void edit_paint_scrubber(const ui_paint_event* p)
 	}
 	draw_list_fill_rect(p->rec, canvas_px(p, rect_xywh(in_x - 7, g_edit.scrubber_rect.top - 5, 7, 18)), accent);
 	draw_list_fill_rect(p->rec, canvas_px(p, rect_xywh(out_x, g_edit.scrubber_rect.top - 5, 7, 18)), accent);
-	draw_list_fill_rect(p->rec, canvas_px(p, rect_xywh(now_x - 1, g_edit.scrubber_rect.top - 7, 2, 22)), text_clr);
+	draw_list_fill_rect(p->rec, canvas_px(p, rect_xywh(now_x - 1, 3, 2, 32)), text_clr);
 
 	char pbuf[48], dbuf[48], line[128];
 	const dd_string pstr = iw3_format_trim_time(pos_s, dd_slice_of(pbuf, sizeof pbuf));
 	const dd_string dstr = iw3_format_trim_time(dur, dd_slice_of(dbuf, sizeof dbuf));
 	snprintf(line, sizeof line, "%.*s / %.*s", (int)pstr.len, (const char*)pstr.p, (int)dstr.len, (const char*)dstr.p);
-	edit_draw_text(p, DRAW_TEXT_SINGLE_LINE, iw3_cs(line),
+	edit_draw_text(p, DRAW_TEXT_SINGLE_LINE_CENTRE, iw3_cs(line),
 	               canvas_px(p, rect_xywh(g_edit.scrubber_rect.left, 34, srw, 24)), text_clr);
 }
 
@@ -4246,6 +4541,10 @@ static void edit_finish_drag(bool cancel)
 		if (how == 3 && !cancel)
 		{
 			g_edit.media_position_ticks = g_edit.media_drag_ticks;
+		}
+		if (ui_view_shown(&g_edit.block.view))
+		{
+			ui_update(&g_edit.block.view, ID_EDIT_SCRUBBER_CANVAS);
 		}
 		if (g_edit.player != NULL)
 		{
@@ -4790,7 +5089,8 @@ static uint32_t edit_view_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 				else
 				{
 					char loss_buf[256];
-					const dd_string loss = iw3_edit_save_loss(g_edit.source_hdr, g_edit.source_gain_map, chosen,
+					const dd_string loss = iw3_edit_save_loss(g_edit.source_hdr, g_edit.source_gain_map,
+					                                          g_edit.source_bit_depth, chosen,
 					                                          dd_slice_of(loss_buf, sizeof loss_buf));
 					if (loss.len > 0)
 					{
@@ -4897,35 +5197,39 @@ static uint32_t edit_view_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 		if (e->id == ID_EDIT_SCRUBBER_CANVAS && iw3_edit_view_edits_av() && g_edit.av_plan.duration > 0.0 && srw > 0)
 		{
 			const double dur = g_edit.av_plan.duration;
-			const double frac = clamp_f64((double)(px - g_edit.scrubber_rect.left) / (double)srw, 0.0, 1.0);
-			const double pos_s = frac * dur;
-			if (in->kind == UI_IN_POINTER_DOWN && in->button == UI_POINTER_LEFT)
+			const bool down = in->kind == UI_IN_POINTER_DOWN && in->button == UI_POINTER_LEFT;
+			if (down)
 			{
 				const int32_t sx = g_edit.scrubber_rect.left + round_f64_i32((g_edit.av_edits.start / dur) * srw);
 				const double end_s = g_edit.av_edits.end > 0.0 ? g_edit.av_edits.end : dur;
 				const int32_t ex = g_edit.scrubber_rect.left + round_f64_i32((end_s / dur) * srw);
-				g_edit.scrubber_drag = (px >= sx - 8 && px <= sx + 3) ? 1 : (px >= ex - 3 && px <= ex + 8) ? 2 : 3;
+				const bool left = px >= sx - 8 && px <= sx + 3 && px <= (sx + ex) / 2;
+				g_edit.scrubber_drag = left ? 1 : (px >= ex - 3 && px <= ex + 8) ? 2 : 3;
+				g_edit.scrubber_grab = in->at.x;
 				g_edit.av_before_drag = edit_av_snapshot();
 				g_edit.resume_after_drag = g_edit.playback.state == IW3_PLAYBACK_PLAYING;
 				if (g_edit.player != NULL)
 				{
 					iw3_av_player_pause(g_edit.player);
 				}
-				return UI_DONE;
 			}
-			if (in->kind == UI_IN_POINTER_MOVE && g_edit.scrubber_drag != 0)
+			if ((down || in->kind == UI_IN_POINTER_MOVE) && g_edit.scrubber_drag != 0)
 			{
-				g_edit.media_drag_ticks = (int64_t)llround(pos_s * (double)IW3_TICKS_PER_SECOND);
+				const double delta = (double)(in->at.x - g_edit.scrubber_grab) * dur / (double)srw;
+				const double start = g_edit.av_before_drag.trim_start;
+				const double end = g_edit.av_before_drag.trim_end > 0.0 ? g_edit.av_before_drag.trim_end : dur;
+				double pos_s = clamp_f64(((double)in->at.x - g_edit.scrubber_rect.left) / srw, 0.0, 1.0) * dur;
 				if (g_edit.scrubber_drag == 1)
 				{
-					const double end_s = g_edit.av_edits.end > 0.0 ? g_edit.av_edits.end : dur;
-					iw3_edit_view_trim(fmin(pos_s, end_s - 0.01), g_edit.av_edits.end);
+					pos_s = clamp_f64(start + delta, 0.0, fmax(start, end - 0.01));
+					iw3_edit_view_trim(pos_s, g_edit.av_before_drag.trim_end);
 				}
 				else if (g_edit.scrubber_drag == 2)
 				{
-					const double new_end = pos_s >= dur - 0.05 ? 0.0 : fmax(pos_s, g_edit.av_edits.start + 0.01);
-					iw3_edit_view_trim(g_edit.av_edits.start, new_end);
+					pos_s = clamp_f64(end + delta, fmin(end, start + 0.01), dur);
+					iw3_edit_view_trim(start, pos_s >= dur ? 0.0 : pos_s);
 				}
+				g_edit.media_drag_ticks = (int64_t)llround(pos_s * (double)IW3_TICKS_PER_SECOND);
 				if (g_edit.player != NULL)
 				{
 					iw3_av_player_seek(g_edit.player, g_edit.media_drag_ticks, true);
@@ -4933,9 +5237,9 @@ static uint32_t edit_view_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 				ui_update(&g_edit.block.view, ID_EDIT_SCRUBBER_CANVAS);
 				return UI_DONE;
 			}
-			if (in->kind == UI_IN_POINTER_UP && g_edit.scrubber_drag != 0)
+			if ((in->kind == UI_IN_POINTER_UP || in->kind == UI_IN_CAPTURE_LOST) && g_edit.scrubber_drag != 0)
 			{
-				edit_finish_drag(false);
+				edit_finish_drag(in->kind == UI_IN_CAPTURE_LOST);
 				return UI_DONE;
 			}
 		}
@@ -4991,27 +5295,35 @@ static uint32_t edit_view_fn(void* app, ui_view* view, const ui_event* e, ui_rep
 			}
 		}
 
-		if (e->id == ID_EDIT_JPEG_QUALITY)
+		if (e->id == ID_EDIT_JPEG_QUALITY || e->id == ID_EDIT_JPEG_QUALITY_NUMBER)
 		{
-			g_edit.jpeg_quality = clamp_i32((int32_t)e->in.number, 10, 100);
+			g_edit.jpeg_quality = clamp_i32((int32_t)e->in.number, 1, 100);
+			edit_sync_quality(ID_EDIT_JPEG_QUALITY, ID_EDIT_JPEG_QUALITY_NUMBER, &g_edit.block.jpeg_quality_slider,
+			                  &g_edit.block.jpeg_quality_number, g_edit.jpeg_quality);
 			edit_persist_options();
 			return UI_DONE;
 		}
-		if (e->id == ID_EDIT_WEBP_QUALITY)
+		if (e->id == ID_EDIT_WEBP_QUALITY || e->id == ID_EDIT_WEBP_QUALITY_NUMBER)
 		{
 			g_edit.webp_quality = clamp_i32((int32_t)e->in.number, 1, 100);
+			edit_sync_quality(ID_EDIT_WEBP_QUALITY, ID_EDIT_WEBP_QUALITY_NUMBER, &g_edit.block.webp_quality_slider,
+			                  &g_edit.block.webp_quality_number, g_edit.webp_quality);
 			edit_persist_options();
 			return UI_DONE;
 		}
-		if (e->id == ID_EDIT_JXL_QUALITY)
+		if (e->id == ID_EDIT_JXL_QUALITY || e->id == ID_EDIT_JXL_QUALITY_NUMBER)
 		{
 			g_edit.jxl_quality = clamp_i32((int32_t)e->in.number, 1, 100);
+			edit_sync_quality(ID_EDIT_JXL_QUALITY, ID_EDIT_JXL_QUALITY_NUMBER, &g_edit.block.jxl_quality_slider,
+			                  &g_edit.block.jxl_quality_number, g_edit.jxl_quality);
 			edit_persist_options();
 			return UI_DONE;
 		}
-		if (e->id == ID_EDIT_AVIF_QUALITY)
+		if (e->id == ID_EDIT_AVIF_QUALITY || e->id == ID_EDIT_AVIF_QUALITY_NUMBER)
 		{
 			g_edit.avif_quality = clamp_i32((int32_t)e->in.number, 1, 100);
+			edit_sync_quality(ID_EDIT_AVIF_QUALITY, ID_EDIT_AVIF_QUALITY_NUMBER, &g_edit.block.avif_quality_slider,
+			                  &g_edit.block.avif_quality_number, g_edit.avif_quality);
 			edit_persist_options();
 			return UI_DONE;
 		}
@@ -5242,11 +5554,11 @@ static const ui_def edit_view_def[] = {
      .children = 1,
      .state = offsetof(iw3_edit_view_block, panel_scroll),
      .style = UI_SCROLL_VERTICAL},
-	{.kind = UI_COLUMN, .children = 11, .pad = 12, .gap = 8},
+	{.kind = UI_COLUMN, .children = 11, .pad = 12, .gap = IW3_GAP_CONTROL},
 	{.kind = UI_COLUMN,
      .children = 2,
      .pad = 8,
-     .gap = 4,
+     .gap = IW3_GAP_CONTROL,
      .flags = UI_PANEL,
      .state = offsetof(iw3_edit_view_block, header)},
 	{.kind = UI_ROW, .children = 2, .gap = 8},
@@ -5275,20 +5587,23 @@ static const ui_def edit_view_def[] = {
 	{.kind = UI_COLUMN,
      .id = ID_EDIT_GEO_GROUP,
      .children = 7,
-     .gap = 4,
+     .gap = IW3_GAP_COMPACT,
      .state = offsetof(iw3_edit_view_block, geo_group)},
 	{.kind = UI_LABEL,
      .text = DD_STR("Straighten"),
      .icon = IW3_ICON_ROTATE_CLOCKWISE,
+     .style = UI_TEXT_HEADING,
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[0])},
-	{.kind = UI_ROW, .children = 3, .gap = 6},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
-     .width = 110,
+     .width = 128,
      .text = DD_STR("Angle"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[1])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_STRAIGHTEN_SLIDER,
      .text = DD_STR("Angle"),
+     .width = 48,
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, straighten_slider),
      .min = -449.0,
@@ -5394,24 +5709,27 @@ static const ui_def edit_view_def[] = {
 	{.kind = UI_COLUMN,
      .id = ID_EDIT_COLOR_GROUP,
      .children = 12,
-     .gap = 4,
+     .gap = IW3_GAP_COMPACT,
      .state = offsetof(iw3_edit_view_block, color_group)},
 	{.kind = UI_LABEL,
      .text = DD_STR("Colour"),
      .icon = IW3_ICON_COLOR,
+     .style = UI_TEXT_HEADING,
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[4])},
 	{.kind = UI_CANVAS,
      .id = ID_EDIT_HISTOGRAM,
      .height = IW3_EDIT_HISTOGRAM_PAD + IW3_EDIT_HISTOGRAM_PLOT_H + IW3_EDIT_HISTOGRAM_TRACK_H,
      .state = offsetof(iw3_edit_view_block, histogram_canvas)},
-	{.kind = UI_ROW, .children = 3, .gap = 6},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
      .width = 110,
      .text = DD_STR("Vibrance"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[5])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_VIBRANCE_SLIDER,
      .text = DD_STR("Vibrance"),
+     .width = 48,
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, vibrance_slider),
      .min = -100.0,
@@ -5424,14 +5742,16 @@ static const ui_def edit_view_def[] = {
      .state = offsetof(iw3_edit_view_block, vibrance_edit),
      .buffer = offsetof(iw3_edit_view_block, vibrance_buf),
      .capacity = (uint32_t)sizeof(((iw3_edit_view_block*)0)->vibrance_buf)},
-	{.kind = UI_ROW, .children = 3, .gap = 6, .flags = UI_WRAP},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
      .width = 110,
      .text = DD_STR("Darks"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[6])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_DARKS_SLIDER,
      .text = DD_STR("Darks"),
+     .width = 48,
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, darks_slider),
      .min = -100.0,
@@ -5444,14 +5764,16 @@ static const ui_def edit_view_def[] = {
      .state = offsetof(iw3_edit_view_block, darks_edit),
      .buffer = offsetof(iw3_edit_view_block, darks_buf),
      .capacity = (uint32_t)sizeof(((iw3_edit_view_block*)0)->darks_buf)},
-	{.kind = UI_ROW, .children = 3, .gap = 6},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
      .width = 110,
      .text = DD_STR("Midtones"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[7])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_MIDTONES_SLIDER,
      .text = DD_STR("Midtones"),
+     .width = 48,
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, midtones_slider),
      .min = -100.0,
@@ -5464,14 +5786,16 @@ static const ui_def edit_view_def[] = {
      .state = offsetof(iw3_edit_view_block, midtones_edit),
      .buffer = offsetof(iw3_edit_view_block, midtones_buf),
      .capacity = (uint32_t)sizeof(((iw3_edit_view_block*)0)->midtones_buf)},
-	{.kind = UI_ROW, .children = 3, .gap = 6},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
      .width = 110,
      .text = DD_STR("Lights"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[8])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_LIGHTS_SLIDER,
      .text = DD_STR("Lights"),
+     .width = 48,
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, lights_slider),
      .min = -100.0,
@@ -5484,14 +5808,16 @@ static const ui_def edit_view_def[] = {
      .state = offsetof(iw3_edit_view_block, lights_edit),
      .buffer = offsetof(iw3_edit_view_block, lights_buf),
      .capacity = (uint32_t)sizeof(((iw3_edit_view_block*)0)->lights_buf)},
-	{.kind = UI_ROW, .children = 3, .gap = 6},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
      .width = 110,
      .text = DD_STR("Contrast"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[9])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_CONTRAST_SLIDER,
      .text = DD_STR("Contrast"),
+     .width = 48,
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, contrast_slider),
      .min = -100.0,
@@ -5504,14 +5830,16 @@ static const ui_def edit_view_def[] = {
      .state = offsetof(iw3_edit_view_block, contrast_edit),
      .buffer = offsetof(iw3_edit_view_block, contrast_buf),
      .capacity = (uint32_t)sizeof(((iw3_edit_view_block*)0)->contrast_buf)},
-	{.kind = UI_ROW, .children = 3, .gap = 6},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
      .width = 110,
      .text = DD_STR("Brightness"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[10])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_BRIGHTNESS_SLIDER,
      .text = DD_STR("Brightness"),
+     .width = 48,
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, brightness_slider),
      .min = -100.0,
@@ -5524,14 +5852,16 @@ static const ui_def edit_view_def[] = {
      .state = offsetof(iw3_edit_view_block, brightness_edit),
      .buffer = offsetof(iw3_edit_view_block, brightness_buf),
      .capacity = (uint32_t)sizeof(((iw3_edit_view_block*)0)->brightness_buf)},
-	{.kind = UI_ROW, .children = 3, .gap = 6},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
      .width = 110,
      .text = DD_STR("Saturation"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[11])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_SATURATION_SLIDER,
      .text = DD_STR("Saturation"),
+     .width = 48,
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, saturation_slider),
      .min = -100.0,
@@ -5544,14 +5874,16 @@ static const ui_def edit_view_def[] = {
      .state = offsetof(iw3_edit_view_block, saturation_edit),
      .buffer = offsetof(iw3_edit_view_block, saturation_buf),
      .capacity = (uint32_t)sizeof(((iw3_edit_view_block*)0)->saturation_buf)},
-	{.kind = UI_ROW, .children = 3, .gap = 6},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
      .width = 110,
      .text = DD_STR("Temperature"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[12])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_TEMPERATURE_SLIDER,
      .text = DD_STR("Temperature"),
+     .width = 48,
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, temperature_slider),
      .min = -100.0,
@@ -5564,14 +5896,16 @@ static const ui_def edit_view_def[] = {
      .state = offsetof(iw3_edit_view_block, temperature_edit),
      .buffer = offsetof(iw3_edit_view_block, temperature_buf),
      .capacity = (uint32_t)sizeof(((iw3_edit_view_block*)0)->temperature_buf)},
-	{.kind = UI_ROW, .children = 3, .gap = 6},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
      .width = 110,
      .text = DD_STR("Tint"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[13])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_TINT_SLIDER,
      .text = DD_STR("Tint"),
+     .width = 48,
      .grow = 1,
      .state = offsetof(iw3_edit_view_block, tint_slider),
      .min = -100.0,
@@ -5602,11 +5936,12 @@ static const ui_def edit_view_def[] = {
 	{.kind = UI_COLUMN,
      .id = ID_EDIT_MEDIA_TRIM_GROUP,
      .children = 3,
-     .gap = 4,
+     .gap = IW3_GAP_COMPACT,
      .state = offsetof(iw3_edit_view_block, media_trim_group)},
 	{.kind = UI_LABEL,
      .text = DD_STR("Trim"),
      .icon = IW3_ICON_CUT,
+     .style = UI_TEXT_HEADING,
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[14])},
 	{.kind = UI_LABEL,
      .id = ID_EDIT_MEDIA_NOTE,
@@ -5633,7 +5968,7 @@ static const ui_def edit_view_def[] = {
 	{.kind = UI_COLUMN,
      .id = ID_EDIT_MEDIA_PLAY_GROUP,
      .children = 4,
-     .gap = 4,
+     .gap = IW3_GAP_COMPACT,
      .state = offsetof(iw3_edit_view_block, media_play_group)},
 	{.kind = UI_ROW, .children = 3, .gap = 4},
 	{.kind = UI_BUTTON,
@@ -5687,11 +6022,12 @@ static const ui_def edit_view_def[] = {
 	{.kind = UI_COLUMN,
      .id = ID_EDIT_TURN_GROUP,
      .children = 2,
-     .gap = 4,
+     .gap = IW3_GAP_COMPACT,
      .state = offsetof(iw3_edit_view_block, turn_group)},
 	{.kind = UI_LABEL,
      .text = DD_STR("Rotate"),
      .icon = IW3_ICON_ROTATE_CLOCKWISE,
+     .style = UI_TEXT_HEADING,
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[15])},
 	{.kind = UI_ROW, .children = 3, .gap = 4},
 	{.kind = UI_BUTTON,
@@ -5715,11 +6051,12 @@ static const ui_def edit_view_def[] = {
 	{.kind = UI_COLUMN,
      .id = ID_EDIT_SAVE_GROUP,
      .children = 6,
-     .gap = 4,
+     .gap = IW3_GAP_COMPACT,
      .state = offsetof(iw3_edit_view_block, save_group)},
 	{.kind = UI_LABEL,
      .text = DD_STR("Save options"),
      .icon = IW3_ICON_SAVE,
+     .style = UI_TEXT_HEADING,
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[16])},
 	{.kind = UI_LABEL,
      .id = ID_EDIT_HDR_NOTICE,
@@ -5743,26 +6080,56 @@ static const ui_def edit_view_def[] = {
      .text = DD_STR("Attempt to fix damaged files (don't fail on file errors)")},
 	{.kind = UI_COLUMN,
      .id = ID_EDIT_QUALITY_GROUP,
-     .children = 11,
-     .gap = 4,
+     .children = 7,
+     .gap = IW3_GAP_COMPACT,
      .state = offsetof(iw3_edit_view_block, quality_group)},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
+     .width = 128,
+     .flags = UI_WRAP,
      .text = DD_STR("JPEG save quality"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[17])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_JPEG_QUALITY,
      .text = DD_STR("JPEG save quality"),
+     .width = 48,
+     .grow = 1,
      .state = offsetof(iw3_edit_view_block, jpeg_quality_slider),
-     .min = 10.0,
+     .min = 1.0,
      .max = 100.0,
      .step = 1.0},
+	{.kind = UI_NUMBER,
+     .id = ID_EDIT_JPEG_QUALITY_NUMBER,
+     .text = DD_STR("JPEG save quality"),
+     .width = 56,
+     .style = UI_NUMBER_PLAIN,
+     .state = offsetof(iw3_edit_view_block, jpeg_quality_number),
+     .min = 1.0,
+     .max = 100.0,
+     .step = 1.0},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
+     .width = 128,
+     .flags = UI_WRAP,
      .text = DD_STR("WebP save quality"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[18])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_WEBP_QUALITY,
      .text = DD_STR("WebP save quality"),
+     .width = 48,
+     .grow = 1,
      .state = offsetof(iw3_edit_view_block, webp_quality_slider),
+     .min = 1.0,
+     .max = 100.0,
+     .step = 1.0},
+	{.kind = UI_NUMBER,
+     .id = ID_EDIT_WEBP_QUALITY_NUMBER,
+     .text = DD_STR("WebP save quality"),
+     .width = 56,
+     .style = UI_NUMBER_PLAIN,
+     .state = offsetof(iw3_edit_view_block, webp_quality_number),
      .min = 1.0,
      .max = 100.0,
      .step = 1.0},
@@ -5770,13 +6137,28 @@ static const ui_def edit_view_def[] = {
      .id = ID_EDIT_WEBP_LOSSLESS,
      .state = offsetof(iw3_edit_view_block, webp_lossless_check),
      .text = DD_STR("WebP lossless compression")},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
+     .width = 128,
+     .flags = UI_WRAP,
      .text = DD_STR("JPEG XL save quality"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[19])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_JXL_QUALITY,
      .text = DD_STR("JPEG XL save quality"),
+     .width = 48,
+     .grow = 1,
      .state = offsetof(iw3_edit_view_block, jxl_quality_slider),
+     .min = 1.0,
+     .max = 100.0,
+     .step = 1.0},
+	{.kind = UI_NUMBER,
+     .id = ID_EDIT_JXL_QUALITY_NUMBER,
+     .text = DD_STR("JPEG XL save quality"),
+     .width = 56,
+     .style = UI_NUMBER_PLAIN,
+     .state = offsetof(iw3_edit_view_block, jxl_quality_number),
      .min = 1.0,
      .max = 100.0,
      .step = 1.0},
@@ -5784,13 +6166,28 @@ static const ui_def edit_view_def[] = {
      .id = ID_EDIT_JXL_LOSSLESS,
      .state = offsetof(iw3_edit_view_block, jxl_lossless_check),
      .text = DD_STR("JPEG XL lossless compression")},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .flags = UI_WRAP},
 	{.kind = UI_LABEL,
+     .width = 128,
+     .flags = UI_WRAP,
      .text = DD_STR("AVIF save quality"),
      .state = (uint32_t)offsetof(iw3_edit_view_block, static_labels[20])},
+	{.kind = UI_ROW, .children = 2, .gap = 6, .grow = 1},
 	{.kind = UI_SLIDER,
      .id = ID_EDIT_AVIF_QUALITY,
      .text = DD_STR("AVIF save quality"),
+     .width = 48,
+     .grow = 1,
      .state = offsetof(iw3_edit_view_block, avif_quality_slider),
+     .min = 1.0,
+     .max = 100.0,
+     .step = 1.0},
+	{.kind = UI_NUMBER,
+     .id = ID_EDIT_AVIF_QUALITY_NUMBER,
+     .text = DD_STR("AVIF save quality"),
+     .width = 56,
+     .style = UI_NUMBER_PLAIN,
+     .state = offsetof(iw3_edit_view_block, avif_quality_number),
      .min = 1.0,
      .max = 100.0,
      .step = 1.0},

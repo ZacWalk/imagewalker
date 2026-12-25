@@ -892,6 +892,43 @@ void iw3_test_metadata_carry(dd_test* t)
 	iw3_check(t, png_saved && dd_string_eq(png_author, iw3_cs("Tester")) && upright_rgb_profile(png_copy, srgb),
 	          "a PNG saved into PNG keeps its text and colour profile");
 
+	iw3_image* wide_png = iw3_image_create(DD_PIXEL_RGBX16, 8, 6);
+	if (wide_png != NULL)
+	{
+		for (int32_t y = 0; y < 6; ++y)
+		{
+			uint16_t* row = (uint16_t*)(wide_png->pixels.pixels + (ptrdiff_t)y * wide_png->pixels.stride);
+			for (int32_t x = 0; x < 8; ++x)
+			{
+				row[(size_t)x * 4u] = (uint16_t)(12000 + x * 4000);
+				row[(size_t)x * 4u + 1u] = (uint16_t)(18000 + y * 3000);
+				row[(size_t)x * 4u + 2u] = (uint16_t)(24000 + x * 2000);
+				row[(size_t)x * 4u + 3u] = 0;
+			}
+		}
+	}
+	char wide_png_path[IW3_PATH_CAP];
+	snprintf(wide_png_path, sizeof wide_png_path, "%.*s/screenshot-wide-copy.png", (int)root.len,
+	         (const char*)root.p);
+	const dd_string wide_png_copy = iw3_cs(wide_png_path);
+	const bool wide_png_saved =
+		wide_png != NULL && iw3_save_image(wide_png, wide_png_copy, IW3_SAVE_PNG, &everything, true, NULL, NULL,
+		                                   NULL, dd_slice_u8_make(NULL, 0));
+	iw3_picture_signal wide_signal;
+	iw3_picture_signal_init(&wide_signal);
+	iw3_image* wide_png_loaded = wide_png_saved ? iw3_load_image_for_edit(wide_png_copy, &wide_signal) : NULL;
+	const dd_string wide_png_author =
+		iw3_test_property_text(wide_png_copy, "/tEXt/{str=Author}", dd_slice_of(prop_buf, sizeof prop_buf));
+	iw3_check(t,
+	          wide_png_loaded != NULL && !wide_signal.narrowed &&
+	              draw_pixel_is_wide(wide_png_loaded->pixels.format) &&
+	              upright_rgb_profile(wide_png_copy, srgb) &&
+	              dd_string_eq(wide_png_author, iw3_cs("Tester")),
+	          "a wide PNG uses the high-depth encoder while still carrying text metadata and its profile");
+	iw3_picture_signal_free(&wide_signal);
+	iw3_image_release(wide_png_loaded);
+	iw3_image_release(wide_png);
+
 	snprintf(storage->edited, sizeof storage->edited, "%.*s/edited.jpg", (int)root.len, (const char*)root.p);
 	const dd_string edited = iw3_cs(storage->edited);
 	iw3_check(t, iw3_test_write_photo(edited, halves, &camera_photo), "the Photo Edit fixture can be written");

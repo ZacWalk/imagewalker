@@ -426,7 +426,7 @@ static const ui_command cmd_table[IW3_COMMAND_COUNT] = {
 	[IW3_CMD_ZOOM_LEVEL] = {
 		.id = IW3_CMD_ZOOM_LEVEL, .text = DD_STR("100%"), .name = DD_STR("zoom_level"),
 		.tooltip = DD_STR("Fit the picture, or show it at its actual size"),
-		.keys = {UI_MOD_CTRL | '0'}, .tier = UI_AGENT_TIER_READ
+		.keys = {UI_MOD_CTRL | '0', 'Z'}, .tier = UI_AGENT_TIER_READ
 	},
 	[IW3_CMD_ZOOM_OUT] = {
 		.id = IW3_CMD_ZOOM_OUT, .text = DD_STR("Zoom &out"), .name = DD_STR("zoom_out"),

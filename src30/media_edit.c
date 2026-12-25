@@ -16,11 +16,14 @@
 
 #include "files.h"
 #include "iw3_async.h"
+#include "libdesktop/draw/grade.h"
 #include "libdesktop/draw/surface.h"
 #include "libdesktop/sys/file.h"
 #include "libdesktop/sys/path.h"
 #include "libdesktop/text/compare.h"
 #include "libdesktop/text/strings.h"
+#include "libfiles/hdr.h"
+#include "libfiles/icc.h"
 
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -67,14 +70,14 @@ static inline uint32_t pack_bgra(int32_t b, int32_t g, int32_t r, uint32_t alpha
 	       (uint32_t)iw3_clamp_i32(b, 0, 255);
 }
 
-static inline bool valid_packed_image(const iw3_image* image)
+static inline bool valid_image(const iw3_image* image, bool wide_ok)
 {
 	if (image == NULL || image->pixels.pixels == NULL || image->pixels.width <= 0 || image->pixels.height <= 0 ||
-	    !draw_pixel_is_packed(image->pixels.format))
+	    (!draw_pixel_is_packed(image->pixels.format) && !(wide_ok && draw_pixel_is_wide(image->pixels.format))))
 	{
 		return false;
 	}
-	const ptrdiff_t min_stride = (ptrdiff_t)image->pixels.width * 4;
+	const ptrdiff_t min_stride = (ptrdiff_t)image->pixels.width * (draw_pixel_is_wide(image->pixels.format) ? 8 : 4);
 	if (image->pixels.stride < min_stride)
 	{
 		return false;
@@ -96,16 +99,20 @@ static inline bool valid_packed_image(const iw3_image* image)
 	return true;
 }
 
+static inline bool valid_packed_image(const iw3_image* image)
+{
+	return valid_image(image, false);
+}
+
+static inline bool valid_edit_image(const iw3_image* image)
+{
+	return valid_image(image, true);
+}
+
 static inline uint32_t image_pixel_at(const dd_image_view* view, int32_t x, int32_t y)
 {
 	const uint32_t* row = (const uint32_t*)(view->pixels + (ptrdiff_t)y * view->stride);
 	return row[x];
-}
-
-static inline void image_set_pixel(dd_image_slice* slice, int32_t x, int32_t y, uint32_t pixel)
-{
-	uint32_t* row = (uint32_t*)(slice->pixels + (ptrdiff_t)y * slice->stride);
-	row[x] = pixel;
 }
 
 /* ---- Crop handles and bounded drag --------------------------------------------------------------------------- */
@@ -334,54 +341,167 @@ ld_size iw3_perspective_size(ld_size source, iw3_quad corners)
 	return size;
 }
 
-static uint32_t sample_perspective_pixel(const dd_image_view* image, bool has_alpha, double x, double y)
+static double edit_catmull_weight(double distance)
 {
-	if (!isfinite(x) || !isfinite(y) || x < -1e-7 || y < -1e-7 || x > (double)(image->width - 1) + 1e-7 ||
-	    y > (double)(image->height - 1) + 1e-7)
+	const double a = fabs(distance);
+	if (a < 1.0)
+	{
+		return ((1.5 * a - 2.5) * a) * a + 1.0;
+	}
+	if (a < 2.0)
+	{
+		return ((-0.5 * a + 2.5) * a - 4.0) * a + 2.0;
+	}
+	return 0.0;
+}
+
+static uint32_t sample_packed_cubic(const dd_image_view* image, bool has_alpha, double x, double y)
+{
+	if (!isfinite(x) || !isfinite(y))
 	{
 		return 0;
 	}
-	x = iw3_clamp_f64(x, 0.0, (double)(image->width - 1));
-	y = iw3_clamp_f64(y, 0.0, (double)(image->height - 1));
-	const int32_t left = (int32_t)x;
-	const int32_t top = (int32_t)y;
-	const int32_t right = iw3_min_i32(left + 1, image->width - 1);
-	const int32_t bottom = iw3_min_i32(top + 1, image->height - 1);
-	const double fx = x - (double)left;
-	const double fy = y - (double)top;
-	const double weights[4] = {(1.0 - fx) * (1.0 - fy), fx * (1.0 - fy), fx * fy, (1.0 - fx) * fy};
-	const int32_t columns[4] = {left, right, right, left};
-	const int32_t rows[4] = {top, top, bottom, bottom};
 
-	double channels[3] = {0.0, 0.0, 0.0};
-	double alpha = 0.0;
-	for (size_t tap = 0; tap < 4; ++tap)
+	const double left_f = floor(x);
+	const double top_f = floor(y);
+	const int32_t left = (int32_t)left_f;
+	const int32_t top = (int32_t)top_f;
+	double weights_x[4];
+	double weights_y[4];
+	for (int32_t i = 0; i < 4; ++i)
 	{
-		const uint32_t pixel = image_pixel_at(image, columns[tap], rows[tap]);
-		const uint32_t px_a = has_alpha ? (pixel >> 24) : 255u;
-		const double weight = weights[tap] * (double)px_a;
-		alpha += weight;
-		for (size_t c = 0; c < 3; ++c)
+		weights_x[i] = edit_catmull_weight(x - left_f - (double)(i - 1));
+		weights_y[i] = edit_catmull_weight(y - top_f - (double)(i - 1));
+	}
+
+	double colour[3] = {0.0, 0.0, 0.0};
+	double alpha = 0.0;
+	double alpha_low = 1.0;
+	double alpha_high = 0.0;
+	for (int32_t row = 0; row < 4; ++row)
+	{
+		const int32_t sy = iw3_clamp_i32(top + row - 1, 0, image->height - 1);
+		for (int32_t column = 0; column < 4; ++column)
 		{
-			channels[c] += (double)((pixel >> (c * 8)) & 255u) * weight;
+			const int32_t sx = iw3_clamp_i32(left + column - 1, 0, image->width - 1);
+			const uint32_t pixel = image_pixel_at(image, sx, sy);
+			const double weight = weights_x[column] * weights_y[row];
+			const double pixel_alpha = (double)(pixel >> 24) / 255.0;
+			if (has_alpha)
+			{
+				alpha_low = edit_min_f64(alpha_low, pixel_alpha);
+				alpha_high = edit_max_f64(alpha_high, pixel_alpha);
+			}
+			const double coverage = has_alpha ? weight * pixel_alpha : weight;
+			alpha += coverage;
+			for (int32_t channel = 0; channel < 3; ++channel)
+			{
+				colour[channel] += (double)((pixel >> (channel * 8)) & 0xffu) * coverage;
+			}
 		}
 	}
 
-	if (alpha < 0.5)
+	if (alpha > 1e-6)
+	{
+		for (int32_t channel = 0; channel < 3; ++channel)
+		{
+			colour[channel] /= alpha;
+		}
+	}
+	else
+	{
+		memset(colour, 0, sizeof colour);
+	}
+	if (has_alpha)
+	{
+		alpha = iw3_clamp_f64(alpha, alpha_low, alpha_high);
+	}
+	const int32_t out_alpha = has_alpha ? edit_clamp_i32_i64(llround(alpha * 255.0), 0, 255) : 255;
+	return pack_bgra((int32_t)llround(colour[0]), (int32_t)llround(colour[1]), (int32_t)llround(colour[2]),
+	                 (uint32_t)out_alpha << 24);
+}
+
+static void sample_wide_cubic(const dd_image_view* image, bool has_alpha, double x, double y, uint16_t out[4])
+{
+	if (!isfinite(x) || !isfinite(y))
+	{
+		memset(out, 0, 4u * sizeof(uint16_t));
+		return;
+	}
+	const double left_f = floor(x);
+	const double top_f = floor(y);
+	const int32_t left = (int32_t)left_f;
+	const int32_t top = (int32_t)top_f;
+	double weights_x[4];
+	double weights_y[4];
+	for (int32_t i = 0; i < 4; ++i)
+	{
+		weights_x[i] = edit_catmull_weight(x - left_f - (double)(i - 1));
+		weights_y[i] = edit_catmull_weight(y - top_f - (double)(i - 1));
+	}
+
+	double colour[3] = {0.0, 0.0, 0.0};
+	double alpha = 0.0;
+	double alpha_low = 1.0;
+	double alpha_high = 0.0;
+	for (int32_t row = 0; row < 4; ++row)
+	{
+		const int32_t sy = iw3_clamp_i32(top + row - 1, 0, image->height - 1);
+		const uint16_t* source = (const uint16_t*)(image->pixels + (ptrdiff_t)sy * image->stride);
+		for (int32_t column = 0; column < 4; ++column)
+		{
+			const int32_t sx = iw3_clamp_i32(left + column - 1, 0, image->width - 1);
+			const uint16_t* pixel = source + (size_t)sx * 4u;
+			const double weight = weights_x[column] * weights_y[row];
+			const double pixel_alpha = (double)pixel[3] / 65535.0;
+			if (has_alpha)
+			{
+				alpha_low = edit_min_f64(alpha_low, pixel_alpha);
+				alpha_high = edit_max_f64(alpha_high, pixel_alpha);
+			}
+			const double coverage = has_alpha ? weight * pixel_alpha : weight;
+			alpha += coverage;
+			for (int32_t channel = 0; channel < 3; ++channel)
+			{
+				colour[channel] += (double)pixel[channel] * coverage;
+			}
+		}
+	}
+	if (alpha > 1e-6)
+	{
+		for (int32_t channel = 0; channel < 3; ++channel)
+		{
+			colour[channel] /= alpha;
+		}
+	}
+	else
+	{
+		memset(colour, 0, sizeof colour);
+	}
+	for (int32_t channel = 0; channel < 3; ++channel)
+	{
+		out[channel] = (uint16_t)edit_clamp_i32_i64(llround(colour[channel]), 0, 65535);
+	}
+	if (has_alpha)
+	{
+		alpha = iw3_clamp_f64(alpha, alpha_low, alpha_high);
+	}
+	out[3] = (uint16_t)(has_alpha ? edit_clamp_i32_i64(llround(alpha * 65535.0), 0, 65535) : 65535);
+}
+
+static uint32_t sample_perspective_pixel(const dd_image_view* image, bool has_alpha, double x, double y)
+{
+	if (x < -1e-7 || y < -1e-7 || x > (double)(image->width - 1) + 1e-7 || y > (double)(image->height - 1) + 1e-7)
 	{
 		return 0;
 	}
-	uint32_t result = (uint32_t)edit_clamp_i32_i64(llround(alpha), 0, 255) << 24;
-	for (size_t c = 0; c < 3; ++c)
-	{
-		result |= (uint32_t)edit_clamp_i32_i64(llround(channels[c] / alpha), 0, 255) << (c * 8);
-	}
-	return result;
+	return sample_packed_cubic(image, has_alpha, iw3_clamp_f64(x, 0.0, (double)(image->width - 1)),
+	                           iw3_clamp_f64(y, 0.0, (double)(image->height - 1)));
 }
 
 iw3_image* iw3_correct_perspective(const iw3_image* source, iw3_quad corners)
 {
-	if (!valid_packed_image(source) || source->pixels.width < 2 || source->pixels.height < 2)
+	if (!valid_edit_image(source) || source->pixels.width < 2 || source->pixels.height < 2)
 	{
 		return NULL;
 	}
@@ -412,18 +532,36 @@ iw3_image* iw3_correct_perspective(const iw3_image* source, iw3_quad corners)
 
 	const dd_image_view src_view = iw3_image_view(source);
 	const bool has_alpha = draw_pixel_has_alpha(src_view.format);
+	const bool wide = draw_pixel_is_wide(src_view.format);
 
 	for (int32_t y = 0; y < size.height; ++y)
 	{
 		const double v = (double)y / (double)(size.height - 1);
-		uint32_t* dst_row = (uint32_t*)(result->pixels.pixels + (ptrdiff_t)y * result->pixels.stride);
+		uint8_t* dst_row = result->pixels.pixels + (ptrdiff_t)y * result->pixels.stride;
 		for (int32_t x = 0; x < size.width; ++x)
 		{
 			const double u = (double)x / (double)(size.width - 1);
 			const double denominator = m[6] * u + m[7] * v + 1.0;
 			const double sx = (m[0] * u + m[1] * v + m[2]) / denominator * (double)(src_view.width - 1);
 			const double sy = (m[3] * u + m[4] * v + m[5]) / denominator * (double)(src_view.height - 1);
-			dst_row[x] = sample_perspective_pixel(&src_view, has_alpha, sx, sy);
+			if (wide)
+			{
+				uint16_t* dst = (uint16_t*)dst_row + (size_t)x * 4u;
+				if (sx < -1e-7 || sy < -1e-7 || sx > (double)(src_view.width - 1) + 1e-7 ||
+				    sy > (double)(src_view.height - 1) + 1e-7)
+				{
+					memset(dst, 0, 4u * sizeof(uint16_t));
+				}
+				else
+				{
+					sample_wide_cubic(&src_view, has_alpha, iw3_clamp_f64(sx, 0.0, (double)(src_view.width - 1)),
+					                  iw3_clamp_f64(sy, 0.0, (double)(src_view.height - 1)), dst);
+				}
+			}
+			else
+			{
+				((uint32_t*)dst_row)[x] = sample_perspective_pixel(&src_view, has_alpha, sx, sy);
+			}
 		}
 	}
 
@@ -968,7 +1106,7 @@ ld_point iw3_rotated_point(int32_t x, int32_t y, int32_t width, int32_t height, 
 
 iw3_image* iw3_rotate_quarters(const iw3_image* source, int32_t quarters)
 {
-	if (!valid_packed_image(source))
+	if (!valid_edit_image(source))
 	{
 		return NULL;
 	}
@@ -991,13 +1129,16 @@ iw3_image* iw3_rotate_quarters(const iw3_image* source, int32_t quarters)
 	result->timestamp = source->timestamp;
 
 	const dd_image_view src_view = iw3_image_view(source);
+	const size_t pixel_bytes = dd_pixel_bytes(src_view.format);
 	for (int32_t y = 0; y < src_view.height; ++y)
 	{
-		const uint32_t* src_row = (const uint32_t*)(src_view.pixels + (ptrdiff_t)y * src_view.stride);
+		const uint8_t* src_row = src_view.pixels + (ptrdiff_t)y * src_view.stride;
 		for (int32_t x = 0; x < src_view.width; ++x)
 		{
 			const ld_point target = iw3_rotated_point(x, y, src_view.width, src_view.height, q);
-			image_set_pixel(&result->pixels, target.x, target.y, src_row[x]);
+			uint8_t* dst = result->pixels.pixels + (ptrdiff_t)target.y * result->pixels.stride +
+			               (size_t)target.x * pixel_bytes;
+			memcpy(dst, src_row + (size_t)x * pixel_bytes, pixel_bytes);
 		}
 	}
 	return result;
@@ -1072,75 +1213,91 @@ void iw3_image_edits_reset_color(iw3_image_edits* e)
 	e->tint = 0;
 }
 
-/* ---- Colour transform and histogram -------------------------------------------------------------------------- */
+/* ---- Colour grading and histogram ---------------------------------------------------------------------------- */
 
-static double zone_weight(double tone, double centre)
+static void edit_grade_set(draw_grade* grade, const iw3_image_edits* value)
 {
-	const double distance = fabs(tone - centre);
-	return distance >= 0.5 ? 0.0 : 1.0 - distance * 2.0;
+	if (grade == NULL || value == NULL)
+	{
+		return;
+	}
+	draw_grade_set(grade, (double)value->vibrance / 100.0, (double)value->saturation / 100.0,
+	               (double)value->darks / 100.0, (double)value->midtones / 100.0, (double)value->lights / 100.0,
+	               (double)value->contrast / 100.0, (double)value->brightness / 100.0,
+	               (double)value->temperature / 100.0, (double)value->tint / 100.0);
 }
 
-void iw3_color_transform_init(iw3_color_transform* t, const iw3_image_edits* value)
+static uint32_t edit_grade_pixel(uint32_t pixel, const draw_grade* grade)
 {
-	if (t == NULL)
-	{
-		return;
-	}
-	memset(t, 0, sizeof *t);
-	if (value == NULL)
-	{
-		return;
-	}
+	const uint32_t alpha = pixel & UINT32_C(0xff000000);
+	double red = (double)((pixel >> 16) & 0xffu) / 255.0;
+	double green = (double)((pixel >> 8) & 0xffu) / 255.0;
+	double blue = (double)(pixel & 0xffu) / 255.0;
+	draw_grade_pixel_d(&red, &green, &blue, grade);
+	return pack_bgra((int32_t)llround(blue * 255.0), (int32_t)llround(green * 255.0), (int32_t)llround(red * 255.0),
+	                 alpha);
+}
 
-	const double gain = 1.0 + (double)value->contrast / 100.0;
-	const double offset = (double)value->brightness / 200.0;
-	const double warm = (double)value->temperature / 400.0;
-	const double green = (double)value->tint / 400.0;
-	const double channel_offset[3] = {-warm, green, warm};
+static void edit_grade_wide_pixel(uint16_t* pixel, const draw_grade* grade)
+{
+	double red = (double)pixel[0] / 65535.0;
+	double green = (double)pixel[1] / 65535.0;
+	double blue = (double)pixel[2] / 65535.0;
+	draw_grade_pixel_d(&red, &green, &blue, grade);
+	pixel[0] = (uint16_t)edit_clamp_i32_i64(llround(red * 65535.0), 0, 65535);
+	pixel[1] = (uint16_t)edit_clamp_i32_i64(llround(green * 65535.0), 0, 65535);
+	pixel[2] = (uint16_t)edit_clamp_i32_i64(llround(blue * 65535.0), 0, 65535);
+}
 
-	for (int32_t channel = 0; channel < 3; ++channel)
+static draw_grade* edit_grade_make(const iw3_image_edits* value)
+{
+	const dd_allocator* alloc = iw3_alloc();
+	draw_grade* grade = dd_alloc(alloc, sizeof *grade);
+	if (grade != NULL)
 	{
-		for (int32_t index = 0; index < 256; ++index)
+		edit_grade_set(grade, value);
+	}
+	return grade;
+}
+
+static void edit_grade_pixels(dd_slice_u32 pixels, const draw_grade* grade)
+{
+	for (size_t i = 0; i < pixels.len; ++i)
+	{
+		pixels.p[i] = edit_grade_pixel(pixels.p[i], grade);
+	}
+}
+
+static void edit_grade_image_pixels(dd_image_slice dst, const draw_grade* grade)
+{
+	for (int32_t y = 0; y < dst.height; ++y)
+	{
+		uint8_t* row = dst.pixels + (ptrdiff_t)y * dst.stride;
+		const bool wide = draw_pixel_is_wide(dst.format);
+		for (int32_t x = 0; x < dst.width; ++x)
 		{
-			double tone = (double)index / 255.0;
-			tone = 0.5 + (tone - 0.5) * gain + offset + channel_offset[channel];
-			tone += (double)value->darks / 200.0 * zone_weight(tone, 0.0);
-			tone += (double)value->midtones / 200.0 * zone_weight(tone, 0.5);
-			tone += (double)value->lights / 200.0 * zone_weight(tone, 1.0);
-			t->tables[channel][index] = iw3_clamp_i32((int32_t)(tone * 255.0 + 0.5), 0, 255);
+			if (wide)
+			{
+				edit_grade_wide_pixel((uint16_t*)row + (size_t)x * 4u, grade);
+			}
+			else
+			{
+				((uint32_t*)row)[x] = edit_grade_pixel(((uint32_t*)row)[x], grade);
+			}
 		}
 	}
-
-	t->saturation = 1.0 + (double)value->saturation / 100.0;
-	t->vibrance = (double)value->vibrance / 100.0;
-	t->changed = iw3_image_edits_has_color(value);
-	t->change_saturation = value->saturation != 0 || value->vibrance != 0;
 }
 
-uint32_t iw3_color_transform_apply_pixel(const iw3_color_transform* t, uint32_t pixel)
+static bool edit_apply_grade_image(dd_image_slice dst, const iw3_image_edits* value)
 {
-	if (t == NULL || !t->changed)
+	draw_grade* grade = edit_grade_make(value);
+	if (grade == NULL)
 	{
-		return pixel;
+		return false;
 	}
-	const uint32_t alpha = pixel & UINT32_C(0xff000000);
-	int32_t blue = t->tables[0][pixel & 0xffu];
-	int32_t green = t->tables[1][(pixel >> 8) & 0xffu];
-	int32_t red = t->tables[2][(pixel >> 16) & 0xffu];
-
-	if (t->change_saturation)
-	{
-		const double gray = 0.114 * (double)blue + 0.587 * (double)green + 0.299 * (double)red;
-		const int32_t highest = iw3_max_i32(blue, iw3_max_i32(green, red));
-		const int32_t lowest = iw3_min_i32(blue, iw3_min_i32(green, red));
-		const double current = highest > 0 ? (double)(highest - lowest) / (double)highest : 0.0;
-		const double scale = t->saturation + t->vibrance * (1.0 - current);
-		blue = (int32_t)(gray + ((double)blue - gray) * scale + 0.5);
-		green = (int32_t)(gray + ((double)green - gray) * scale + 0.5);
-		red = (int32_t)(gray + ((double)red - gray) * scale + 0.5);
-	}
-
-	return pack_bgra(blue, green, red, alpha);
+	edit_grade_image_pixels(dst, grade);
+	dd_free(iw3_alloc(), grade, sizeof *grade);
+	return true;
 }
 
 void iw3_color_histogram_init(iw3_color_histogram* h)
@@ -1148,6 +1305,36 @@ void iw3_color_histogram_init(iw3_color_histogram* h)
 	if (h != NULL)
 	{
 		memset(h, 0, sizeof *h);
+	}
+}
+
+static void iw3_color_histogram_add_pixel(iw3_color_histogram* h, uint32_t pixel, uint32_t alpha)
+{
+	if (h == NULL || alpha == 0)
+	{
+		return;
+	}
+	const uint32_t blue_byte = pixel & 0xffu;
+	const uint32_t green_byte = (pixel >> 8) & 0xffu;
+	const uint32_t red_byte = (pixel >> 16) & 0xffu;
+	const double blue = (double)blue_byte / 255.0;
+	const double green = (double)green_byte / 255.0;
+	const double red = (double)red_byte / 255.0;
+	const uint32_t tone = (red_byte * 77u + green_byte * 150u + blue_byte * 29u) >> 8;
+	const double luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+	const double chroma = edit_max_f64(red, edit_max_f64(green, blue)) - edit_min_f64(red, edit_min_f64(green, blue));
+
+	h->blues[blue_byte] += alpha;
+	h->luminance[tone] += alpha;
+	h->reds[red_byte] += alpha;
+	h->total += alpha;
+	h->chroma_sum += chroma * (double)alpha;
+	if (luminance > 0.15 && luminance < 0.85 && chroma < 0.12)
+	{
+		h->neutral_total += alpha;
+		h->neutral_blue += blue * (double)alpha;
+		h->neutral_green += green * (double)alpha;
+		h->neutral_red += red * (double)alpha;
 	}
 }
 
@@ -1160,13 +1347,7 @@ void iw3_color_histogram_add(iw3_color_histogram* h, dd_view_u32 pixels)
 	for (size_t i = 0; i < pixels.len; ++i)
 	{
 		const uint32_t pixel = pixels.p[i];
-		const uint64_t alpha = (uint64_t)(pixel >> 24);
-		const uint32_t tone = (((pixel >> 16) & 0xffu) * 77u + ((pixel >> 8) & 0xffu) * 150u + (pixel & 0xffu) * 29u) >>
-		                      8;
-		h->blues[pixel & 0xffu] += alpha;
-		h->luminance[tone] += alpha;
-		h->reds[(pixel >> 16) & 0xffu] += alpha;
-		h->total += alpha;
+		iw3_color_histogram_add_pixel(h, pixel, pixel >> 24);
 	}
 }
 
@@ -1183,14 +1364,7 @@ void iw3_color_histogram_add_image(iw3_color_histogram* h, dd_image_view view)
 		for (int32_t x = 0; x < view.width; ++x)
 		{
 			const uint32_t pixel = row[x];
-			const uint64_t alpha = has_alpha ? (uint64_t)(pixel >> 24) : UINT64_C(255);
-			const uint32_t tone = (((pixel >> 16) & 0xffu) * 77u + ((pixel >> 8) & 0xffu) * 150u +
-			                       (pixel & 0xffu) * 29u) >>
-			                      8;
-			h->blues[pixel & 0xffu] += alpha;
-			h->luminance[tone] += alpha;
-			h->reds[(pixel >> 16) & 0xffu] += alpha;
-			h->total += alpha;
+			iw3_color_histogram_add_pixel(h, pixel, has_alpha ? (pixel >> 24) : 255u);
 		}
 	}
 }
@@ -1213,12 +1387,130 @@ ld_size iw3_transformed_size(ld_size source, const iw3_image_edits* value)
 	return (quarters == 1 || quarters == 3) ? (ld_size){frame.height, frame.width} : frame;
 }
 
+static bool perspective_valid_quad(ld_size frame, const iw3_image_edits* value, iw3_corner out[4])
+{
+	if (value == NULL || frame.width <= 0 || frame.height <= 0)
+	{
+		return false;
+	}
+	const double horizontal = (double)value->perspective_horizontal / 100.0;
+	const double vertical = (double)value->perspective_vertical / 100.0;
+	if (!isfinite(horizontal) || !isfinite(vertical) || (fabs(horizontal) + fabs(vertical)) * 0.5 >= 1.0 - 1e-9)
+	{
+		return false;
+	}
+	const iw3_corner source[4] = {{-0.5, -0.5}, {0.5, -0.5}, {0.5, 0.5}, {-0.5, 0.5}};
+	const double radians = straighten_radians(value);
+	const double cosine = cos(radians);
+	const double sine = sin(radians);
+	const double centre_x = (double)frame.width * 0.5;
+	const double centre_y = (double)frame.height * 0.5;
+
+	for (size_t i = 0; i < 4; ++i)
+	{
+		const double denominator = 1.0 - horizontal * source[i].x - vertical * source[i].y;
+		if (fabs(denominator) < 1e-9)
+		{
+			return false;
+		}
+		const double x = (0.5 + source[i].x / denominator) * (double)frame.width;
+		const double y = (0.5 + source[i].y / denominator) * (double)frame.height;
+		const double dx = x - centre_x;
+		const double dy = y - centre_y;
+		out[i].x = centre_x + dx * cosine - dy * sine;
+		out[i].y = centre_y + dx * sine + dy * cosine;
+	}
+	return true;
+}
+
+static ld_rect largest_quad_crop(ld_size frame, const iw3_corner corners[4])
+{
+	enum
+	{
+		IW3_PERSPECTIVE_SCAN_STEPS = 96
+	};
+	double left[IW3_PERSPECTIVE_SCAN_STEPS + 1];
+	double right[IW3_PERSPECTIVE_SCAN_STEPS + 1];
+	double scan_top = (double)frame.height;
+	double scan_bottom = 0.0;
+	for (size_t i = 0; i < 4; ++i)
+	{
+		scan_top = edit_min_f64(scan_top, corners[i].y);
+		scan_bottom = edit_max_f64(scan_bottom, corners[i].y);
+	}
+	scan_top = iw3_clamp_f64(scan_top, 0.0, (double)frame.height);
+	scan_bottom = iw3_clamp_f64(scan_bottom, 0.0, (double)frame.height);
+
+	for (int32_t step = 0; step <= IW3_PERSPECTIVE_SCAN_STEPS; ++step)
+	{
+		const double y = scan_top + (scan_bottom - scan_top) * (double)step / (double)IW3_PERSPECTIVE_SCAN_STEPS;
+		left[step] = DBL_MAX;
+		right[step] = -DBL_MAX;
+		for (size_t edge = 0; edge < 4; ++edge)
+		{
+			const iw3_corner start = corners[edge];
+			const iw3_corner end = corners[(edge + 1) % 4];
+			const double min_y = edit_min_f64(start.y, end.y);
+			const double max_y = edit_max_f64(start.y, end.y);
+			if (y < min_y || y > max_y || fabs(start.y - end.y) < 1e-9)
+			{
+				continue;
+			}
+			const double x = start.x + (y - start.y) * (end.x - start.x) / (end.y - start.y);
+			left[step] = edit_min_f64(left[step], x);
+			right[step] = edit_max_f64(right[step], x);
+		}
+		left[step] = iw3_clamp_f64(left[step], 0.0, (double)frame.width);
+		right[step] = iw3_clamp_f64(right[step], 0.0, (double)frame.width);
+		if (left[step] >= right[step])
+		{
+			left[step] = (double)frame.width;
+			right[step] = 0.0;
+		}
+	}
+
+	ld_rect result = {0, 0, 0, 0};
+	int64_t best_area = 0;
+	for (int32_t top = 0; top < IW3_PERSPECTIVE_SCAN_STEPS; ++top)
+	{
+		double max_left = left[top];
+		double min_right = right[top];
+		for (int32_t bottom = top + 1; bottom <= IW3_PERSPECTIVE_SCAN_STEPS; ++bottom)
+		{
+			max_left = edit_max_f64(max_left, left[bottom]);
+			min_right = edit_min_f64(min_right, right[bottom]);
+			if (min_right <= max_left)
+			{
+				break;
+			}
+			const double y0 = scan_top + (scan_bottom - scan_top) * (double)top / (double)IW3_PERSPECTIVE_SCAN_STEPS;
+			const double y1 = scan_top + (scan_bottom - scan_top) * (double)bottom / (double)IW3_PERSPECTIVE_SCAN_STEPS;
+			const int32_t l = (int32_t)ceil(max_left);
+			const int32_t r = (int32_t)floor(min_right);
+			const int32_t t = (int32_t)ceil(y0);
+			const int32_t b = (int32_t)floor(y1);
+			const int64_t area = (int64_t)iw3_max_i32(0, r - l) * (int64_t)iw3_max_i32(0, b - t);
+			if (area > best_area)
+			{
+				best_area = area;
+				result = (ld_rect){l, t, r, b};
+			}
+		}
+	}
+	return result;
+}
+
 ld_rect iw3_crop_bounds(ld_size source, const iw3_image_edits* value)
 {
 	const ld_size frame = iw3_transformed_size(source, value);
 	if (frame.width <= 0 || frame.height <= 0)
 	{
 		return (ld_rect){0, 0, 0, 0};
+	}
+	if (value != NULL && (value->perspective_horizontal != 0 || value->perspective_vertical != 0))
+	{
+		iw3_corner valid[4];
+		return perspective_valid_quad(frame, value, valid) ? largest_quad_crop(frame, valid) : (ld_rect){0, 0, 0, 0};
 	}
 	const double radians = fabs(straighten_radians(value));
 	const double sine = fabs(sin(radians));
@@ -1314,6 +1606,7 @@ static iw3_image* straighten_image(const iw3_image* source, double radians)
 {
 	const dd_image_view src_view = iw3_image_view(source);
 	const bool has_alpha = draw_pixel_has_alpha(src_view.format);
+	const bool wide = draw_pixel_is_wide(src_view.format);
 	iw3_image* result = iw3_image_create(src_view.format, src_view.width, src_view.height);
 	if (result == NULL)
 	{
@@ -1331,53 +1624,73 @@ static iw3_image* straighten_image(const iw3_image* source, double radians)
 	for (int32_t y = 0; y < src_view.height; ++y)
 	{
 		const double offset_y = (double)y - centre_y;
-		uint32_t* target = (uint32_t*)(result->pixels.pixels + (ptrdiff_t)y * result->pixels.stride);
+		uint8_t* target = result->pixels.pixels + (ptrdiff_t)y * result->pixels.stride;
 		for (int32_t x = 0; x < src_view.width; ++x)
 		{
 			const double offset_x = (double)x - centre_x;
 			const double source_x = centre_x + offset_x * cosine + offset_y * sine;
 			const double source_y = centre_y - offset_x * sine + offset_y * cosine;
-			const int32_t left = (int32_t)floor(source_x);
-			const int32_t top = (int32_t)floor(source_y);
-			if (left < -1 || top < -1 || left >= src_view.width || top >= src_view.height)
+			if (wide)
 			{
-				continue;
+				sample_wide_cubic(&src_view, has_alpha, source_x, source_y, (uint16_t*)target + (size_t)x * 4u);
 			}
-			const double fraction_x = source_x - (double)left;
-			const double fraction_y = source_y - (double)top;
-			const double weights[4] = {(1.0 - fraction_x) * (1.0 - fraction_y), fraction_x * (1.0 - fraction_y),
-			                           (1.0 - fraction_x) * fraction_y, fraction_x * fraction_y};
-			const int32_t columns[4] = {left, left + 1, left, left + 1};
-			const int32_t rows[4] = {top, top, top + 1, top + 1};
-
-			double blue = 0.0;
-			double green = 0.0;
-			double red = 0.0;
-			double alpha = 0.0;
-			for (int32_t tap = 0; tap < 4; ++tap)
+			else
 			{
-				if (columns[tap] < 0 || rows[tap] < 0 || columns[tap] >= src_view.width || rows[tap] >= src_view.height)
-				{
-					continue;
-				}
-				const uint32_t pixel = image_pixel_at(&src_view, columns[tap], rows[tap]);
-				const uint32_t px_a = has_alpha ? (pixel >> 24) : 255u;
-				const double weight = weights[tap] * (double)px_a;
-				blue += (double)(pixel & 0xffu) * weight;
-				green += (double)((pixel >> 8) & 0xffu) * weight;
-				red += (double)((pixel >> 16) & 0xffu) * weight;
-				alpha += weight;
+				((uint32_t*)target)[x] = sample_packed_cubic(&src_view, has_alpha, source_x, source_y);
 			}
-			if (alpha <= 0.0)
-			{
-				continue;
-			}
-			const uint32_t out_a = (uint32_t)iw3_clamp_i32((int32_t)(alpha + 0.5), 0, 255) << 24;
-			target[x] = pack_bgra((int32_t)(blue / alpha + 0.5), (int32_t)(green / alpha + 0.5),
-			                      (int32_t)(red / alpha + 0.5), out_a);
 		}
 	}
 
+	return result;
+}
+
+static iw3_image* perspective_image(const iw3_image* source, double horizontal, double vertical)
+{
+	if (!valid_edit_image(source) || !isfinite(horizontal) || !isfinite(vertical))
+	{
+		return NULL;
+	}
+	if ((fabs(horizontal) + fabs(vertical)) * 0.5 >= 1.0 - 1e-9)
+	{
+		return NULL;
+	}
+	const dd_image_view src_view = iw3_image_view(source);
+	const bool has_alpha = draw_pixel_has_alpha(src_view.format);
+	const bool wide = draw_pixel_is_wide(src_view.format);
+	iw3_image* result = iw3_image_create(src_view.format, src_view.width, src_view.height);
+	if (result == NULL)
+	{
+		return NULL;
+	}
+	result->orientation = source->orientation;
+	result->limited_range = source->limited_range;
+	result->timestamp = source->timestamp;
+
+	for (int32_t y = 0; y < src_view.height; ++y)
+	{
+		const double normalized_y = ((double)y + 0.5) / (double)src_view.height - 0.5;
+		uint8_t* target = result->pixels.pixels + (ptrdiff_t)y * result->pixels.stride;
+		for (int32_t x = 0; x < src_view.width; ++x)
+		{
+			const double normalized_x = ((double)x + 0.5) / (double)src_view.width - 0.5;
+			const double denominator = 1.0 + horizontal * normalized_x + vertical * normalized_y;
+			if (fabs(denominator) < 1e-9)
+			{
+				memset(target + (size_t)x * (wide ? 8u : 4u), 0, wide ? 8u : 4u);
+				continue;
+			}
+			const double source_x = (0.5 + normalized_x / denominator) * (double)src_view.width - 0.5;
+			const double source_y = (0.5 + normalized_y / denominator) * (double)src_view.height - 0.5;
+			if (wide)
+			{
+				sample_wide_cubic(&src_view, has_alpha, source_x, source_y, (uint16_t*)target + (size_t)x * 4u);
+			}
+			else
+			{
+				((uint32_t*)target)[x] = sample_packed_cubic(&src_view, has_alpha, source_x, source_y);
+			}
+		}
+	}
 	return result;
 }
 
@@ -1399,12 +1712,13 @@ static iw3_image* crop_image(const iw3_image* source, ld_rect bounds)
 	result->timestamp = source->timestamp;
 
 	const dd_image_view src_view = iw3_image_view(source);
+	const size_t pixel_bytes = dd_pixel_bytes(src_view.format);
 	for (int32_t y = 0; y < h; ++y)
 	{
-		const uint32_t* src_row = (const uint32_t*)(src_view.pixels + (ptrdiff_t)(bounds.top + y) * src_view.stride) +
-		                          bounds.left;
-		uint32_t* dst_row = (uint32_t*)(result->pixels.pixels + (ptrdiff_t)y * result->pixels.stride);
-		memcpy(dst_row, src_row, (size_t)w * sizeof(uint32_t));
+		const uint8_t* src_row = src_view.pixels + (ptrdiff_t)(bounds.top + y) * src_view.stride +
+		                         (size_t)bounds.left * pixel_bytes;
+		uint8_t* dst_row = result->pixels.pixels + (ptrdiff_t)y * result->pixels.stride;
+		memcpy(dst_row, src_row, (size_t)w * pixel_bytes);
 	}
 	return result;
 }
@@ -1415,35 +1729,97 @@ void iw3_apply_color(dd_slice_u32 pixels, const iw3_image_edits* value)
 	{
 		return;
 	}
-	iw3_color_transform transform;
-	iw3_color_transform_init(&transform, value);
-	for (size_t i = 0; i < pixels.len; ++i)
+	draw_grade* grade = edit_grade_make(value);
+	if (grade != NULL)
 	{
-		pixels.p[i] = iw3_color_transform_apply_pixel(&transform, pixels.p[i]);
+		edit_grade_pixels(pixels, grade);
+		dd_free(iw3_alloc(), grade, sizeof *grade);
 	}
 }
 
 void iw3_apply_color_image(dd_image_slice dst, const iw3_image_edits* value)
 {
-	if (dst.pixels == NULL || value == NULL || !iw3_image_edits_has_color(value) || !draw_pixel_is_packed(dst.format))
+	if (dst.pixels == NULL || value == NULL || !iw3_image_edits_has_color(value) ||
+	    (!draw_pixel_is_packed(dst.format) && !draw_pixel_is_wide(dst.format)))
 	{
 		return;
 	}
-	iw3_color_transform transform;
-	iw3_color_transform_init(&transform, value);
-	for (int32_t y = 0; y < dst.height; ++y)
+	draw_grade* grade = edit_grade_make(value);
+	if (grade == NULL)
 	{
-		uint32_t* row = (uint32_t*)(dst.pixels + (ptrdiff_t)y * dst.stride);
-		for (int32_t x = 0; x < dst.width; ++x)
-		{
-			row[x] = iw3_color_transform_apply_pixel(&transform, row[x]);
-		}
+		return;
 	}
+	edit_grade_image_pixels(dst, grade);
+	dd_free(iw3_alloc(), grade, sizeof *grade);
 }
 
-iw3_image* iw3_apply_image_edits(const iw3_image* source, const iw3_image_edits* value, bool apply_crop)
+static iw3_image* grade_image(const iw3_image* source, const iw3_image_edits* value, const lf_hdr_description* hdr,
+                              dd_view_u8 profile)
 {
-	if (!valid_packed_image(source) || value == NULL)
+	const dd_image_view source_view = iw3_image_view(source);
+	dd_arena scratch;
+	dd_arena_init_growable(&scratch, iw3_alloc(), 0);
+	const bool hdr_signal = hdr != NULL && draw_pixel_is_wide(source_view.format);
+	const bool profiled = !hdr_signal && profile.len != 0 && lf_icc_maps_to_srgb(profile, &scratch);
+	if (!hdr_signal && !profiled)
+	{
+		dd_arena_free(&scratch);
+		iw3_image* graded = iw3_image_copy(source_view);
+		if (graded != NULL && !edit_apply_grade_image(graded->pixels, value))
+		{
+			iw3_image_release(graded);
+			return NULL;
+		}
+		return graded;
+	}
+
+	const dd_pixel_format rendition_format = hdr_signal ? (draw_pixel_has_alpha(source_view.format) ? DD_PIXEL_BGRA8
+	                                                                                                : DD_PIXEL_BGRX8)
+	                                                    : source_view.format;
+	iw3_image* before = iw3_image_create(rendition_format, source_view.width, source_view.height);
+	iw3_image* after = NULL;
+	iw3_image* carried = NULL;
+	dd_error error;
+	memset(&error, 0, sizeof error);
+	dd_status mapped = DD_UNSUPPORTED;
+	if (before != NULL)
+	{
+		mapped = hdr_signal ? lf_map_hdr_to_sdr(&source_view, hdr, &scratch, before->pixels, &error)
+		                    : lf_map_icc_to_srgb(&source_view, profile, &scratch, before->pixels, &error);
+	}
+	if (mapped == DD_OK)
+	{
+		after = iw3_image_copy(iw3_image_view(before));
+		if (after != NULL && edit_apply_grade_image(after->pixels, value))
+		{
+			carried = iw3_image_copy(source_view);
+		}
+	}
+	bool ok = false;
+	if (after != NULL && carried != NULL)
+	{
+		const dd_image_view before_view = iw3_image_view(before);
+		const dd_image_view after_view = iw3_image_view(after);
+		ok = (hdr_signal
+		          ? lf_carry_sdr_edit(&source_view, hdr, &before_view, &after_view, &scratch, carried->pixels, &error)
+		          : lf_carry_srgb_edit(&source_view, profile, &before_view, &after_view, &scratch, carried->pixels,
+		                               &error)) == DD_OK;
+	}
+	dd_arena_free(&scratch);
+	iw3_image_release(before);
+	iw3_image_release(after);
+	if (!ok)
+	{
+		iw3_image_release(carried);
+		return NULL;
+	}
+	return carried;
+}
+
+iw3_image* iw3_apply_image_edits(const iw3_image* source, const iw3_image_edits* value, bool apply_crop,
+                                 const lf_hdr_description* hdr, dd_view_u8 profile)
+{
+	if (!valid_edit_image(source) || value == NULL)
 	{
 		return NULL;
 	}
@@ -1454,7 +1830,7 @@ iw3_image* iw3_apply_image_edits(const iw3_image* source, const iw3_image_edits*
 
 	const iw3_image* current = value->has_perspective ? iw3_correct_perspective(source, value->perspective)
 	                                                  : iw3_image_retain(source);
-	if (!valid_packed_image(current))
+	if (!valid_edit_image(current))
 	{
 		iw3_image_release(current);
 		return NULL;
@@ -1466,7 +1842,7 @@ iw3_image* iw3_apply_image_edits(const iw3_image* source, const iw3_image_edits*
 		iw3_image* rotated = iw3_rotate_quarters(current, quarters);
 		iw3_image_release(current);
 		current = rotated;
-		if (!valid_packed_image(current))
+		if (!valid_edit_image(current))
 		{
 			iw3_image_release(current);
 			return NULL;
@@ -1478,7 +1854,20 @@ iw3_image* iw3_apply_image_edits(const iw3_image* source, const iw3_image_edits*
 		iw3_image* straightened = straighten_image(current, straighten_radians(value));
 		iw3_image_release(current);
 		current = straightened;
-		if (!valid_packed_image(current))
+		if (!valid_edit_image(current))
+		{
+			iw3_image_release(current);
+			return NULL;
+		}
+	}
+
+	if (value->perspective_horizontal != 0 || value->perspective_vertical != 0)
+	{
+		iw3_image* projected = perspective_image(current, (double)value->perspective_horizontal / 100.0,
+		                                         (double)value->perspective_vertical / 100.0);
+		iw3_image_release(current);
+		current = projected;
+		if (!valid_edit_image(current))
 		{
 			iw3_image_release(current);
 			return NULL;
@@ -1497,7 +1886,7 @@ iw3_image* iw3_apply_image_edits(const iw3_image* source, const iw3_image_edits*
 		iw3_image* cropped = crop_image(current, bounds);
 		iw3_image_release(current);
 		current = cropped;
-		if (!valid_packed_image(current))
+		if (!valid_edit_image(current))
 		{
 			iw3_image_release(current);
 			return NULL;
@@ -1506,14 +1895,8 @@ iw3_image* iw3_apply_image_edits(const iw3_image* source, const iw3_image_edits*
 
 	if (iw3_image_edits_has_color(value))
 	{
-		/* Make a writable copy if current is still sharing source's block. */
-		iw3_image* graded = iw3_image_copy(iw3_image_view(current));
+		iw3_image* graded = grade_image(current, value, hdr, profile);
 		iw3_image_release(current);
-		if (graded == NULL)
-		{
-			return NULL;
-		}
-		iw3_apply_color_image(graded->pixels, value);
 		return graded;
 	}
 
@@ -1542,9 +1925,20 @@ bool iw3_auto_color(const iw3_image* source, iw3_image_edits* value)
 	{
 		return false;
 	}
+	const dd_image_view view = iw3_image_view(source);
+	const bool has_alpha = draw_pixel_has_alpha(view.format);
+	const int32_t step = iw3_max_i32(1, (iw3_max_i32(view.width, view.height) + 511) / 512);
 	iw3_color_histogram histogram;
 	iw3_color_histogram_init(&histogram);
-	iw3_color_histogram_add_image(&histogram, iw3_image_view(source));
+	for (int32_t y = step / 2; y < view.height; y += step)
+	{
+		const uint32_t* row = (const uint32_t*)(view.pixels + (ptrdiff_t)y * view.stride);
+		for (int32_t x = step / 2; x < view.width; x += step)
+		{
+			const uint32_t pixel = row[x];
+			iw3_color_histogram_add_pixel(&histogram, pixel, has_alpha ? (pixel >> 24) : 255u);
+		}
+	}
 	return iw3_auto_color_from_histogram(&histogram, value);
 }
 
@@ -1555,30 +1949,43 @@ bool iw3_auto_color_from_histogram(const iw3_color_histogram* histogram, iw3_ima
 		return false;
 	}
 
-	const int32_t low = histogram_percentile(histogram->luminance, histogram->total, 0.01);
-	const int32_t high = histogram_percentile(histogram->luminance, histogram->total, 0.99);
-	value->contrast = 0;
-	value->brightness = 0;
+	const double low = (double)histogram_percentile(histogram->luminance, histogram->total, 0.02) / 255.0;
+	const double p20 = (double)histogram_percentile(histogram->luminance, histogram->total, 0.20) / 255.0;
+	const double median = (double)histogram_percentile(histogram->luminance, histogram->total, 0.50) / 255.0;
+	const double p80 = (double)histogram_percentile(histogram->luminance, histogram->total, 0.80) / 255.0;
+	const double high = (double)histogram_percentile(histogram->luminance, histogram->total, 0.98) / 255.0;
+	iw3_image_edits result = *value;
+	result.brightness = 0;
+	result.contrast = 0;
+	result.darks = 0;
+	result.midtones = 0;
+	result.lights = 0;
+	result.saturation = 0;
+	result.vibrance = 0;
+	result.temperature = 0;
+	result.tint = 0;
 
-	if (high > low)
+	if (high - low >= 0.02)
 	{
-		const double gain = 255.0 / (double)(high - low);
-		const double middle = (double)(low + high) / 2.0;
-		value->contrast = iw3_clamp_i32((int32_t)((gain - 1.0) * 100.0), -100, 100);
-		const double applied = 1.0 + (double)value->contrast / 100.0;
-		value->brightness = iw3_clamp_i32((int32_t)(applied * (127.5 - middle) / 127.5 * 100.0), -100, 100);
+		const double range = edit_max_f64(0.05, high - low);
+		result.brightness = iw3_clamp_i32((int32_t)llround((0.48 - median) * 400.0), -65, 65);
+		result.contrast = iw3_clamp_i32((int32_t)llround((0.82 / range - 1.0) * 75.0), -35, 35);
+		result.darks = iw3_clamp_i32((int32_t)llround((0.08 - p20) * 250.0), -30, 30);
+		result.lights = iw3_clamp_i32((int32_t)llround((0.82 - p80) * 250.0), -30, 30);
+		result.midtones = iw3_clamp_i32((int32_t)llround((0.5 - median) * 120.0), -25, 25);
+		result.vibrance = histogram->chroma_sum / (double)histogram->total < 0.18 ? 8 : 0;
 	}
 
-	double mean_blue = 0.0;
-	double mean_red = 0.0;
-	for (int32_t level = 0; level < 256; ++level)
+	if (histogram->neutral_total > histogram->total / 50)
 	{
-		mean_blue += (double)level * (double)histogram->blues[level];
-		mean_red += (double)level * (double)histogram->reds[level];
+		const double red = histogram->neutral_red / (double)histogram->neutral_total;
+		const double green = histogram->neutral_green / (double)histogram->neutral_total;
+		const double blue = histogram->neutral_blue / (double)histogram->neutral_total;
+		const double mean = edit_max_f64(0.05, (red + green + blue) / 3.0);
+		result.temperature = iw3_clamp_i32((int32_t)llround((blue - red) / (0.4 * mean) * 100.0), -40, 40);
+		result.tint = iw3_clamp_i32((int32_t)llround((green - (red + blue) * 0.5) / (0.3 * mean) * 100.0), -35, 35);
 	}
-	mean_blue /= (double)histogram->total;
-	mean_red /= (double)histogram->total;
-	value->temperature = iw3_clamp_i32((int32_t)((mean_blue - mean_red) * 400.0 / 510.0), -100, 100);
+	*value = result;
 	return true;
 }
 
@@ -1729,6 +2136,7 @@ bool iw3_auto_straighten_luma(dd_view_i32 luminance, ld_size size, iw3_image_edi
 
 	int32_t best = 0;
 	double best_score = 0.0;
+	double score_sum = 0.0;
 	for (int32_t tenth = -50; tenth <= 50; ++tenth)
 	{
 		const double angle = (double)tenth / 10.0 * IW3_EDIT_PI / 180.0;
@@ -1736,6 +2144,7 @@ bool iw3_auto_straighten_luma(dd_view_i32 luminance, ld_size size, iw3_image_edi
 		const double sine = sin(angle);
 		const double score = band_sharpness(&across, cosine, sine, true, (double*)bins.p, bin_count, offset) +
 		                     band_sharpness(&upright, cosine, sine, false, (double*)bins.p, bin_count, offset);
+		score_sum += score;
 		if (score <= best_score)
 		{
 			continue;
@@ -1748,6 +2157,10 @@ bool iw3_auto_straighten_luma(dd_view_i32 luminance, ld_size size, iw3_image_edi
 	iw3_array_free(&upright);
 	iw3_array_free(&bins);
 
+	if (best_score <= 0.0 || best_score * 101.0 < score_sum * 1.35)
+	{
+		return false;
+	}
 	value->straighten = -best;
 	return true;
 }

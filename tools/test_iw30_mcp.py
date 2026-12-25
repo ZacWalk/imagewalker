@@ -876,10 +876,16 @@ def main():
                              and set(comparison.get("selection", [])) == {"a.png", "b.png"}
                              and comparison.get("pinned") == "b.png",
                              "Enter keeps both selected photos and the pin in fullscreen comparison")
-                shot, failed = session.call("screenshot", {"max_size": 512})
-                pixels = next((base64.b64decode(c["data"]) for c in shot.get("content", [])
-                               if c.get("type") == "image"), b"")
-                colours = picture_colours(pixels, 0, 1) if pixels else set()
+                colours = set()
+                failed = False
+                for _ in range(20):
+                    shot, failed = session.call("screenshot", {"max_size": 512})
+                    pixels = next((base64.b64decode(c["data"]) for c in shot.get("content", [])
+                                   if c.get("type") == "image"), b"")
+                    colours = picture_colours(pixels, 0, 1) if pixels else set()
+                    if failed or colours == {"red", "green"}:
+                        break
+                    time.sleep(0.1)
                 checks.check(not failed and colours == {"red", "green"},
                              f"fullscreen draws both compared photos and not the unselected blue one ({colours})")
                 session.call("ui_input", {"keys": ["escape"]})

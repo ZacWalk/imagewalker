@@ -147,12 +147,12 @@ static const ui_def rename_def[] = {
      .pad = 12,
      .state = offsetof(iw3_view_rename_state, panel_scroll),
      .children = 1},
-	{.kind = UI_COLUMN, .children = 18, .gap = 6},
+	{.kind = UI_COLUMN, .children = 18, .gap = IW3_GAP_CONTROL},
 	/* Header card */
 	{.kind = UI_COLUMN,
      .children = 2,
      .pad = 8,
-     .gap = 4,
+     .gap = IW3_GAP_CONTROL,
      .flags = UI_PANEL,
      .state = offsetof(iw3_view_rename_state, header)},
 	{.kind = UI_ROW, .children = 2, .gap = 8},
@@ -412,6 +412,20 @@ static void rename_analysis_failed(void)
 	                          IW3_VIEW_INVALID_COMMAND_STATE);
 }
 
+static void discard_rename_analyze(dd_view_u8 payload)
+{
+	if (payload.len != sizeof(rename_analyze_msg))
+	{
+		return;
+	}
+	rename_analyze_msg msg;
+	memcpy(&msg, payload.p, sizeof msg);
+	rename_analyze_done_free(msg.done);
+}
+
+static void on_analyze_ui(dd_view_u8 payload);
+static const iw3_disposable_task rename_analyze_ui_task = {on_analyze_ui, discard_rename_analyze};
+
 static void on_analyze_ui(dd_view_u8 payload)
 {
 	if (payload.len != sizeof(rename_analyze_msg))
@@ -585,7 +599,7 @@ static void on_analyze_worker(void* block)
 		dd_free(iw3_alloc(), renames, sizeof(iw3_array));
 	}
 
-	if (iw3_ui_post(on_analyze_ui, IW3_PAYLOAD(msg)) != DD_OK)
+	if (iw3_ui_post_disposable(&rename_analyze_ui_task, IW3_PAYLOAD(msg)) != DD_OK)
 	{
 		/* Refused only when the run has ended or memory is out; the view is then gone or shows the stop. */
 		rename_analyze_done_free(msg.done);

@@ -165,8 +165,9 @@ dd_string iw3_frame_folder(void);
 /* Returns the folder collection state. UI thread. */
 iw3_collection_state* iw3_frame_collection(void);
 
-/* Applies current sort/filter from collection_state to view_items and refreshes status. UI thread. */
-void iw3_frame_apply_collection_view(void);
+/* Applies current sort/filter from collection_state to view_items and refreshes status. False, the load failed, when
+   the view could not be built. UI thread. */
+bool iw3_frame_apply_collection_view(void);
 
 /* Sets sort field and direction, re-sorts, and probes dimensions if needed. UI thread. */
 void iw3_frame_set_sort_field(iw3_sort_field field);

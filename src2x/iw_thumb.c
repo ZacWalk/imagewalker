@@ -613,6 +613,7 @@ iw_status iw_create_preview(const iw_image* source, int32_t box_width, int32_t b
 			return status;
 		}
 	}
+	iw_image_size_from_pages(out);
 	return IW_OK;
 }
 

@@ -6,7 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // Purpose: FolderTreeTests.h ported to C17: lazy folder tree model (expand, collapse, toggle, move, reveal)
-// and UI_TREE view testing.
+// and folder-tree UI_LIST view testing.
 
 #include "test.h"
 
@@ -215,9 +215,8 @@ static void test_folder_tree_model(dd_test* t)
 	iw3_folder_tree_model reveal;
 	iw3_folder_tree_model_init(&reveal, record_list_request, &reqs);
 	reqs.count = 0;
-	iw3_folder_tree_model_reveal(&reveal,
-	                             fix_path(iw3_test_names_ignore_case() ? "c:\\users\\ZAC\\pictures\\"
-	                                                                   : "C:\\Users\\zac\\Pictures\\"));
+	iw3_folder_tree_model_reveal(&reveal, fix_path(iw3_test_names_ignore_case() ? "c:\\users\\ZAC\\pictures\\"
+	                                                                            : "C:\\Users\\zac\\Pictures\\"));
 	iw3_check(t, iw3_folder_tree_model_revealing(&reveal) && reqs.count == 0,
 	          "a folder revealed before the drives waits for them");
 
@@ -475,8 +474,7 @@ static void record_chosen_folder(void* ctx, dd_string path)
 
 static bool same_draw_color(draw_color a, draw_color b)
 {
-	return fabsf(a.r - b.r) < 0.02f && fabsf(a.g - b.g) < 0.02f && fabsf(a.b - b.b) < 0.02f &&
-	       fabsf(a.a - b.a) < 0.02f;
+	return fabsf(a.r - b.r) < 0.02f && fabsf(a.g - b.g) < 0.02f && fabsf(a.b - b.b) < 0.02f && fabsf(a.a - b.a) < 0.02f;
 }
 
 static bool frame_has_fill_for_row(const ui_frame* frame, ld_rect row_rect, draw_color expected)
@@ -578,46 +576,40 @@ static void test_folder_tree_view(dd_test* t)
 
 	const float mid0 = (float)row_h * 0.5f;
 	const float mid1 = (float)row_h * 1.5f;
-	(void)ui_window_input(fx->window.w,
-	                      &(ui_input){.kind = UI_IN_POINTER_DOWN,
-	                                  .via = UI_VIA_POINTER,
-	                                  .button = UI_POINTER_LEFT,
-	                                  .at = {100.0f, mid1}});
-	(void)ui_window_input(fx->window.w,
-	                      &(ui_input){.kind = UI_IN_POINTER_UP,
-	                                  .via = UI_VIA_POINTER,
-	                                  .button = UI_POINTER_LEFT,
-	                                  .at = {100.0f, mid1}});
+	(void)ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_DOWN,
+	                                                .via = UI_VIA_POINTER,
+	                                                .button = UI_POINTER_LEFT,
+	                                                .at = {100.0f, mid1}});
+	(void)ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_UP,
+	                                                .via = UI_VIA_POINTER,
+	                                                .button = UI_POINTER_LEFT,
+	                                                .at = {100.0f, mid1}});
 	iw3_check(t, chosen.count > 0 && dd_string_eq(chosen.paths[chosen.count - 1], fix_path("C:\\Alpha")),
 	          "a click on a row selects its folder");
 
 	const float chev_x = (float)def_theme.metrics.pad_x * 0.5f + (float)def_theme.metrics.icon * 0.5f;
-	(void)ui_window_input(fx->window.w,
-	                      &(ui_input){.kind = UI_IN_POINTER_DOWN,
-	                                  .via = UI_VIA_POINTER,
-	                                  .button = UI_POINTER_LEFT,
-	                                  .at = {chev_x, mid0}});
-	(void)ui_window_input(fx->window.w,
-	                      &(ui_input){.kind = UI_IN_POINTER_UP,
-	                                  .via = UI_VIA_POINTER,
-	                                  .button = UI_POINTER_LEFT,
-	                                  .at = {chev_x, mid0}});
+	(void)ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_DOWN,
+	                                                .via = UI_VIA_POINTER,
+	                                                .button = UI_POINTER_LEFT,
+	                                                .at = {chev_x, mid0}});
+	(void)ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_UP,
+	                                                .via = UI_VIA_POINTER,
+	                                                .button = UI_POINTER_LEFT,
+	                                                .at = {chev_x, mid0}});
 	const iw3_folder_tree_model* model = iw3_folder_tree_model_get();
 	iw3_check(t, model->rows.count == 2 && chosen.count > 0 && dd_string_eq(chosen.paths[chosen.count - 1], c_root),
 	          "a click on an expander closes the folder, and the selection it hid moves up to it");
 
 	const size_t reports = chosen.count;
-	(void)ui_window_input(fx->window.w,
-	                      &(ui_input){.kind = UI_IN_POINTER_DOWN,
-	                                  .via = UI_VIA_POINTER,
-	                                  .button = UI_POINTER_LEFT,
-	                                  .clicks = 2,
-	                                  .at = {100.0f, mid0}});
-	(void)ui_window_input(fx->window.w,
-	                      &(ui_input){.kind = UI_IN_POINTER_UP,
-	                                  .via = UI_VIA_POINTER,
-	                                  .button = UI_POINTER_LEFT,
-	                                  .at = {100.0f, mid0}});
+	(void)ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_DOWN,
+	                                                .via = UI_VIA_POINTER,
+	                                                .button = UI_POINTER_LEFT,
+	                                                .clicks = 2,
+	                                                .at = {100.0f, mid0}});
+	(void)ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_UP,
+	                                                .via = UI_VIA_POINTER,
+	                                                .button = UI_POINTER_LEFT,
+	                                                .at = {100.0f, mid0}});
 	iw3_check(t, model->rows.count == 6 && chosen.count == reports && wanted.count == 1,
 	          "a double-click on a folder opens it");
 	(void)iw3_ui_test_frame(&fx->window);
@@ -627,8 +619,9 @@ static void test_folder_tree_view(dd_test* t)
 	if (hit_snap != NULL)
 	{
 		size_t n_nodes = 0;
-		const ui_snapshot_node* nodes = (const ui_snapshot_node*)dd_block_array(
-			&hit_snap->block, hit_snap->nodes, sizeof(ui_snapshot_node), _Alignof(ui_snapshot_node), &n_nodes);
+		const ui_snapshot_node* nodes = (const ui_snapshot_node*)dd_block_array(&hit_snap->block, hit_snap->nodes,
+		                                                                        sizeof(ui_snapshot_node),
+		                                                                        _Alignof(ui_snapshot_node), &n_nodes);
 		const int32_t probe_y = row_h * 2 + 4;
 		for (size_t i = 0; i < n_nodes; ++i)
 		{
@@ -643,12 +636,11 @@ static void test_folder_tree_view(dd_test* t)
 	}
 	iw3_check(t, hit_ok, "a point finds the folder drawn there, and none above the first");
 
-	const ui_tree_state* ts = iw3_folder_tree_ui_state_for_tests();
-	const bool wheel_ok = ui_window_input(fx->window.w,
-	                                      &(ui_input){.kind = UI_IN_WHEEL,
-	                                                  .via = UI_VIA_POINTER,
-	                                                  .at = {50.0f, 30.0f},
-	                                                  .delta = {0.0f, (float)(3 * row_h)}});
+	const ui_list_state* ts = iw3_folder_tree_ui_state_for_tests();
+	const bool wheel_ok = ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_WHEEL,
+	                                                                .via = UI_VIA_POINTER,
+	                                                                .at = {50.0f, 30.0f},
+	                                                                .delta = {0.0f, (float)(3 * row_h)}});
 	iw3_check(t, wheel_ok && (int32_t)ts->items.scroll.offset.y == 3 * row_h, "a wheel notch scrolls three rows");
 
 	(void)ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_KEY_DOWN, .via = UI_VIA_KEY, .key = UI_KEY_END});
@@ -689,14 +681,11 @@ static void test_folder_tree_view(dd_test* t)
 	/* Unfocused quiet selection & hover */
 	(void)ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_FOCUS, .via = UI_VIA_KEY, .value = 0});
 	const ld_rect row1_rect = {0, 1 * row_h - offset, 200, 2 * row_h - offset};
-	(void)ui_window_input(fx->window.w,
-	                      &(ui_input){.kind = UI_IN_POINTER_MOVE,
-	                                  .via = UI_VIA_POINTER,
-	                                  .at = {100.0f, (float)(row1_rect.top + row_h / 2)}});
+	(void)ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_MOVE,
+	                                                .via = UI_VIA_POINTER,
+	                                                .at = {100.0f, (float)(row1_rect.top + row_h / 2)}});
 	(void)iw3_ui_test_frame(&fx->window);
-	iw3_check(t,
-	          !frame_has_fill_for_row(&fx->window.last, sel_rect, sel_col) &&
-	              ts->items.hot == recs[1].key,
+	iw3_check(t, !frame_has_fill_for_row(&fx->window.last, sel_rect, sel_col) && ts->items.hot == recs[1].key,
 	          "a tree without the keyboard shows its selection quietly, and the row under the pointer");
 
 	(void)ui_window_input(fx->window.w, &(ui_input){.kind = UI_IN_POINTER_LEAVE, .via = UI_VIA_POINTER});

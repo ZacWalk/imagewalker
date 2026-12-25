@@ -127,7 +127,19 @@ enum
 	ID_VIDEO_PAIR_SPACE,
 	ID_AUDIO_COMPACT_INFO,
 	ID_FULLSCREEN_ROTATE_LEFT,
-	ID_FULLSCREEN_ROTATE_RIGHT
+	ID_FULLSCREEN_ROTATE_RIGHT,
+	ID_SELECTION_PANEL,
+	ID_SELECTION_VIEWING,
+	ID_SELECTION_ZOOM,
+	ID_SELECTION_SLIDESHOW,
+	ID_SELECTION_PIN,
+	ID_SELECTION_FULLSCREEN,
+	ID_SELECTION_ROTATE_LEFT,
+	ID_SELECTION_ROTATE_RIGHT,
+	ID_SELECTION_RULE,
+	ID_FILE_HEADING,
+	ID_FILE_TITLE,
+	ID_FILE_PIN
 };
 
 enum
@@ -221,6 +233,7 @@ typedef struct iw3_image_result
 	const iw3_image* image;   /* retained by worker, released by UI thread */
 	const iw3_image* half;    /* retained by worker, released by UI thread */
 	const iw3_image* quarter; /* retained by worker, released by UI thread */
+	iw3_ui_parcel parcel;     /* made on the UI thread, so the worker's answer needs no allocation and must arrive */
 } iw3_image_result;
 
 typedef struct iw3_retained_image
@@ -254,8 +267,6 @@ typedef struct iw3_collage_cell
 {
 	dd_string path; /* interned */
 	uint64_t item_key;
-	int32_t index;
-	iw3_item_kind kind;
 	ld_size source;
 	ld_rectf bounds;
 	const iw3_image* image;
@@ -269,15 +280,9 @@ typedef struct iw3_collage_task
 	size_t cell_index;
 	dd_string path; /* interned */
 	int32_t request_size;
-} iw3_collage_task;
-
-typedef struct iw3_collage_result
-{
-	uint64_t generation;
-	uint64_t view_generation;
-	size_t cell_index;
 	const iw3_image* image; /* retained by worker, released by UI thread */
-} iw3_collage_result;
+	iw3_ui_parcel parcel;   /* the task's answer, which needs no allocation and must arrive */
+} iw3_collage_task;
 
 /* ---- Selection property record for UI_PROPERTIES ------------------------------------------------------------- */
 
@@ -310,10 +315,22 @@ typedef struct iw3_items_view_block
 	ui_switch_state root_switch;
 	ui_split_state items_split;
 	ui_scroll_state media_scroll;
+	ui_box_state selection_panel;
+	ui_separator_state selection_rule;
+	ui_box_state file_heading;
+	ui_label_state file_title;
+	ui_button_state file_pin;
+	ui_box_state selection_viewing;
+	ui_button_state selection_zoom;
+	ui_button_state selection_slideshow;
+	ui_button_state selection_pin;
+	ui_button_state selection_fullscreen;
+	ui_button_state selection_rotate_left;
+	ui_button_state selection_rotate_right;
 	ui_switch_state media_switch;
 	ui_spacer_state video_pair_space;
 	ui_viewer_state media_viewer;
-	ui_video_state media_video;
+	ui_picture_state media_video;
 	ui_canvas_state media_collage;
 	ui_canvas_state media_monitor;
 
@@ -379,7 +396,7 @@ typedef struct iw3_items_view_block
 	ui_box_state verbose_panel;
 	ui_label_state verbose_title;
 	ui_button_state verbose_copy;
-	ui_tree_state verbose_tree;
+	ui_list_state verbose_tree;
 	ui_button_state verbose_toggle;
 	char verbose_toggle_buf[64];
 
@@ -399,7 +416,7 @@ typedef struct iw3_items_view_block
 
 	ui_viewer_state zoom_viewer;
 	ui_switch_state fullscreen_media;
-	ui_video_state fullscreen_video;
+	ui_picture_state fullscreen_video;
 	ui_canvas_state fullscreen_left_ground;
 	ui_canvas_state fullscreen_centre_ground;
 	ui_label_state fullscreen_desc;
@@ -449,6 +466,7 @@ typedef struct iw3_view_items_state
 
 	iw3_array sections; /* ui_section */
 	uint64_t gallery_reveal_key;
+	uint64_t panel_selection_generation;
 	double gallery_reveal_offset;
 
 	/* Type icons (6 file kinds) */
@@ -502,11 +520,15 @@ typedef struct iw3_view_items_state
 
 	/* A press inspecting the photo: zoom mode while it lasts, in the zoom viewer it was handed over to */
 	bool temporary_zoom;
+	float picture_wheel;
+	int32_t pending_splitter_width;
 	iw3_zoom_nav zoom_nav; /* over the zoom viewer */
 
 	/* Multi-selection collage */
 	iw3_collage_cell collage[IW3_MAX_COLLAGE_CELLS];
 	size_t collage_count;
+	size_t collage_overflow;
+	ld_rectf collage_remainder;
 	draw_texture_ref collage_tex[IW3_MAX_COLLAGE_CELLS];
 	bool collage_in_flight;
 	uint64_t collage_generation;
@@ -515,6 +537,7 @@ typedef struct iw3_view_items_state
 	/* Comparison & video pair scrubbing */
 	dd_string pinned_path; /* interned */
 	bool split_compare;
+	bool comparison_full;
 	double split_compare_pos;
 	bool dragging_split_compare;
 	bool holding_photo_compare;
@@ -524,6 +547,7 @@ typedef struct iw3_view_items_state
 	double compare_video_pos;
 	int64_t compare_video_duration[2];
 	int64_t timeline_duration;
+	int64_t timeline_elapsed_seconds;
 
 	/* Second-screen presentation sync */
 	const iw3_image* presented_image; /* the photo the other screen shows, retained */
@@ -559,6 +583,9 @@ typedef struct iw3_view_items_state
 
 iw3_view_items_state* iw3_items_state(void);
 draw_textures* iw3_items_textures(void);
+/* A video frame into tex: the texture's pixels replaced while the picture keeps its size and format, so playback
+   neither allocates nor moves its texture from frame to frame; else a new texture in place of tex's. */
+dd_status iw3_items_put_video_frame(draw_texture_ref* tex, const iw3_image* picture);
 iw3_canvas_image_view* iw3_items_active_view(iw3_view_items_state* st);
 const iw3_image* iw3_items_displayed_image(const iw3_view_items_state* st);
 bool iw3_items_comparison_active(const iw3_view_state* s);

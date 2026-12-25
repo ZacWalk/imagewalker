@@ -14,6 +14,7 @@
 #include "app_undo.h"
 #include "files.h"
 #include "libdesktop/sys/file.h"
+#include "libdesktop/sys/listing.h"
 #include "libdesktop/sys/path.h"
 #include "libdesktop/sys/time.h"
 #include "libdesktop/sys/transfer.h"
@@ -68,9 +69,9 @@ static size_t count_dir_entries(dd_test* t, dd_string dir_path)
 	dd_pack pack = dd_pack_alloc(t->alloc);
 	const dd_block* listing = NULL;
 	size_t n = 0;
-	if (DD_EXPECT_OK(t, sys_dir_list(dir_path, &scratch, &pack, &listing, NULL)))
+	if (DD_EXPECT_OK(t, sys_listing_list(dir_path, true, &scratch, &pack, &listing, NULL)))
 	{
-		(void)sys_dir_list_entries(listing, &n);
+		(void)sys_listing_entries(listing, &n);
 		dd_block_free(listing, t->alloc);
 	}
 	dd_arena_free(&scratch);
@@ -111,8 +112,8 @@ static void replace_fixture(dd_test* t, iw3_undo_history* history, dd_string roo
 
 	uint8_t err_buf[IW3_LINE_CAP];
 	iw3_undo_batch* batch = iw3_undo_history_begin(history, iw3_cs("Replace fixture"));
-	const bool p_ok = batch != NULL && iw3_undo_batch_protect(batch, (dd_view_string){&path, 1},
-	                                                          dd_slice_of(err_buf, sizeof err_buf));
+	const bool p_ok = batch != NULL &&
+	                  iw3_undo_batch_protect(batch, (dd_view_string){&path, 1}, dd_slice_of(err_buf, sizeof err_buf));
 	if (p_ok)
 	{
 		(void)iw3_copy_file_to(input, path, true, NULL, NULL, NULL);
@@ -246,7 +247,7 @@ static void cancel_on_first_progress_cb(void* ctx, size_t complete, size_t total
 }
 
 static void test_undo_originals(dd_test* t, dd_string root, dd_string original, dd_string hist_dir,
-                               iw3_undo_history* history)
+                                iw3_undo_history* history)
 {
 	(void)write_text_file(original, "original");
 	const uint64_t original_time = get_mtime(original);
@@ -271,10 +272,8 @@ static void test_undo_originals(dd_test* t, dd_string root, dd_string original, 
 	iw3_undo_report_init(&report);
 	iw3_undo_history_undo(history, &report);
 	const uint64_t restored_time = get_mtime(original);
-	const uint64_t diff =
-		restored_time > original_time ? restored_time - original_time : original_time - restored_time;
-	iw3_check(t,
-	          report.restored == 1 && report.failed == 0 && file_equals(original, "original") && diff < 1,
+	const uint64_t diff = restored_time > original_time ? restored_time - original_time : original_time - restored_time;
+	iw3_check(t, report.restored == 1 && report.failed == 0 && file_equals(original, "original") && diff < 1,
 	          "repeated Undo safely rebases copied identities and restores the original timestamp");
 	iw3_undo_report_free(&report);
 
@@ -288,7 +287,8 @@ static void test_undo_originals(dd_test* t, dd_string root, dd_string original, 
 	          "a deletion secures its original first");
 	(void)sys_path_delete(original, NULL);
 	iw3_check(t,
-	          iw3_undo_batch_completed(deletion, (dd_view_string){&original, 1}, dd_slice_of(err_buf, sizeof err_buf)) &&
+	          iw3_undo_batch_completed(deletion, (dd_view_string){&original, 1},
+	                                   dd_slice_of(err_buf, sizeof err_buf)) &&
 	              iw3_undo_batch_finish(deletion, dd_slice_of(err_buf, sizeof err_buf)),
 	          "a successfully deleted path is recorded as absent");
 	iw3_undo_batch_release(deletion);
@@ -448,13 +448,12 @@ static void test_undo_transfers(dd_test* t, dd_string root, iw3_task_plan* plans
 	iw3_check(t,
 	          iw3_undo_batch_protect(ptr_batch, (dd_view_string){tr_targets, 2}, dd_slice_of(err_buf, sizeof err_buf)),
 	          "Copy protects all destination originals before transferring a sidecar bundle");
-	const iw3_undo_transfer_result cp1 =
-		iw3_undo_transfer_file(ptr_batch, tr_src, tr_dst, false, true, NULL, NULL, NULL, NULL);
+	const iw3_undo_transfer_result cp1 = iw3_undo_transfer_file(ptr_batch, tr_src, tr_dst, false, true, NULL, NULL,
+	                                                            NULL, NULL);
 	(void)write_text_file(tr_dside, "user sidecar edit");
-	const iw3_undo_transfer_result cp2 =
-		iw3_undo_transfer_file(ptr_batch, tr_side, tr_dside, false, true, always_false_guard, NULL, NULL, NULL);
-	iw3_check(t,
-	          cp1.status == DD_OK && cp1.destination_completed && cp2.status != DD_OK && !cp2.destination_completed,
+	const iw3_undo_transfer_result cp2 = iw3_undo_transfer_file(ptr_batch, tr_side, tr_dside, false, true,
+	                                                            always_false_guard, NULL, NULL, NULL);
+	iw3_check(t, cp1.status == DD_OK && cp1.destination_completed && cp2.status != DD_OK && !cp2.destination_completed,
 	          "partial Copy reports its committed primary and refused sidecar separately");
 	const dd_string tr_recovery = iw3_undo_batch_recovery_folder(ptr_batch);
 	iw3_check(t,
@@ -494,8 +493,8 @@ static void test_undo_transfers(dd_test* t, dd_string root, iw3_task_plan* plans
 
 	iw3_undo_history* ts_history = iw3_undo_history_create(ts_hist_dir, NULL);
 	iw3_undo_batch* ts_batch = iw3_undo_history_begin(ts_history, iw3_cs("Move with refused source removal"));
-	const iw3_undo_transfer_result pm =
-		iw3_undo_transfer_file(ts_batch, ts_src, ts_dst, true, true, NULL, NULL, always_false_guard, NULL);
+	const iw3_undo_transfer_result pm = iw3_undo_transfer_file(ts_batch, ts_src, ts_dst, true, true, NULL, NULL,
+	                                                           always_false_guard, NULL);
 	iw3_check(t,
 	          pm.status != DD_OK && pm.destination_completed && !pm.source_removed &&
 	              file_equals(ts_src, "source retained") && file_equals(ts_dst, "source retained"),
@@ -698,8 +697,7 @@ static void test_undo_renames(dd_test* t, dd_string root, iw3_task_plan* plans)
 	iw3_undo_report report;
 	/* Batch Rename, externally edited copy cycle, cancellation, case-only rename, bundle, folder rename */
 	{
-		char rh_buf[256], b1[256], b2[256], bs1[256], bs2[256],
-			bc1[256], bcs1[256];
+		char rh_buf[256], b1[256], b2[256], bs1[256], bs2[256], bc1[256], bcs1[256];
 		dd_string r_hist_dir, one, two, one_sc, two_sc, copy1, copy1_sc;
 		join_path(root, "rename-history", rh_buf, sizeof rh_buf, &r_hist_dir);
 		join_path(root, "1.bin", b1, sizeof b1, &one);
@@ -736,8 +734,7 @@ static void test_undo_renames(dd_test* t, dd_string root, iw3_task_plan* plans)
 		iw3_undo_history_destroy(r_hist);
 
 		/* Externally edited copy cycle */
-		char ecr_buf[256], ech_buf[256], e1[256], e2[256], es1[256],
-			es2[256], ec1[256], ecs1[256];
+		char ecr_buf[256], ech_buf[256], e1[256], e2[256], es1[256], es2[256], ec1[256], ecs1[256];
 		dd_string ec_root, ec_hist_dir, e_one, e_two, e_one_sc, e_two_sc, e_copy, e_copy_sc;
 		join_path(root, "externally-edited-cycle", ecr_buf, sizeof ecr_buf, &ec_root);
 		(void)sys_dir_create(ec_root, NULL);
@@ -793,8 +790,7 @@ static void test_undo_renames(dd_test* t, dd_string root, iw3_task_plan* plans)
 		cr_opts.progress_ctx = &cr_cancel;
 		iw3_run_plan(plans, &cr_cancel, cr_gen, &cr_opts);
 		iw3_check(t,
-		          iw3_task_plan_count(plans, IW3_ROW_SUCCESS) == 1 &&
-		              iw3_task_plan_count(plans, IW3_ROW_NOT_RUN) == 1,
+		          iw3_task_plan_count(plans, IW3_ROW_SUCCESS) == 1 && iw3_task_plan_count(plans, IW3_ROW_NOT_RUN) == 1,
 		          "cancellation leaves the second copy unreached");
 		iw3_undo_report_init(&report);
 		iw3_undo_history_undo(cr_hist, &report);
@@ -841,7 +837,8 @@ static void test_undo_renames(dd_test* t, dd_string root, iw3_task_plan* plans)
 		(void)write_text_file(one, "new one");
 		(void)write_text_file(one_sc, "new metadata");
 		iw3_check(t,
-		          iw3_undo_batch_completed(bundle, (dd_view_string){b_paths, 2}, dd_slice_of(err_buf, sizeof err_buf)) &&
+		          iw3_undo_batch_completed(bundle, (dd_view_string){b_paths, 2},
+		                                   dd_slice_of(err_buf, sizeof err_buf)) &&
 		              iw3_undo_batch_finish(bundle, dd_slice_of(err_buf, sizeof err_buf)),
 		          "bundle completion is recorded together");
 		iw3_undo_batch_release(bundle);
@@ -887,8 +884,7 @@ static void test_undo_rename_descendants(dd_test* t, dd_string root, iw3_task_pl
 	iw3_undo_report report;
 	for (int edit_when = 0; edit_when < 4; ++edit_when)
 	{
-		char cr_buf[256], p_buf[256], q_buf[256], n_buf[256],
-			oc_buf[256], nc_buf[256], on_buf[256], nn_buf[256],
+		char cr_buf[256], p_buf[256], q_buf[256], n_buf[256], oc_buf[256], nc_buf[256], on_buf[256], nn_buf[256],
 			ch_buf[256];
 		char sub[32];
 		(void)snprintf(sub, sizeof sub, "descendant-chain-%d", edit_when);
@@ -946,8 +942,7 @@ static void test_undo_rename_descendants(dd_test* t, dd_string root, iw3_task_pl
 
 		iw3_undo_report_init(&report);
 		iw3_undo_history_undo(c_hist, &report);
-		iw3_check(t,
-		          report.restored == 2 && report.failed == 0 && report.conflicts == 0 && !path_exists(ren_parent),
+		iw3_check(t, report.restored == 2 && report.failed == 0 && report.conflicts == 0 && !path_exists(ren_parent),
 		          "Undo recreates the parent tree before attempting the earlier file renames");
 		iw3_undo_report_free(&report);
 
@@ -969,12 +964,12 @@ static void test_undo_rename_descendants(dd_test* t, dd_string root, iw3_task_pl
 		}
 		else
 		{
-			iw3_check(t,
-			          report.restored == 1 && report.conflicts == 1 && report.failed == 0 &&
-			              file_equals(old_child, "one") &&
-			              file_equals(new_child, edit_when == 3 ? "one" : "own") &&
-			              file_equals(old_nested, "nested") && !path_exists(new_nested),
-			          "descendant rebasing never blesses edits or unrelated replacements; independent rows still restore");
+			iw3_check(
+				t,
+				report.restored == 1 && report.conflicts == 1 && report.failed == 0 && file_equals(old_child, "one") &&
+					file_equals(new_child, edit_when == 3 ? "one" : "own") && file_equals(old_nested, "nested") &&
+					!path_exists(new_nested),
+				"descendant rebasing never blesses edits or unrelated replacements; independent rows still restore");
 		}
 		iw3_undo_report_free(&report);
 		iw3_undo_history_destroy(c_hist);
@@ -985,8 +980,7 @@ static void test_undo_direct_rename(dd_test* t, dd_string root, iw3_task_plan* p
 {
 	iw3_undo_report report;
 	{
-		char dh_buf[256], ds_buf[256], dsc_buf[256], dl_buf[256],
-			dlsc_buf[256];
+		char dh_buf[256], ds_buf[256], dsc_buf[256], dl_buf[256], dlsc_buf[256];
 		dd_string d_hist_dir, d_src, d_sc, d_lit, d_lit_sc;
 		join_path(root, "direct-rename-history", dh_buf, sizeof dh_buf, &d_hist_dir);
 		join_path(root, "direct.bin", ds_buf, sizeof ds_buf, &d_src);
@@ -1002,10 +996,11 @@ static void test_undo_direct_rename(dd_test* t, dd_string root, iw3_task_plan* p
 		iw3_task_run_options d_opts = iw3_rename_run_options(plans);
 		d_opts.undo_history = d_hist;
 		iw3_run_plan(plans, NULL, 0, &d_opts);
-		iw3_check(t,
-		          iw3_task_plan_count(plans, IW3_ROW_SUCCESS) == 1 && file_equals(d_lit, "direct") &&
-		              file_equals(d_lit_sc, "direct metadata"),
-		          "direct Rename treats the entered filename literally and moves companions through the reviewed runner");
+		iw3_check(
+			t,
+			iw3_task_plan_count(plans, IW3_ROW_SUCCESS) == 1 && file_equals(d_lit, "direct") &&
+				file_equals(d_lit_sc, "direct metadata"),
+			"direct Rename treats the entered filename literally and moves companions through the reviewed runner");
 		iw3_undo_report_init(&report);
 		iw3_undo_history_undo(d_hist, &report);
 		iw3_check(t,
@@ -1025,8 +1020,8 @@ static void test_undo_directory_merges(dd_test* t, dd_string root)
 	/* Directory merges */
 	for (int arrival = 0; arrival < 2; ++arrival)
 	{
-		char mr_buf[256], fr_buf[256], to_buf[256], fn_buf[256],
-			tn_buf[256], mh_buf[256];
+		char mr_buf[IW3_PATH_CAP], fr_buf[IW3_PATH_CAP], to_buf[IW3_PATH_CAP];
+		char fn_buf[IW3_PATH_CAP], tn_buf[IW3_PATH_CAP], mh_buf[IW3_PATH_CAP];
 		dd_string m_root, from, to, from_n, to_n, m_hist_dir;
 		join_path(root, arrival ? "merge-with-arrival" : "merge", mr_buf, sizeof mr_buf, &m_root);
 		join_path(m_root, "source", fr_buf, sizeof fr_buf, &from);
@@ -1039,8 +1034,8 @@ static void test_undo_directory_merges(dd_test* t, dd_string root)
 		(void)sys_dir_create(from_n, NULL);
 		(void)sys_dir_create(to, NULL);
 
-		char fp_buf[256], fpx_buf[256], fnc_buf[256], tp_buf[256],
-			tpx_buf[256], tnc_buf[256], tk_buf[256], ta_buf[256];
+		char fp_buf[IW3_PATH_CAP], fpx_buf[IW3_PATH_CAP], fnc_buf[IW3_PATH_CAP], tp_buf[IW3_PATH_CAP];
+		char tpx_buf[IW3_PATH_CAP], tnc_buf[IW3_PATH_CAP], tk_buf[IW3_PATH_CAP], ta_buf[IW3_PATH_CAP];
 		dd_string f_photo, f_photox, f_child, t_photo, t_photox, t_child, t_keep, t_arr;
 		join_path(from, "photo.bin", fp_buf, sizeof fp_buf, &f_photo);
 		join_path(from, "photo.bin.xmp", fpx_buf, sizeof fpx_buf, &f_photox);
@@ -1071,10 +1066,15 @@ static void test_undo_directory_merges(dd_test* t, dd_string root)
 		const dd_string t_rels[3] = {t_photo, t_photox, t_child};
 		for (int i = 0; i < 3; ++i)
 		{
-			const iw3_undo_transfer_result tr = iw3_undo_transfer_file(
-				merge, f_rels[i], t_rels[i], true, path_exists(t_rels[i]), NULL, NULL, NULL, NULL);
-			iw3_check(t, tr.status == DD_OK && tr.destination_completed && tr.source_removed,
-			          "each successful file mutation of a directory Move is recorded independently");
+			const iw3_undo_transfer_result tr = iw3_undo_transfer_file(merge, f_rels[i], t_rels[i], true,
+			                                                           path_exists(t_rels[i]), NULL, NULL, NULL, NULL);
+			const bool transfer_ok = tr.status == DD_OK && tr.destination_completed && tr.source_removed;
+			char transfer_error[1024];
+			(void)snprintf(transfer_error, sizeof transfer_error, "%.*s -> %.*s: %s", (int)f_rels[i].len,
+			               (const char*)f_rels[i].p, (int)t_rels[i].len, (const char*)t_rels[i].p, tr.detail);
+			iw3_check(t, transfer_ok, transfer_ok ? "each successful file mutation of a directory Move is recorded "
+			                                      "independently"
+			                                    : transfer_error);
 		}
 		(void)write_text_file(t_keep, "unrelated user edit");
 		if (arrival)
@@ -1084,11 +1084,12 @@ static void test_undo_directory_merges(dd_test* t, dd_string root)
 		(void)iw3_undo_batch_remove_directory(merge, from_n, dd_slice_of(err_buf, sizeof err_buf));
 		(void)iw3_undo_batch_remove_directory(merge, from, dd_slice_of(err_buf, sizeof err_buf));
 		const dd_string done_paths[6] = {f_photo, t_photo, f_photox, t_photox, f_child, t_child};
-		iw3_check(t,
-		          iw3_undo_batch_completed_mutated(merge, (dd_view_string){done_paths, 6},
-		                                           (dd_view_string){NULL, 0}, dd_slice_of(err_buf, sizeof err_buf)) &&
-		              iw3_undo_batch_finish(merge, dd_slice_of(err_buf, sizeof err_buf)),
-		          "finishing a merged transfer never captures untouched destination-tree contents");
+		const bool finished =
+			iw3_undo_batch_completed_mutated(merge, (dd_view_string){done_paths, 6}, (dd_view_string){NULL, 0},
+		                                    dd_slice_of(err_buf, sizeof err_buf)) &&
+			iw3_undo_batch_finish(merge, dd_slice_of(err_buf, sizeof err_buf));
+		iw3_check(t, finished, finished ? "finishing a merged transfer never captures untouched destination-tree contents"
+		                                : (const char*)err_buf);
 		iw3_undo_batch_release(merge);
 
 		iw3_undo_report_init(&report);
@@ -1105,8 +1106,7 @@ static void test_undo_directory_merges(dd_test* t, dd_string root)
 	/* Copied directory + rename + undo */
 	for (int user_arrival = 0; user_arrival < 2; ++user_arrival)
 	{
-		char cr_buf[256], src_buf[256], cf_buf[256], rf_buf[256],
-			ch_buf[256], it_buf[256], ub_buf[256];
+		char cr_buf[256], src_buf[256], cf_buf[256], rf_buf[256], ch_buf[256], it_buf[256], ub_buf[256];
 		dd_string c_root, src, c_folder, r_folder, c_hist_dir, item, u_bin;
 		join_path(root, user_arrival ? "copy-rename-user-child" : "copy-rename", cr_buf, sizeof cr_buf, &c_root);
 		(void)sys_dir_create(c_root, NULL);
@@ -1125,18 +1125,20 @@ static void test_undo_directory_merges(dd_test* t, dd_string root)
 		if (prot_node)
 		{
 			(void)sys_dir_create(c_folder, NULL);
-			iw3_check(t, iw3_undo_batch_completed(copy, (dd_view_string){&c_folder, 1}, dd_slice_of(err_buf, sizeof err_buf)),
+			iw3_check(t,
+			          iw3_undo_batch_completed(copy, (dd_view_string){&c_folder, 1},
+			                                   dd_slice_of(err_buf, sizeof err_buf)),
 			          "directory creation records only the node before files are added");
-			const iw3_undo_transfer_result tr =
-				iw3_undo_transfer_file(copy, src, item, false, false, NULL, NULL, NULL, NULL);
+			const iw3_undo_transfer_result tr = iw3_undo_transfer_file(copy, src, item, false, false, NULL, NULL, NULL,
+			                                                           NULL);
 			iw3_check(t, tr.status == DD_OK && iw3_undo_batch_finish(copy, dd_slice_of(err_buf, sizeof err_buf)),
 			          "a copied file and its created directory are recorded");
 			iw3_undo_batch_release(copy);
 
 			iw3_undo_batch* ren = iw3_undo_history_begin(c_hist, iw3_cs("Rename copied folder"));
 			const dd_string ren_paths[2] = {c_folder, r_folder};
-			const bool prot_ren =
-				iw3_undo_batch_protect(ren, (dd_view_string){ren_paths, 2}, dd_slice_of(err_buf, sizeof err_buf));
+			const bool prot_ren = iw3_undo_batch_protect(ren, (dd_view_string){ren_paths, 2},
+			                                             dd_slice_of(err_buf, sizeof err_buf));
 			if (!prot_ren)
 			{
 				iw3_check(t, false, (const char*)err_buf);
@@ -1154,8 +1156,7 @@ static void test_undo_directory_merges(dd_test* t, dd_string root)
 
 				iw3_undo_report_init(&report);
 				iw3_undo_history_undo(c_hist, &report);
-				iw3_check(t,
-				          report.failed == 0 && report.conflicts == 0 && file_equals(item, "copied bytes"),
+				iw3_check(t, report.failed == 0 && report.conflicts == 0 && file_equals(item, "copied bytes"),
 				          "Undo Rename restores the copied directory and rebases its node identity");
 				iw3_undo_report_free(&report);
 
@@ -1185,7 +1186,6 @@ static void test_undo_directory_merges(dd_test* t, dd_string root)
 		}
 		iw3_undo_history_destroy(c_hist);
 	}
-
 }
 
 static void test_undo_photo_edit(dd_test* t, dd_string root)
@@ -1208,9 +1208,8 @@ static void test_undo_photo_edit(dd_test* t, dd_string root)
 		join_path(root, "photo-edit-history", eh_buf, sizeof eh_buf, &edit_hist_dir);
 		join_path(root, "undo-edit-copy.png", ec_buf, sizeof ec_buf, &edit_copy);
 
-		const bool encoded_ok =
-			edit_img != NULL &&
-			iw3_save_image(edit_img, edit_src, IW3_SAVE_PNG, NULL, false, NULL, NULL, NULL, dd_slice_u8_make(NULL, 0));
+		const bool encoded_ok = edit_img != NULL && iw3_save_image(edit_img, edit_src, IW3_SAVE_PNG, NULL, false, NULL,
+		                                                           NULL, NULL, dd_slice_u8_make(NULL, 0));
 		iw3_check(t, encoded_ok, "the real Photo Edit undo fixture is encoded");
 
 		iw3_array orig_edit_bytes;
@@ -1293,7 +1292,8 @@ void iw3_test_undo(dd_test* t)
 	{
 		return;
 	}
-	const dd_string root = iw3_test_fixture_folder("undo-test-fixture", dd_slice_of(storage->root, sizeof storage->root));
+	const dd_string root = iw3_test_fixture_folder("undo-test-fixture",
+	                                               dd_slice_of(storage->root, sizeof storage->root));
 	const bool owned = root.len != 0 && sys_dir_create(root, NULL) == DD_OK;
 	iw3_check(t, owned, "the undo fixture is created in the run's own folder");
 	if (!owned)

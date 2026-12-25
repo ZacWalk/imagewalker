@@ -92,6 +92,16 @@ draw_textures* iw3_items_textures(void)
 	return s_test_textures != NULL ? s_test_textures : pf_textures();
 }
 
+dd_status iw3_items_put_video_frame(draw_texture_ref* tex, const iw3_image* picture)
+{
+	draw_textures* textures = iw3_items_textures();
+	if (textures == NULL)
+	{
+		return DD_NOT_FOUND;
+	}
+	return iw3_av_set_video_texture(textures, picture, tex);
+}
+
 static draw_texture_ref upload_texture_helper(dd_image_view iv)
 {
 	draw_texture_ref ref = {0};
@@ -154,6 +164,7 @@ static dd_string item_kind_name(iw3_item_kind kind)
 /* Defined, with its view's definition, after it. */
 static iw3_view_items_state state;
 static void clear_video_previews(bool pair);
+static void retry_video_previews(void);
 static void clear_retained_images(void);
 
 iw3_view_items_state* iw3_items_state(void)
@@ -261,16 +272,23 @@ static const ui_def items_def[] =
       .children = 2,
       .id = ID_ITEMS_SPLIT,
       .style = UI_SPLIT_ROW,
+      .flags = UI_SPLIT_RATIO,
       .state = offsetof(iw3_items_view_block, items_split)},
 
-     {.kind = UI_COLUMN, .children = 2},
+     /* Left pane: the reader and the picture share the same scroll-fit space. */
+     {.kind = UI_SCROLL,
+      .children = 1,
+      .id = ID_MEDIA_SCROLL,
+      .style = UI_SCROLL_VERTICAL,
+      .flags = UI_SCROLL_SPLIT_RAIL,
+      .state = offsetof(iw3_items_view_block, media_scroll)},
+     {.kind = UI_COLUMN, .children = 5, .pad = ITEMS_MEDIA_PAD, .gap = IW3_GAP_CONTROL, .align = UI_JUSTIFY_CENTRE},
      {.kind = UI_COLUMN,
       .children = 2,
       .id = ID_BELOW_SECTION,
-      .gap = 4,
-      .pad = 8,
-      .grow = 3,
-      .flags = UI_HIDDEN,
+      .gap = IW3_GAP_COMPACT,
+      .grow = 1,
+      .flags = UI_HIDDEN | UI_SCROLL_FIT,
       .state = offsetof(iw3_items_view_block, below_section)},
      {.kind = UI_ROW, .children = 7, .gap = 4},
      {.kind = UI_BUTTON,
@@ -331,16 +349,6 @@ static const ui_def items_def[] =
       .flags = UI_SELECTABLE | UI_FOCUSABLE,
       .state = offsetof(iw3_items_view_block, doc_markdown)},
 
-     /* Left pane: scrollable media & selection column */
-     {.kind = UI_SCROLL,
-      .children = 1,
-      .grow = 1,
-      .id = ID_MEDIA_SCROLL,
-      .style = UI_SCROLL_VERTICAL,
-      .flags = UI_SCROLL_SPLIT_RAIL,
-      .state = offsetof(iw3_items_view_block, media_scroll)},
-     {.kind = UI_COLUMN, .children = 8, .pad = ITEMS_MEDIA_PAD, .gap = 8},
-
      {.kind = UI_SWITCH,
       .children = 5,
       .id = ID_MEDIA_SWITCH,
@@ -359,11 +367,13 @@ static const ui_def items_def[] =
       .id = ID_MEDIA_VIEWER,
       .gap = 16,
       .dock = UI_OVER,
-      .style = UI_VIEWER_CLICK_ZOOM,
+      .style = UI_VIEWER_CLICK_ZOOM | UI_VIEWER_WHEEL_PASS,
       .flags = UI_FOCUSABLE,
-      .min_height = 180,
       .state = offsetof(iw3_items_view_block, media_viewer)},
-     {.kind = UI_VIDEO, .id = ID_MEDIA_VIDEO, .min_height = 180, .state = offsetof(iw3_items_view_block, media_video)},
+     {.kind = UI_PICTURE,
+      .id = ID_MEDIA_VIDEO,
+      .style = UI_PICTURE_VIDEO,
+      .state = offsetof(iw3_items_view_block, media_video)},
      {.kind = UI_CANVAS,
       .id = ID_MEDIA_COLLAGE,
       .min_height = 120,
@@ -374,6 +384,13 @@ static const ui_def items_def[] =
       .min_height = 120,
       .state = offsetof(iw3_items_view_block, media_monitor)},
 
+     {.kind = UI_COLUMN,
+      .children = 7,
+      .id = ID_SELECTION_PANEL,
+      .pad = 8,
+      .gap = IW3_GAP_CONTROL,
+      .flags = UI_PANEL | UI_HIDDEN,
+      .state = offsetof(iw3_items_view_block, selection_panel)},
      {.kind = UI_ROW,
       .children = 4,
       .id = ID_VIDEO_TRANSPORT,
@@ -456,27 +473,100 @@ static const ui_def items_def[] =
       .icon = IW3_ICON_INFO,
       .state = offsetof(iw3_items_view_block, audio_compact_info)},
 
-     {.kind = UI_ROW, .children = 2, .gap = 4, .align = UI_JUSTIFY_BETWEEN, .flags = UI_WRAP},
+     {.kind = UI_ROW,
+      .children = 2,
+      .id = ID_FILE_HEADING,
+      .gap = 4,
+      .flags = UI_HIDDEN,
+      .state = offsetof(iw3_items_view_block, file_heading)},
+     {.kind = UI_LABEL,
+      .id = ID_FILE_TITLE,
+      .style = UI_TEXT_HEADING,
+      .grow = 1,
+      .state = offsetof(iw3_items_view_block, file_title),
+      .buffer = offsetof(iw3_items_view_block, selection_form_title_buf),
+      .capacity = sizeof(((iw3_items_view_block*)0)->selection_form_title_buf)},
+     {.kind = UI_BUTTON,
+      .id = ID_FILE_PIN,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .command = IW3_CMD_PIN,
+      .flags = UI_TOOLTIP,
+      .state = offsetof(iw3_items_view_block, file_pin)},
+     {.kind = UI_ROW, .children = 3, .gap = 4, .align = UI_JUSTIFY_BETWEEN, .flags = UI_WRAP},
      {.kind = UI_LABEL,
       .id = ID_SELECTION_FORM_TITLE,
+      .min_width = 64,
       .style = UI_TEXT_HEADING,
       .flags = UI_HIDDEN,
       .state = offsetof(iw3_items_view_block, selection_form_title),
       .buffer = offsetof(iw3_items_view_block, selection_form_title_buf),
       .capacity = sizeof(((iw3_items_view_block*)0)->selection_form_title_buf)},
 
-     /* What acts on the selection sits with what describes it. */
      {.kind = UI_ROW,
-      .children = 3,
+      .children = 4,
+      .id = ID_SELECTION_VIEWING,
+      .gap = 2,
+      .flags = UI_HIDDEN | UI_WRAP,
+      .state = offsetof(iw3_items_view_block, selection_viewing)},
+     {.kind = UI_BUTTON,
+      .id = ID_SELECTION_ZOOM,
+      .width = 28,
+      .text = DD_STR("Zoom presets"),
+      .style = UI_BUTTON_MENU,
+      .icon = IW3_ICON_ZOOM_IN,
+      .group = IW3_MENU_ZOOM,
+      .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
+      .state = offsetof(iw3_items_view_block, selection_zoom)},
+     {.kind = UI_BUTTON,
+      .id = ID_SELECTION_SLIDESHOW,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .command = IW3_CMD_SLIDESHOW,
+      .flags = UI_TOOLTIP,
+      .state = offsetof(iw3_items_view_block, selection_slideshow)},
+     {.kind = UI_BUTTON,
+      .id = ID_SELECTION_PIN,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .command = IW3_CMD_PIN,
+      .flags = UI_TOOLTIP,
+      .state = offsetof(iw3_items_view_block, selection_pin)},
+     {.kind = UI_BUTTON,
+      .id = ID_SELECTION_FULLSCREEN,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .command = IW3_CMD_FULLSCREEN,
+      .flags = UI_TOOLTIP,
+      .state = offsetof(iw3_items_view_block, selection_fullscreen)},
+     {.kind = UI_ROW,
+      .children = 5,
       .id = ID_SELECTION_ACTIONS,
       .gap = 4,
       .align = UI_ALIGN_CENTRE,
       .flags = UI_HIDDEN | UI_WRAP,
       .state = offsetof(iw3_items_view_block, selection_actions)},
      {.kind = UI_BUTTON,
+      .id = ID_SELECTION_ROTATE_LEFT,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .command = IW3_CMD_ROTATE_LEFT,
+      .icon = IW3_ICON_ROTATE_ANTICLOCKWISE,
+      .flags = UI_TOOLTIP,
+      .state = offsetof(iw3_items_view_block, selection_rotate_left)},
+     {.kind = UI_BUTTON,
+      .id = ID_SELECTION_ROTATE_RIGHT,
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .command = IW3_CMD_ROTATE_RIGHT,
+      .icon = IW3_ICON_ROTATE_CLOCKWISE,
+      .flags = UI_TOOLTIP,
+      .state = offsetof(iw3_items_view_block, selection_rotate_right)},
+     {.kind = UI_BUTTON,
       .id = ID_SELECTION_EDIT,
-      .style = UI_BUTTON_FLAT,
-      .text = DD_STR("Edit"),
+      .width = 28,
+      .style = UI_BUTTON_ICON,
+      .flags = UI_TOOLTIP,
       .command = IW3_CMD_EDIT,
       .state = offsetof(iw3_items_view_block, selection_edit)},
      {.kind = UI_BUTTON,
@@ -487,15 +577,19 @@ static const ui_def items_def[] =
       .state = offsetof(iw3_items_view_block, selection_open_with)},
      {.kind = UI_BUTTON,
       .id = ID_SELECTION_TOOLS,
-      .style = UI_BUTTON_FLAT,
+      .style = UI_BUTTON_MENU,
       .text = DD_STR("Tools"),
-      .command = IW3_CMD_TOOLS_MENU,
+      .group = IW3_MENU_TOOLS,
       .state = offsetof(iw3_items_view_block, selection_tools)},
 
+     {.kind = UI_SEPARATOR,
+      .id = ID_SELECTION_RULE,
+      .flags = UI_HIDDEN,
+      .state = offsetof(iw3_items_view_block, selection_rule)},
      {.kind = UI_PROPERTIES,
       .id = ID_SELECTION_PROPS,
       .style = UI_PROPERTIES_INLINE,
-      .flags = UI_PANEL | UI_HIDDEN,
+      .flags = UI_HIDDEN,
       .state = offsetof(iw3_items_view_block, selection_props)},
 
      {.kind = UI_ROW,
@@ -565,7 +659,7 @@ static const ui_def items_def[] =
      {.kind = UI_COLUMN,
       .children = 2,
       .id = ID_DESC_SECTION,
-      .gap = 4,
+      .gap = IW3_GAP_CONTROL,
       .pad = 12,
       .flags = UI_HIDDEN | UI_PANEL,
       .state = offsetof(iw3_items_view_block, desc_section)},
@@ -602,13 +696,13 @@ static const ui_def items_def[] =
      {.kind = UI_COLUMN,
       .children = 2,
       .id = ID_VERBOSE_SECTION,
-      .gap = 4,
+      .gap = IW3_GAP_CONTROL,
       .flags = UI_HIDDEN | UI_SCROLL_DETAIL,
       .state = offsetof(iw3_items_view_block, verbose_section)},
      {.kind = UI_COLUMN,
       .children = 2,
       .id = ID_VERBOSE_PANEL,
-      .gap = 4,
+      .gap = IW3_GAP_CONTROL,
       .pad = 8,
       .flags = UI_HIDDEN | UI_PANEL,
       .state = offsetof(iw3_items_view_block, verbose_panel)},
@@ -625,8 +719,9 @@ static const ui_def items_def[] =
       .icon = IW3_ICON_COPY,
       .flags = UI_TOOLTIP | UI_BUTTON_ICON_ONLY,
       .state = offsetof(iw3_items_view_block, verbose_copy)},
-     {.kind = UI_TREE,
+     {.kind = UI_LIST,
       .id = ID_VERBOSE_TREE,
+      .style = UI_LIST_TREE,
       .flags = UI_SCROLL_CONTENT | UI_WRAP,
       .state = offsetof(iw3_items_view_block, verbose_tree)},
      {.kind = UI_ROW, .children = 1, .align = UI_JUSTIFY_CENTRE},
@@ -672,7 +767,7 @@ static const ui_def items_def[] =
       .id = ID_FOOTER_COL,
       .pad_x = 8,
       .pad_y = 6,
-      .gap = 6,
+      .gap = IW3_GAP_CONTROL,
       .flags = UI_HIDDEN,
       .state = offsetof(iw3_items_view_block, footer_col)},
      {.kind = UI_SEPARATOR, .id = ID_FOOTER_SEP, .state = offsetof(iw3_items_view_block, footer_sep)},
@@ -707,11 +802,12 @@ static const ui_def items_def[] =
       .state = offsetof(iw3_items_view_block, fullscreen_media)},
      {.kind = UI_VIEWER,
       .id = ID_ZOOM_VIEWER,
-      .style = UI_VIEWER_CLICK_ZOOM,
+      .style = UI_VIEWER_CLICK_ZOOM | UI_VIEWER_WHEEL_PASS,
       .flags = UI_FOCUSABLE,
       .state = offsetof(iw3_items_view_block, zoom_viewer)},
-     {.kind = UI_VIDEO,
+     {.kind = UI_PICTURE,
       .id = ID_FULLSCREEN_VIDEO,
+      .style = UI_PICTURE_VIDEO,
       .flags = UI_FOCUSABLE,
       .state = offsetof(iw3_items_view_block, fullscreen_video)},
 
@@ -728,7 +824,7 @@ static const ui_def items_def[] =
      {.kind = UI_COLUMN, .children = 1, .dock = UI_FILL, .pad = 16},
      {.kind = UI_LABEL,
       .id = ID_FULLSCREEN_DESC,
-      .style = UI_TEXT_HEADING,
+      .style = UI_TEXT_BODY,
       .max_height = 180,
       .flags = UI_HIDDEN | UI_WRAP,
       .motion = UI_MOTION_FADE,
@@ -746,7 +842,7 @@ static const ui_def items_def[] =
       .motion = UI_MOTION_FADE,
       .duration = IW3_FULLSCREEN_FADE_MS,
       .state = offsetof(iw3_items_view_block, fullscreen_centre_ground)},
-     {.kind = UI_COLUMN, .children = 3, .pad = 12, .gap = 4},
+     {.kind = UI_COLUMN, .children = 3, .pad = 12, .gap = IW3_GAP_COMPACT},
      {.kind = UI_ROW, .children = 5, .gap = 4},
      {.kind = UI_BUTTON,
       .id = ID_FULLSCREEN_PLAY,
@@ -1290,23 +1386,16 @@ bool iw3_items_collage_active(const iw3_view_state* s)
 	return true;
 }
 
-/* Zoom mode, the picture across the whole view: a press showing it at full size, or a zoom kept on it. */
+static bool photo_selection(const iw3_view_state* s)
+{
+	return s != NULL && ((s->selected.items.count == 1 && iw3_item_set_at(&s->selected, 0)->kind == IW3_ITEM_IMAGE) ||
+	                     comparing_kind(s, IW3_ITEM_IMAGE));
+}
+
 bool iw3_items_immersive_zoom(const iw3_view_items_state* st)
 {
-	if (st->view_state != NULL && iw3_items_collage_active(st->view_state))
-	{
-		return false;
-	}
-	if (st->temporary_zoom)
-	{
-		return true;
-	}
-	if (!iw3_zoom_view_state_is_fit(&st->primary_view.zoom))
-	{
-		return true;
-	}
-	return st->view_state != NULL && iw3_items_comparison_active(st->view_state) &&
-	       !iw3_zoom_view_state_is_fit(&st->comparison_view.zoom);
+	return photo_selection(st->view_state) &&
+	       (st->temporary_zoom || !iw3_zoom_view_state_is_fit(&st->primary_view.zoom));
 }
 
 /* ---- Thumbnail texture cache --------------------------------------------------------------------------------- */
@@ -1544,6 +1633,11 @@ void iw3_view_items_free_graphics_resources(void)
 
 void iw3_view_items_reset_for_test(void)
 {
+	iw3_view_items_release();
+}
+
+void iw3_view_items_release(void)
+{
 	iw3_items_media_reset();
 	iw3_view_items_free_graphics_resources();
 	clear_retained_images();
@@ -1557,6 +1651,7 @@ void iw3_view_items_reset_for_test(void)
 	state.half_image = NULL;
 	state.quarter_image = NULL;
 	state.comparison_image = NULL;
+	state.comparison_full = false;
 	iw3_view_items_drop_presented_picture();
 	iw3_image_release(state.presented_image);
 	state.presented_image = NULL;
@@ -1870,18 +1965,17 @@ static void clear_displayed_image(iw3_view_state* s)
 
 static void pump_image(void);
 
-static void image_done(dd_view_u8 payload)
+static void free_image_result(iw3_image_result* res)
 {
-	if (payload.len != sizeof(iw3_image_result*))
-	{
-		return;
-	}
-	iw3_image_result* res = NULL;
-	memcpy(&res, payload.p, sizeof res);
-	if (res == NULL)
-	{
-		return;
-	}
+	iw3_image_release(res->image);
+	iw3_image_release(res->half);
+	iw3_image_release(res->quarter);
+	dd_free(iw3_alloc(), res, sizeof *res);
+}
+
+static void image_done(iw3_ui_parcel* parcel)
+{
+	iw3_image_result* res = (iw3_image_result*)((uint8_t*)parcel - offsetof(iw3_image_result, parcel));
 
 	state.image_in_flight = false;
 	const bool comparison = res->comparison;
@@ -1911,10 +2005,7 @@ static void image_done(dd_view_u8 payload)
 			iw3_loading_model_cap_need_to_source(&state.primary_loading, iw, ih);
 			if (!iw3_loading_model_apply(&state.primary_loading, res->generation, IW3_LOADING_PHASE_SOURCE, iw, ih))
 			{
-				iw3_image_release(res->image);
-				iw3_image_release(res->half);
-				iw3_image_release(res->quarter);
-				dd_free(iw3_alloc(), res, sizeof *res);
+				free_image_result(res);
 				pump_image();
 				return;
 			}
@@ -1982,6 +2073,7 @@ static void image_done(dd_view_u8 payload)
 			{
 				iw3_image_release(state.comparison_image);
 				state.comparison_image = res->image;
+				state.comparison_full = res->full_size;
 				res->image = NULL;
 				state.comparison_view.source_width = iw;
 				state.comparison_view.source_height = ih;
@@ -1991,10 +2083,7 @@ static void image_done(dd_view_u8 payload)
 		}
 	}
 
-	iw3_image_release(res->image);
-	iw3_image_release(res->half);
-	iw3_image_release(res->quarter);
-	dd_free(iw3_alloc(), res, sizeof *res);
+	free_image_result(res);
 
 	pump_image();
 	if (changed && s != NULL)
@@ -2009,67 +2098,65 @@ static void image_done(dd_view_u8 payload)
 	}
 }
 
-static void free_image_request(void* block)
+/* An image task that will not run: its block goes, and the UI thread is not told. */
+static void discard_image_job(void* block)
 {
-	dd_free(iw3_alloc(), block, sizeof(iw3_image_request));
+	free_image_result((iw3_image_result*)block);
 }
 
 static void image_worker(void* block)
 {
-	iw3_image_request* req = block;
-	iw3_image_result* res = (iw3_image_result*)dd_alloc(iw3_alloc(), sizeof *res);
-	if (res != NULL)
+	iw3_image_result* res = block;
+	if (!iw3_async_exiting())
 	{
-		memset(res, 0, sizeof *res);
-		res->path = req->path;
-		res->generation = req->generation;
-		res->width = req->width;
-		res->height = req->height;
-		res->full_size = req->full_size;
-		res->comparison = req->comparison;
-
-		if (!iw3_async_exiting())
+		if (iw3_classify(res->path, false) == IW3_ITEM_VIDEO)
 		{
-			if (iw3_classify(res->path, false) == IW3_ITEM_VIDEO)
-			{
-				res->image = iw3_load_thumbnail(res->path, res->width, res->height);
-			}
-			else
-			{
-				res->image = res->full_size ? iw3_load_shown_image(res->path, 0, 0)
-				                            : iw3_load_shown_image(res->path, res->width, res->height);
-			}
-			if (res->full_size && !res->comparison && res->image != NULL && res->image->pixels.width > 0 &&
-			    res->image->pixels.height > 0)
-			{
-				const double fit_s = fmin((double)res->width / (double)res->image->pixels.width,
-				                          (double)res->height / (double)res->image->pixels.height);
-				if (fit_s <= 0.25)
-				{
-					const iw3_image* half = iw3_downsample_bgra_2x(res->image);
-					if (half != NULL)
-					{
-						res->quarter = iw3_downsample_bgra_2x(half);
-						iw3_image_release(half);
-					}
-				}
-				else if (fit_s <= 0.5)
-				{
-					res->half = iw3_downsample_bgra_2x(res->image);
-				}
-			}
+			res->image = iw3_load_thumbnail(res->path, res->width, res->height);
 		}
-
-		if (iw3_ui_post(image_done, IW3_PAYLOAD(res)) != DD_OK)
+		else
 		{
-			iw3_image_release(res->image);
-			iw3_image_release(res->half);
-			iw3_image_release(res->quarter);
-			dd_free(iw3_alloc(), res, sizeof *res);
+			res->image = res->full_size ? iw3_load_shown_image(res->path, 0, 0)
+			                            : iw3_load_shown_image(res->path, res->width, res->height);
+		}
+		if (res->full_size && !res->comparison && res->image != NULL && res->image->pixels.width > 0 &&
+		    res->image->pixels.height > 0)
+		{
+			const double fit_s = fmin((double)res->width / (double)res->image->pixels.width,
+			                          (double)res->height / (double)res->image->pixels.height);
+			if (fit_s <= 0.25)
+			{
+				const iw3_image* half = iw3_downsample_bgra_2x(res->image);
+				if (half != NULL)
+				{
+					res->quarter = iw3_downsample_bgra_2x(half);
+					iw3_image_release(half);
+				}
+			}
+			else if (fit_s <= 0.5)
+			{
+				res->half = iw3_downsample_bgra_2x(res->image);
+			}
 		}
 	}
+	iw3_ui_post_parcel(&res->parcel, image_done);
+}
 
-	free_image_request(req);
+/* Puts back a request that could not be sent, unless a newer one of its kind waits: the next pump sends it. */
+static void keep_image_request(const iw3_image_request* req)
+{
+	if (req->comparison)
+	{
+		if (!state.has_pending_comparison)
+		{
+			state.pending_comparison = *req;
+			state.has_pending_comparison = true;
+		}
+	}
+	else if (!state.has_pending_image)
+	{
+		state.pending_image = *req;
+		state.has_pending_image = true;
+	}
 }
 
 static void pump_image(void)
@@ -2094,16 +2181,25 @@ static void pump_image(void)
 		return;
 	}
 
-	iw3_image_request* box = (iw3_image_request*)dd_alloc(iw3_alloc(), sizeof *box);
-	if (box == NULL)
+	/* The result is made here, so the worker answers without allocating, through a parcel that always arrives. */
+	iw3_image_result* job = (iw3_image_result*)dd_alloc(iw3_alloc(), sizeof *job);
+	if (job == NULL)
 	{
+		keep_image_request(&req);
 		return;
 	}
-	*box = req;
+	memset(job, 0, sizeof *job);
+	job->path = req.path;
+	job->generation = req.generation;
+	job->width = req.width;
+	job->height = req.height;
+	job->full_size = req.full_size;
+	job->comparison = req.comparison;
 	state.image_in_flight = true;
-	if (iw3_async_post_owned(IW3_QUEUE_IMAGE, image_worker, box, free_image_request) != DD_OK)
+	if (iw3_async_post_owned(IW3_QUEUE_IMAGE, image_worker, job, discard_image_job) != DD_OK)
 	{
 		state.image_in_flight = false;
+		keep_image_request(&req);
 	}
 }
 
@@ -2156,9 +2252,8 @@ void iw3_items_request_comparison_image(iw3_view_state* s, uint64_t key)
 		return;
 	}
 	const bool same_file = iw3_text_ieq(item->path, state.comparison_path);
-	const bool needs_full = !iw3_zoom_view_state_is_fit(&state.comparison_view.zoom) ||
-	                        (state.temporary_zoom && state.active_comparison);
-	if (same_file && state.comparison_image != NULL && !needs_full)
+	const bool needs_full = iw3_items_immersive_zoom(&state);
+	if (same_file && state.comparison_image != NULL && (!needs_full || state.comparison_full))
 	{
 		return;
 	}
@@ -2166,6 +2261,7 @@ void iw3_items_request_comparison_image(iw3_view_state* s, uint64_t key)
 	{
 		iw3_image_release(state.comparison_image);
 		state.comparison_image = NULL;
+		state.comparison_full = false;
 	}
 	state.comparison_path = item->path;
 	const uint64_t req_gen = ++state.comparison_generation;
@@ -2284,18 +2380,16 @@ bool iw3_items_load(iw3_view_state* s, dd_string path)
 
 static void arrange_collage(void);
 
-static void collage_done(dd_view_u8 payload)
+static void free_collage_task(void* block)
 {
-	if (payload.len != sizeof(iw3_collage_result*))
-	{
-		return;
-	}
-	iw3_collage_result* res = NULL;
-	memcpy(&res, payload.p, sizeof res);
-	if (res == NULL)
-	{
-		return;
-	}
+	iw3_collage_task* task = block;
+	iw3_image_release(task->image);
+	dd_free(iw3_alloc(), task, sizeof *task);
+}
+
+static void collage_done(iw3_ui_parcel* parcel)
+{
+	iw3_collage_task* res = (iw3_collage_task*)((uint8_t*)parcel - offsetof(iw3_collage_task, parcel));
 
 	state.collage_in_flight = false;
 	if (res->view_generation == state.block.view.generation && res->generation == state.collage_generation &&
@@ -2316,44 +2410,18 @@ static void collage_done(dd_view_u8 payload)
 		}
 	}
 
-	if (res->image != NULL)
-	{
-		iw3_image_release(res->image);
-	}
-	dd_free(iw3_alloc(), res, sizeof *res);
+	free_collage_task(res);
 	arrange_collage();
-}
-
-static void free_collage_task(void* block)
-{
-	dd_free(iw3_alloc(), block, sizeof(iw3_collage_task));
 }
 
 static void collage_worker(void* block)
 {
 	iw3_collage_task* task = block;
-	iw3_collage_result* res = (iw3_collage_result*)dd_alloc(iw3_alloc(), sizeof *res);
-	if (res != NULL)
+	if (!iw3_async_exiting())
 	{
-		memset(res, 0, sizeof *res);
-		res->generation = task->generation;
-		res->view_generation = task->view_generation;
-		res->cell_index = task->cell_index;
-		if (!iw3_async_exiting())
-		{
-			res->image = iw3_load_thumbnail(task->path, task->request_size, task->request_size);
-		}
-		if (iw3_ui_post(collage_done, IW3_PAYLOAD(res)) != DD_OK)
-		{
-			if (res->image != NULL)
-			{
-				iw3_image_release(res->image);
-			}
-			dd_free(iw3_alloc(), res, sizeof *res);
-		}
+		task->image = iw3_load_thumbnail(task->path, task->request_size, task->request_size);
 	}
-
-	free_collage_task(task);
+	iw3_ui_post_parcel(&task->parcel, collage_done);
 }
 
 static void rebuild_collage(iw3_view_state* s)
@@ -2366,6 +2434,8 @@ static void rebuild_collage(iw3_view_state* s)
 		state.collage[i].image = NULL;
 	}
 	state.collage_count = 0;
+	state.collage_overflow = 0;
+	state.collage_remainder = (ld_rectf){0};
 	++state.collage_generation;
 
 	if (s == NULL || !iw3_items_collage_active(s))
@@ -2374,12 +2444,11 @@ static void rebuild_collage(iw3_view_state* s)
 		return;
 	}
 
-	ensure_type_icons();
-	const size_t n = iw3_min_size(s->selected.items.count, IW3_MAX_COLLAGE_CELLS);
-	for (size_t i = 0; i < n; ++i)
+	const iw3_item* pin = s->pin_item_key != 0 ? iw3_listing_find(&s->listing, s->pin_item_key) : NULL;
+	for (size_t i = 0; i <= s->selected.items.count && state.collage_count < IW3_MAX_COLLAGE_CELLS; ++i)
 	{
-		const iw3_item* it = iw3_item_set_at(&s->selected, i);
-		if (it == NULL)
+		const iw3_item* it = i == 0 ? pin : iw3_item_set_at(&s->selected, i - 1);
+		if (it == NULL || (i != 0 && it->key == s->pin_item_key) || !item_has_thumbnail(it->kind))
 		{
 			continue;
 		}
@@ -2387,77 +2456,87 @@ static void rebuild_collage(iw3_view_state* s)
 		memset(c, 0, sizeof *c);
 		c->path = it->path;
 		c->item_key = it->key;
-		c->index = (int32_t)i;
-		c->kind = it->kind;
-		c->source = (ld_size){(int32_t)it->width, (int32_t)it->height};
-		if (!item_has_thumbnail(c->kind))
-		{
-			const size_t kidx = (size_t)c->kind;
-			if (kidx < IW3_TYPE_ICON_COUNT && state.type_icons[kidx] != NULL)
-			{
-				c->image = iw3_image_retain(state.type_icons[kidx]);
-				c->source = (ld_size){c->image->pixels.width, c->image->pixels.height};
-			}
-			c->state = IW3_THUMB_STATE_SKIPPED;
-		}
 	}
+}
+
+static ld_rectf collage_bounds(ld_rect cell)
+{
+	const float gap = cell.right - cell.left > 4 && cell.bottom - cell.top > 4 ? 2.0f : 0.0f;
+	return (ld_rectf){(float)cell.left + gap, (float)cell.top + gap, (float)(cell.right - cell.left) - 2 * gap,
+	                  (float)(cell.bottom - cell.top) - 2 * gap};
 }
 
 static void arrange_collage(void)
 {
-	if (state.collage_count == 0)
+	if (state.view_state == NULL || state.block.media_switch.shown != 3u)
 	{
 		return;
 	}
 	const ld_rectf area = state.block.media_collage.control.bounds;
-	const float w = area.width;
-	const float h = area.height;
-	if (w <= 0.0f || h <= 0.0f)
+	const ld_rect bounds = {8, 8, (int32_t)lroundf(area.width) - 8, (int32_t)lroundf(area.height) - 8};
+	if (bounds.right <= bounds.left || bounds.bottom <= bounds.top)
 	{
 		return;
 	}
 
-	/* The cells share the area by their pictures' shapes: a cell whose size is unknown is taken as 4:3. */
+	const size_t total = state.view_state->selected.items.count;
+	const size_t pixels = (size_t)(bounds.right - bounds.left) * (size_t)(bounds.bottom - bounds.top);
+	const size_t capacity = iw3_min_size(IW3_MAX_COLLAGE_CELLS, iw3_max_size(6, pixels / (96 * 96)));
+	const size_t limit = total > capacity ? capacity - 1 : total;
 	ld_size dims[IW3_MAX_COLLAGE_CELLS];
 	ld_rect cells[IW3_MAX_COLLAGE_CELLS];
-	const size_t count = iw3_min_size(state.collage_count, IW3_MAX_COLLAGE_CELLS);
-	for (size_t i = 0; i < count; ++i)
+	size_t shown = 0;
+	for (size_t i = 0; i < state.collage_count && shown < limit; ++i)
 	{
-		const ld_size source = state.collage[i].source;
-		dims[i] = source.width > 0 && source.height > 0 ? source : (ld_size){4, 3};
+		const iw3_collage_cell* cell = &state.collage[i];
+		if (cell->image == NULL)
+		{
+			continue;
+		}
+		if (state.collage_tex[i].generation == 0)
+		{
+			state.collage_tex[i] = upload_texture_helper(iw3_image_view(cell->image));
+		}
+		if (state.collage_tex[i].generation != 0)
+		{
+			dims[shown++] = dd_orientation_swaps_axes(cell->image->orientation)
+			                    ? (ld_size){cell->source.height, cell->source.width}
+			                    : cell->source;
+		}
 	}
-	const ld_rect bounds = {(int32_t)lroundf(area.x), (int32_t)lroundf(area.y), (int32_t)lroundf(area.x + w),
-	                        (int32_t)lroundf(area.y + h)};
+	const size_t count = shown + (total > shown ? 1u : 0u);
+	if (total > shown)
+	{
+		dims[shown] = shown == 0 ? (ld_size){1, 1} : dims[shown - 1];
+	}
 	const size_t placed = iw3_layout_collage(bounds, (iw3_size_view){dims, count}, (iw3_rect_slice){cells, count});
-
-	int32_t longest = 0;
-	bool changed = false;
+	const ld_rectf remainder = placed > shown ? collage_bounds(cells[shown]) : (ld_rectf){0};
+	bool changed = state.collage_overflow != total - shown ||
+	               memcmp(&state.collage_remainder, &remainder, sizeof remainder) != 0;
+	state.collage_overflow = total - shown;
+	state.collage_remainder = remainder;
+	size_t next = 0;
 	for (size_t i = 0; i < state.collage_count; ++i)
 	{
-		const ld_rect c = i < placed ? cells[i] : (ld_rect){0, 0, 0, 0};
-		const ld_rectf cell_bounds = {(float)c.left, (float)c.top, (float)(c.right - c.left),
-		                              (float)(c.bottom - c.top)};
+		const ld_rectf cell_bounds = next < shown && next < placed && state.collage_tex[i].generation != 0
+		                                 ? collage_bounds(cells[next++])
+		                                 : (ld_rectf){0};
 		const ld_rectf previous = state.collage[i].bounds;
 		changed |= cell_bounds.x != previous.x || cell_bounds.y != previous.y || cell_bounds.width != previous.width ||
 		           cell_bounds.height != previous.height;
 		state.collage[i].bounds = cell_bounds;
-		if (state.collage_tex[i].generation == 0 && state.collage[i].image != NULL)
-		{
-			state.collage_tex[i] = upload_texture_helper(iw3_image_view(state.collage[i].image));
-			changed |= state.collage_tex[i].generation != 0;
-		}
-		longest = iw3_max_i32(longest, iw3_max_i32(c.right - c.left, c.bottom - c.top));
 	}
 	if (changed)
 	{
 		ui_update(&state.block.view, ID_MEDIA_COLLAGE);
 	}
 
-	if (longest <= 0 || state.collage_in_flight)
+	if (shown >= limit || state.collage_in_flight)
 	{
 		return;
 	}
 	const int32_t ceiling = state.collage_count <= 4 ? 1024 : (state.collage_count <= 9 ? 640 : 384);
+	const int32_t longest = iw3_max_i32(bounds.right - bounds.left, bounds.bottom - bounds.top);
 	const int32_t decode_size = iw3_clamp_i32(longest, 192, ceiling);
 	state.collage_decode_size = decode_size;
 
@@ -2465,11 +2544,13 @@ static void arrange_collage(void)
 	{
 		if (state.collage[i].state == IW3_THUMB_STATE_NONE)
 		{
+			/* Retried by the tick when the allocation or the post fails. */
 			iw3_collage_task* task = (iw3_collage_task*)dd_alloc(iw3_alloc(), sizeof *task);
 			if (task == NULL)
 			{
 				break;
 			}
+			memset(task, 0, sizeof *task);
 			task->generation = state.collage_generation;
 			task->view_generation = state.block.view.generation;
 			task->cell_index = i;
@@ -2493,38 +2574,49 @@ void iw3_items_paint_collage(const ui_paint_event* p, const iw3_view_items_state
 	{
 		return;
 	}
-	const float gap = 4.0f * p->scale;
-	const int32_t focus = iw3_view_items_focused_index();
 	for (size_t i = 0; i < st->collage_count; ++i)
 	{
 		const iw3_collage_cell* c = &st->collage[i];
+		if (c->image == NULL || st->collage_tex[i].generation == 0 || c->bounds.width <= 0 || c->bounds.height <= 0)
+		{
+			continue;
+		}
 		const ld_rect r = {
-			(int32_t)llround((double)(c->bounds.x * p->scale + gap * 0.5f)),
-			(int32_t)llround((double)(c->bounds.y * p->scale + gap * 0.5f)),
-			(int32_t)llround((double)((c->bounds.x + c->bounds.width) * p->scale - gap * 0.5f)),
-			(int32_t)llround((double)((c->bounds.y + c->bounds.height) * p->scale - gap * 0.5f)),
+			p->pixels.left + (int32_t)lroundf(c->bounds.x * p->scale),
+			p->pixels.top + (int32_t)lroundf(c->bounds.y * p->scale),
+			p->pixels.left + (int32_t)lroundf((c->bounds.x + c->bounds.width) * p->scale),
+			p->pixels.top + (int32_t)lroundf((c->bounds.y + c->bounds.height) * p->scale),
 		};
 		if (r.right <= r.left || r.bottom <= r.top)
 		{
 			continue;
 		}
-		if (st->collage_tex[i].generation != 0 && c->image != NULL)
+		const bool sideways = dd_orientation_swaps_axes(c->image->orientation);
+		const double w = sideways ? r.bottom - r.top : r.right - r.left;
+		const double h = sideways ? r.right - r.left : r.bottom - r.top;
+		const double scale = fmin(c->source.width / w, c->source.height / h);
+		const int32_t sw = iw3_max_i32(1, (int32_t)lround(w * scale));
+		const int32_t sh = iw3_max_i32(1, (int32_t)lround(h * scale));
+		const int32_t x = (c->source.width - sw) / 2;
+		const int32_t y = (c->source.height - sh) / 2;
+		draw_list_image(p->rec, st->collage_tex[i], r, (ld_rect){x, y, x + sw, y + sh}, 0, 1.0f,
+		                iw3_calc_sampler((ld_size){r.right - r.left, r.bottom - r.top}, (ld_size){sw, sh},
+		                                 c->image->orientation, false, false));
+		if (st->view_state != NULL && c->item_key == st->view_state->pin_item_key)
 		{
-			/* The picture whole, at its own shape, centred in its cell. */
-			const ld_size picture = {c->image->pixels.width, c->image->pixels.height};
-			draw_list_image(p->rec, st->collage_tex[i], iw3_fit_centered(picture, r), (ld_rect){0}, 0, 1.0f,
-			                DRAW_SAMPLER_BILINEAR);
+			const float side = fminf(24.0f, fminf(c->bounds.width, c->bounds.height));
+			iw3_draw_pin_badge(p, iw3_theme_current(), iw3_monitor_font_icon(p->text, p->scale),
+			                   (ld_rectf){c->bounds.x, c->bounds.y, side, side}, 1.0f);
 		}
-		else
-		{
-			draw_list_fill_rect(p->rec, r, iw3_theme_draw_color(IW3_ROLE_FACE));
-		}
-		if (c->index == focus)
-		{
-			const ld_rectf frame = {(float)r.left / p->scale, (float)r.top / p->scale,
-			                        (float)(r.right - r.left) / p->scale, (float)(r.bottom - r.top) / p->scale};
-			iw3_draw_outline(p, frame, iw3_theme_draw_color(IW3_ROLE_HIGHLIGHT), 2.0f);
-		}
+	}
+	if (st->collage_overflow != 0)
+	{
+		char label[48];
+		const bool empty = st->view_state != NULL && st->collage_overflow == st->view_state->selected.items.count;
+		(void)snprintf(label, sizeof label, empty ? "%zu items" : "+%zu", st->collage_overflow);
+		iw3_draw_fill(p, st->collage_remainder, iw3_theme_draw_color(IW3_ROLE_FACE));
+		iw3_draw_text_boxed(p, iw3_monitor_font_dialog(p->text, p->scale), iw3_cs(label), st->collage_remainder,
+		                    iw3_theme_draw_color(IW3_ROLE_WINDOW_TEXT), IW3_TEXT_CENTER | IW3_TEXT_VCENTER);
 	}
 }
 
@@ -2546,6 +2638,7 @@ typedef struct video_preview_result
 	video_preview_request request;
 	iw3_image* frames[2];
 	int64_t durations[2];
+	iw3_ui_parcel parcel; /* the answer, which must arrive so the slot is free again */
 } video_preview_result;
 
 typedef struct video_preview_slot
@@ -2553,6 +2646,7 @@ typedef struct video_preview_slot
 	video_preview_request wanted;
 	uint64_t cancelled_generation;
 	bool busy;
+	bool unsent; /* the wanted frame could not be queued; the tick tries again */
 } video_preview_slot;
 
 static void free_video_preview(void* block)
@@ -2599,10 +2693,9 @@ static void clear_video_previews(bool pair)
 	}
 }
 
-static void video_preview_done(dd_view_u8 payload)
+static void video_preview_done(iw3_ui_parcel* parcel)
 {
-	video_preview_result* result = NULL;
-	memcpy(&result, payload.p, sizeof result);
+	video_preview_result* result = (video_preview_result*)((uint8_t*)parcel - offsetof(video_preview_result, parcel));
 	const video_preview_request* req = &result->request;
 	video_preview_slot* slot = req->pair ? &pair_preview : req->tooltip ? &timeline_preview : &hover_preview;
 	slot->busy = false;
@@ -2708,19 +2801,18 @@ static void video_preview_worker(void* block)
 			iw3_av_format_decoder_destroy(decoders[i]);
 		}
 	}
-	if (iw3_ui_post(video_preview_done, IW3_PAYLOAD(result)) != DD_OK)
-	{
-		free_video_preview(result);
-	}
+	iw3_ui_post_parcel(&result->parcel, video_preview_done);
 }
 
 static void queue_video_preview(video_preview_slot* slot)
 {
+	slot->unsent = false;
 	if (!slot->busy && slot->wanted.paths[0].len != 0)
 	{
 		video_preview_result* job = dd_alloc(iw3_alloc(), sizeof *job);
 		if (job == NULL)
 		{
+			slot->unsent = true;
 			iw3_log(iw3_cs("video preview"), dd_status_name(DD_NO_MEMORY));
 			return;
 		}
@@ -2730,7 +2822,21 @@ static void queue_video_preview(video_preview_slot* slot)
 		if (status != DD_OK)
 		{
 			slot->busy = false;
+			slot->unsent = true;
 			iw3_log(iw3_cs("video preview"), dd_status_name(status));
+		}
+	}
+}
+
+/* Queues again the frames a full queue or a failed allocation held back. UI thread (tick). */
+static void retry_video_previews(void)
+{
+	video_preview_slot* slots[] = {&hover_preview, &timeline_preview, &pair_preview};
+	for (size_t i = 0; i < sizeof(slots) / sizeof(slots[0]); ++i)
+	{
+		if (slots[i]->unsent)
+		{
+			queue_video_preview(slots[i]);
 		}
 	}
 }
@@ -3292,22 +3398,21 @@ static bool sync_view_bounds(bool zoomed)
 	return moved;
 }
 
-static float items_image_height_limit(bool fullscreen)
+static float monitor_height_limit(void)
 {
 	const float height = state.block.view.bounds.height;
-	return fmaxf(180.0f, (fullscreen ? height : height * 0.5f) - 24.0f);
+	return fmaxf(180.0f, height * 0.5f - 24.0f);
 }
 
 static float audio_monitor_ratio(float width)
 {
 	if (iw3_items_retro_in_place(&state))
 	{
-		const float target = width > 0.0f ? fminf(0.85f, fmaxf(320.0f, items_image_height_limit(false)) / width)
-		                                  : 0.75f;
+		const float target = width > 0.0f ? fminf(0.85f, fmaxf(320.0f, monitor_height_limit()) / width) : 0.75f;
 		return target > 0.45f ? target : 0.75f;
 	}
 	const float aspect = 9.0f / 16.0f;
-	return width > 0.0f ? fminf(aspect, items_image_height_limit(false) / width) : aspect;
+	return width > 0.0f ? fminf(aspect, monitor_height_limit() / width) : aspect;
 }
 
 static void sync_monitor_fit(const iw3_view_state* s)
@@ -3502,6 +3607,8 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 	const bool video = single && one->kind == IW3_ITEM_VIDEO && iw3_items_media_preview(&state);
 	const bool photo = single && one->kind == IW3_ITEM_IMAGE && !iw3_items_retro_in_place(&state);
 	const bool audio = fullscreen && single && one->kind == IW3_ITEM_AUDIO && iw3_items_media_preview(&state);
+	const bool comparison = iw3_items_comparison_active(s) && !comparing_kind(s, IW3_ITEM_AUDIO);
+	const bool photo_comparison = comparison && !iw3_items_comparing_videos(s);
 	const uint64_t audio_key = audio ? one->key : 0;
 	const bool audio_changed = state.fullscreen_audio_key != audio_key;
 	if (audio_changed)
@@ -3509,7 +3616,7 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 		state.fullscreen_audio_key = audio_key;
 		state.audio_details = false;
 	}
-	const bool overlay = fullscreen && !zoom_imm && !holding && !iw3_items_comparison_active(s) &&
+	const bool overlay = fullscreen && !zoom_imm && !holding && !comparison &&
 	                     (photo || video || (audio && !state.audio_details));
 	const bool transport = overlay && (video || (audio && state.block.view.bounds.width >= 720.0f));
 	const bool entering_overlay = overlay && !state.fullscreen_overlay;
@@ -3531,7 +3638,7 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 			fullscreen_timer(IW3_TIMER_FULLSCREEN_RAIL, 0);
 		}
 	}
-	const bool across_client = zoom_imm || holding || (overlay && !audio);
+	const bool across_client = zoom_imm || holding || (fullscreen && photo_comparison) || (overlay && !audio);
 	const bool entering_zoom = zoom_imm && state.block.root_switch.shown == 0;
 	state.block.root_switch.shown = across_client ? 1u : 0u;
 	state.block.fullscreen_media.shown = overlay && video ? 1u : 0u;
@@ -3561,7 +3668,6 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 	thumb_cache_set_ranges(state.thumb_gallery_range, state.thumb_strip_range);
 
 	/* Update media switch child */
-	const bool comparison = iw3_items_comparison_active(s) && !comparing_kind(s, IW3_ITEM_AUDIO);
 	const bool video_pair = comparison && iw3_items_comparing_videos(s);
 	ui_show(&state.block.view, ID_VIDEO_PAIR_SPACE, video_pair);
 	const iw3_item* a;
@@ -3577,8 +3683,7 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 	else if (iw3_items_collage_active(s))
 	{
 		media_child = 3u;
-		state.block.media_collage.height_per_width = fullscreen ? 1.0f : 0.0f;
-		arrange_collage();
+		state.block.media_collage.wants = UI_CANVAS_POINTER;
 	}
 	else if (single && iw3_items_retro_in_place(&state))
 	{
@@ -3593,10 +3698,13 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 		media_child = 1u; /* ID_MEDIA_VIEWER */
 	}
 	state.block.media_switch.shown = media_child;
+	if (media_child == 3u)
+	{
+		arrange_collage();
+	}
 	const bool reader = single && media_child == 0 &&
 	                    (state.displayed_kind == IW3_ITEM_DOCUMENT || state.displayed_kind == IW3_ITEM_OTHER);
 	ui_show(&state.block.view, ID_BELOW_SECTION, reader);
-	ui_show(&state.block.view, ID_MEDIA_SCROLL, !reader || !fullscreen);
 	if (audio || audio_changed)
 	{
 		iw3_items_update_transport(s);
@@ -3609,8 +3717,6 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 	}
 	ui_show(&state.block.view, ID_MEDIA_SWITCH, media_child != 0 && !(audio && state.audio_details));
 	ui_update(&state.block.view, ID_MEDIA_SWITCH);
-
-	state.block.media_viewer.measure_max_height = items_image_height_limit(fullscreen);
 
 	const iw3_image* disp = has_frames ? pair_video_frames[0] : iw3_items_displayed_image(&state);
 	if (disp != NULL)
@@ -3702,6 +3808,10 @@ void iw3_items_rebuild_layout(iw3_view_state* s)
 	}
 	if (entering_zoom)
 	{
+		if (comparison && iw3_items_active_pair(s, &a, &b))
+		{
+			iw3_items_request_comparison_image(s, b->key);
+		}
 		iw3_frame_focus_view();
 	}
 }
@@ -3780,6 +3890,7 @@ void iw3_items_show_selection(iw3_view_state* s)
 			{
 				iw3_image_release(state.comparison_image);
 				state.comparison_image = NULL;
+				state.comparison_full = false;
 				iw3_zoom_view_state_fit(&state.comparison_view.zoom);
 				state.comparison_view.source_width = (int32_t)b->width;
 				state.comparison_view.source_height = (int32_t)b->height;
@@ -3839,6 +3950,21 @@ void iw3_items_notify_selection(iw3_view_state* s)
 {
 	iw3_items_sync_rename_capability();
 	validate_selection_pin(s);
+	if (!comparing_kind(s, IW3_ITEM_IMAGE))
+	{
+		state.split_compare = false;
+	}
+	if (!photo_selection(s) && s->selected.items.count != 0)
+	{
+		state.temporary_zoom = false;
+		iw3_zoom_view_state_fit(&state.primary_view.zoom);
+	}
+	if (ui_view_shown(&state.block.view) && state.panel_selection_generation != s->selection_generation)
+	{
+		state.panel_selection_generation = s->selection_generation;
+		state.block.media_scroll.scroll.offset = (ui_scroll_point){0};
+		ui_update(&state.block.view, ID_MEDIA_SCROLL);
+	}
 	state.gallery_reveal_key = 0;
 	if (state.slideshow && !state.stepping_slideshow)
 	{
@@ -4280,9 +4406,17 @@ int32_t iw3_view_items_thumbnail_size(void)
 	return state.thumbnail_size > 0 ? state.thumbnail_size : 128;
 }
 
+static float splitter_room(void)
+{
+	return state.block.view.bounds.width - (float)iw3_theme_current()->metrics.scroll_bar;
+}
+
+/* The saved width is in dips. Once restored, keep the same share of the window on resize. */
 void iw3_view_items_set_splitter_position(iw3_view_state* s, int32_t position)
 {
-	state.block.items_split.position = position > 0 ? (float)position : 0.0f;
+	const float room = splitter_room();
+	state.pending_splitter_width = room <= 0.0f && position > 0 ? position : 0;
+	state.block.items_split.position = position > 0 && room > 0.0f ? fminf(1.0f, (float)position / room) : 0.0f;
 	if (ui_view_shown(&state.block.view))
 	{
 		ui_update(&state.block.view, ID_ITEMS_SPLIT);
@@ -4292,9 +4426,13 @@ void iw3_view_items_set_splitter_position(iw3_view_state* s, int32_t position)
 
 int32_t iw3_view_items_splitter_position(void)
 {
-	if (state.block.items_split.position > 0.0f)
+	if (state.pending_splitter_width > 0)
 	{
-		return (int32_t)llroundf(state.block.items_split.position);
+		return state.pending_splitter_width;
+	}
+	if (state.block.items_split.position > 0.0f && splitter_room() > 0.0f)
+	{
+		return (int32_t)lroundf(state.block.items_split.position * splitter_room());
 	}
 	return -1;
 }
@@ -4503,8 +4641,8 @@ bool iw3_view_items_zoomed_in(void)
 
 bool iw3_view_items_can_zoom(void)
 {
-	return !iw3_items_media_preview(&state) && iw3_items_displayed_image(&state) != NULL &&
-	       !iw3_items_retro_in_place(&state);
+	return photo_selection(state.view_state) && !iw3_items_media_preview(&state) &&
+	       iw3_items_displayed_image(&state) != NULL && !iw3_items_retro_in_place(&state);
 }
 
 bool iw3_view_items_loading(void)
@@ -4608,6 +4746,36 @@ void iw3_view_items_navigate_selection(iw3_view_state* s, bool forward, bool end
 			return;
 		}
 	}
+}
+
+static bool picture_wheel(iw3_view_state* s, const ui_input* in)
+{
+	if (s == NULL || in->kind != UI_IN_WHEEL || in->delta.y == 0.0f ||
+	    (in->mods & (UI_MOD_CTRL | UI_MOD_ALT | UI_MOD_META)) != 0 || state.holding_photo_compare ||
+	    (state.block.media_switch.shown == 0 || state.block.media_switch.shown == 4))
+	{
+		return false;
+	}
+	if (state.block.root_switch.shown == 0)
+	{
+		const ui_scroll_state* pane = &state.block.media_scroll;
+		const ui_table_state* table = &state.block.comparison_table;
+		if (!ld_rectf_contains(pane->control.bounds, in->at) ||
+		    pane->scroll.content.height > (double)pane->scroll.viewport.height + 0.5 ||
+		    (ld_rectf_contains(table->control.bounds, in->at) &&
+		     table->items.scroll.content.height > (double)table->items.scroll.viewport.height + 0.5))
+		{
+			return false;
+		}
+	}
+	state.picture_wheel = iw3_clamp_f32(state.picture_wheel + in->delta.y / 48.0f, -8.0f, 8.0f);
+	while (fabsf(state.picture_wheel) >= 1.0f)
+	{
+		const bool forward = state.picture_wheel > 0.0f;
+		state.picture_wheel -= forward ? 1.0f : -1.0f;
+		iw3_view_items_navigate_selection(s, forward, false, false, (in->mods & UI_MOD_SHIFT) != 0);
+	}
+	return true;
 }
 
 static void selection_changed(iw3_view_state* s)
@@ -4854,13 +5022,78 @@ void iw3_view_items_set_fullscreen(bool fullscreen)
 	(void)ui_focus(&state.block.view, focus);
 }
 
-void iw3_view_items_set_items(const iw3_array* visible_items, size_t total_count)
+/* The listing of visible_items (iw3_folder_item), its order and its groups by kind, into out (initialised, empty). */
+static dd_status build_listing(iw3_listing* out, const iw3_array* visible_items)
+{
+	const size_t count = visible_items != NULL ? visible_items->count : 0;
+	if (count == 0)
+	{
+		return DD_OK;
+	}
+	if (count > UINT32_MAX)
+	{
+		return DD_TOO_LARGE;
+	}
+	dd_status st = iw3_array_reserve(&out->items, count);
+	if (st == DD_OK)
+	{
+		st = iw3_array_reserve(&out->order, count);
+	}
+	if (st != DD_OK)
+	{
+		return st;
+	}
+	const iw3_folder_item* vis = (const iw3_folder_item*)visible_items->p;
+	for (size_t i = 0; i < count; ++i)
+	{
+		iw3_item it;
+		iw3_item_init_from_scan(&it, &vis[i]);
+		const size_t before = out->items.count;
+		if (iw3_listing_add(out, &it) == NULL)
+		{
+			return DD_NO_MEMORY;
+		}
+		if (out->items.count > before)
+		{
+			*(uint32_t*)iw3_array_push(&out->order) = (uint32_t)before;
+		}
+	}
+
+	const size_t shown = out->order.count;
+	size_t first = 0;
+	while (first < shown)
+	{
+		const iw3_item_kind kind = iw3_listing_at_order(out, first)->kind;
+		size_t last = first + 1;
+		while (last < shown && iw3_listing_at_order(out, last)->kind == kind)
+		{
+			++last;
+		}
+		iw3_item_group* g = (iw3_item_group*)iw3_array_push(&out->groups);
+		if (g == NULL)
+		{
+			return DD_NO_MEMORY;
+		}
+		memset(g, 0, sizeof *g);
+		g->key.type = (uint32_t)kind;
+		g->first = (uint32_t)first;
+		g->count = (uint32_t)(last - first);
+		g->icon = (uint32_t)iw3_display_kind_icon(kind);
+		g->title = item_kind_name(kind);
+		const uint32_t bit = UINT32_C(1) << (uint32_t)kind;
+		g->display = (state.detail_kinds & bit) != 0 ? IW3_ITEM_GROUP_DISPLAY_DETAIL : IW3_ITEM_GROUP_DISPLAY_ICONS;
+		first = last;
+	}
+	return DD_OK;
+}
+
+dd_status iw3_view_items_set_items(const iw3_array* visible_items, size_t total_count)
 {
 	(void)total_count;
 	iw3_view_state* const s = items_vs();
 	if (s == NULL)
 	{
-		return;
+		return DD_OK;
 	}
 
 	iw3_array prev_selected_paths;
@@ -4890,54 +5123,23 @@ void iw3_view_items_set_items(const iw3_array* visible_items, size_t total_count
 	unbind_fullscreen_strip();
 	ui_unbind(&state.block.view, ID_ITEMS_TILES);
 	thumb_cache_set_ranges((ui_range){0}, (ui_range){0});
-	iw3_listing_clear(&s->listing);
 
-	if (visible_items != NULL && visible_items->count > 0)
+	/* Built aside and swapped in whole, so the order never names a record that was refused. When memory is refused
+	   the listing is left empty rather than showing another folder's items, and the caller fails the load. */
+	iw3_listing next;
+	iw3_listing_init(&next);
+	const dd_status built = build_listing(&next, visible_items);
+	next.generation = s->listing.generation + 1;
+	if (built == DD_OK)
 	{
-		const iw3_folder_item* vis = (const iw3_folder_item*)visible_items->p;
-		for (size_t i = 0; i < visible_items->count; ++i)
-		{
-			iw3_item it;
-			iw3_item_init_from_scan(&it, &vis[i]);
-			(void)iw3_listing_add(&s->listing, &it);
-			uint32_t* order_slot = (uint32_t*)iw3_array_push(&s->listing.order);
-			if (order_slot != NULL)
-			{
-				*order_slot = (uint32_t)i;
-			}
-		}
-
-		const size_t count = s->listing.order.count;
-		size_t first = 0;
-		while (first < count)
-		{
-			const iw3_item* first_item = iw3_listing_at_order(&s->listing, first);
-			const iw3_item_kind kind = first_item != NULL ? first_item->kind : IW3_ITEM_OTHER;
-			size_t last = first + 1;
-			while (last < count)
-			{
-				const iw3_item* cur = iw3_listing_at_order(&s->listing, last);
-				if (cur == NULL || cur->kind != kind)
-				{
-					break;
-				}
-				++last;
-			}
-			iw3_item_group* g = (iw3_item_group*)iw3_array_push(&s->listing.groups);
-			if (g == NULL)
-			{
-				break;
-			}
-			memset(g, 0, sizeof *g);
-			g->key.type = (uint32_t)kind;
-			g->first = (uint32_t)first;
-			g->count = (uint32_t)(last - first);
-			g->icon = (uint32_t)iw3_display_kind_icon(kind);
-			g->title = item_kind_name(kind);
-			const uint32_t bit = UINT32_C(1) << (uint32_t)kind;
-			g->display = (state.detail_kinds & bit) != 0 ? IW3_ITEM_GROUP_DISPLAY_DETAIL : IW3_ITEM_GROUP_DISPLAY_ICONS;
-			first = last;
-		}
+		iw3_listing_free(&s->listing);
+		s->listing = next;
+	}
+	else
+	{
+		iw3_listing_free(&next);
+		iw3_listing_clear(&s->listing);
+		iw3_log(iw3_cs("items"), dd_status_name(built));
 	}
 
 	for (size_t i = 0; i < prev_selected_paths.count; ++i)
@@ -4978,6 +5180,7 @@ void iw3_view_items_set_items(const iw3_array* visible_items, size_t total_count
 	iw3_items_rebuild_properties(s);
 	rebuild_collage(s);
 	iw3_items_rebuild_layout(s);
+	return built;
 }
 
 void iw3_view_items_set_sort(iw3_sort_field field, bool ascending)
@@ -5228,6 +5431,10 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		return UI_DEFAULT;
 
 	case UI_EV_POINTER:
+		if (e->id == 0 && picture_wheel(s, &e->in.input))
+		{
+			return UI_DONE;
+		}
 		if (state.fullscreen_overlay && state.fullscreen_audio_key == 0 && e->in.input.kind == UI_IN_POINTER_MOVE &&
 		    (e->id == 0 || view->capture == e->id))
 		{
@@ -5413,7 +5620,16 @@ static uint32_t items_view_fn(void* app, ui_view* view, const ui_event* e, ui_re
 		iw3_zoom_nav_clear(&state.zoom_nav, &state.block.zoom_viewer);
 		return iw3_items_handle_view_event(s, e, reply);
 
-	case UI_EV_RESIZED: iw3_items_rebuild_layout(s); return UI_DONE;
+	case UI_EV_RESIZED:
+		if (state.pending_splitter_width > 0 && splitter_room() > 0.0f)
+		{
+			iw3_view_items_set_splitter_position(s, state.pending_splitter_width);
+		}
+		else
+		{
+			iw3_items_rebuild_layout(s);
+		}
+		return UI_DONE;
 
 	case UI_EV_THEME: ui_update_view(&state.block.view); return UI_DONE;
 
@@ -5546,6 +5762,7 @@ static ui_view* items_view_ptr(void)
 static void items_activate(iw3_view_state* s, ld_size extent)
 {
 	(void)extent;
+	state.picture_wheel = 0;
 	state.view_state = s;
 	ensure_type_icons();
 	if (s != NULL)
@@ -5669,6 +5886,9 @@ void iw3_view_items_tick(iw3_view_state* s, double time_now)
 		return;
 	}
 	iw3_items_tick_retro(s);
+	/* Sends what a full queue or a failed allocation held back. */
+	pump_image();
+	retry_video_previews();
 	if (iw3_items_collage_active(s))
 	{
 		arrange_collage();

@@ -240,18 +240,19 @@ void iw3_test_photo_geometry(dd_test* t)
 	stack.rotation = 1;
 	stack.crop = (ld_rect){10, 20, 60, 80};
 	stack.brightness = 20;
-	iw3_image* saved = iw3_apply_image_edits(image, &stack, true);
+	iw3_image* saved = iw3_apply_image_edits(image, &stack, true, NULL, iw3_bytes_empty());
 
 	iw3_image_edits geometry_only = stack;
 	geometry_only.crop = (ld_rect){0, 0, 0, 0};
 	iw3_image_edits_reset_color(&geometry_only);
-	iw3_image* frame = iw3_apply_image_edits(image, &geometry_only, false);
+	iw3_image* frame =
+		iw3_apply_image_edits(image, &geometry_only, false, NULL, iw3_bytes_empty());
 
 	iw3_image_edits tail;
 	iw3_image_edits_init(&tail);
 	tail.crop = stack.crop;
 	tail.brightness = stack.brightness;
-	iw3_image* expected = iw3_apply_image_edits(frame, &tail, true);
+	iw3_image* expected = iw3_apply_image_edits(frame, &tail, true, NULL, iw3_bytes_empty());
 	iw3_check(t, saved != NULL && saved->pixels.width == 50 && saved->pixels.height == 60 && me_images_eq(saved, expected),
 	          "the stack consistently applies perspective, quarter turns, crop, then colour");
 
@@ -260,7 +261,8 @@ void iw3_test_photo_geometry(dd_test* t)
 	iw3_preview_source_update(&preview, image, (ld_size){51, 51});
 	const iw3_image_edits scaled = iw3_scaled_edits(
 		&stack, (ld_size){101, 101}, (ld_size){preview.image->pixels.width, preview.image->pixels.height});
-	iw3_image* preview_result = iw3_apply_image_edits(preview.image, &scaled, true);
+	iw3_image* preview_result =
+		iw3_apply_image_edits(preview.image, &scaled, true, NULL, iw3_bytes_empty());
 	iw3_check(t,
 	          scaled.has_perspective && iw3_quad_eq(scaled.perspective, stack.perspective) && preview_result != NULL &&
 	              preview_result->pixels.width > 0 &&

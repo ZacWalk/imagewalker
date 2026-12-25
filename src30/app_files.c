@@ -379,6 +379,22 @@ typedef struct iw3_rotate_res
 	char error[IW3_LINE_CAP];
 } iw3_rotate_res;
 
+static void discard_rotate_res(dd_view_u8 payload)
+{
+	iw3_rotate_res* res = NULL;
+	if (payload.len == sizeof res)
+	{
+		memcpy(&res, payload.p, sizeof res);
+	}
+	if (res != NULL)
+	{
+		dd_free(iw3_alloc(), res, sizeof *res);
+	}
+}
+
+static void on_rotate_ui(dd_view_u8 payload);
+static const iw3_disposable_task rotate_ui_task = {on_rotate_ui, discard_rotate_res};
+
 static void on_rotate_ui(dd_view_u8 payload)
 {
 	if (payload.len != sizeof(iw3_rotate_res*))
@@ -431,7 +447,7 @@ static void on_rotate_worker(dd_view_u8 payload)
 		res->ok = iw3_rotate_image_file(req->path, req->clockwise, true, dd_slice_of(res->error, sizeof res->error));
 	}
 	/* A null result still ends the operation. A refused post means the run has ended. */
-	if (iw3_ui_post(on_rotate_ui, IW3_PAYLOAD(res)) != DD_OK && res != NULL)
+	if (iw3_ui_post_disposable(&rotate_ui_task, IW3_PAYLOAD(res)) != DD_OK && res != NULL)
 	{
 		dd_free(iw3_alloc(), res, sizeof *res);
 	}
@@ -552,6 +568,22 @@ typedef struct iw3_rename_res
 	char error[IW3_LINE_CAP];
 } iw3_rename_res;
 
+static void discard_rename_res(dd_view_u8 payload)
+{
+	iw3_rename_res* res = NULL;
+	if (payload.len == sizeof res)
+	{
+		memcpy(&res, payload.p, sizeof res);
+	}
+	if (res != NULL)
+	{
+		dd_free(iw3_alloc(), res, sizeof *res);
+	}
+}
+
+static void on_rename_ui(dd_view_u8 payload);
+static const iw3_disposable_task rename_ui_task = {on_rename_ui, discard_rename_res};
+
 static void on_rename_ui(dd_view_u8 payload)
 {
 	if (payload.len != sizeof(iw3_rename_res*))
@@ -632,7 +664,7 @@ static void on_rename_worker(dd_view_u8 payload)
 		}
 	}
 
-	if (iw3_ui_post(on_rename_ui, IW3_PAYLOAD(res)) != DD_OK)
+	if (iw3_ui_post_disposable(&rename_ui_task, IW3_PAYLOAD(res)) != DD_OK)
 	{
 		dd_free(iw3_alloc(), res, sizeof *res);
 	}
@@ -1084,6 +1116,22 @@ static void discard_xfer_selection(dd_view_u8 payload)
 	free_xfer_selection(msg);
 }
 
+static void discard_xfer_select_ui(dd_view_u8 payload)
+{
+	iw3_xfer_select_msg* msg = NULL;
+	if (payload.len == sizeof msg)
+	{
+		memcpy(&msg, payload.p, sizeof msg);
+	}
+	if (msg != NULL)
+	{
+		free_xfer_selection(msg);
+	}
+}
+
+static void on_xfer_select_ui(dd_view_u8 payload);
+static const iw3_disposable_task xfer_select_ui_task = {on_xfer_select_ui, discard_xfer_select_ui};
+
 static void on_xfer_select_ui(dd_view_u8 payload)
 {
 	if (payload.len != sizeof(iw3_xfer_select_msg*))
@@ -1145,7 +1193,7 @@ static void on_xfer_select_folder_worker(dd_view_u8 payload)
 	{
 		return;
 	}
-	if (iw3_ui_post(on_xfer_select_ui, IW3_PAYLOAD(msg)) != DD_OK)
+	if (iw3_ui_post_disposable(&xfer_select_ui_task, IW3_PAYLOAD(msg)) != DD_OK)
 	{
 		free_xfer_selection(msg);
 	}
@@ -1295,14 +1343,8 @@ static bool parents_unchanged(const iw3_array* parents, bool allow_content)
 	return true;
 }
 
-/* Hands the report, or a null one when it could not be allocated, to the UI, which frees it and ends the operation.
-   A refused post leaves no window to tell, so the report is freed here. */
-static void post_xfer_done(iw3_xfer_done_msg* msg)
+static void free_xfer_done(iw3_xfer_done_msg* msg)
 {
-	if (iw3_ui_post(on_xfer_done_ui, IW3_PAYLOAD(msg)) == DD_OK || msg == NULL)
-	{
-		return;
-	}
 	if (msg->results != NULL)
 	{
 		iw3_array_free(msg->results);
@@ -1314,6 +1356,31 @@ static void post_xfer_done(iw3_xfer_done_msg* msg)
 		dd_free(iw3_alloc(), msg->transferred, sizeof(iw3_array));
 	}
 	dd_free(iw3_alloc(), msg, sizeof *msg);
+}
+
+static void discard_xfer_done(dd_view_u8 payload)
+{
+	iw3_xfer_done_msg* msg = NULL;
+	if (payload.len == sizeof msg)
+	{
+		memcpy(&msg, payload.p, sizeof msg);
+	}
+	if (msg != NULL)
+	{
+		free_xfer_done(msg);
+	}
+}
+
+static const iw3_disposable_task xfer_done_ui_task = {on_xfer_done_ui, discard_xfer_done};
+
+/* Hands the report, or a null one when it could not be allocated, to the UI, which frees it and ends the operation.
+   A refused post leaves no window to tell, so the report is freed here, and one dropped unrun is freed by its discard. */
+static void post_xfer_done(iw3_xfer_done_msg* msg)
+{
+	if (iw3_ui_post_disposable(&xfer_done_ui_task, IW3_PAYLOAD(msg)) != DD_OK && msg != NULL)
+	{
+		free_xfer_done(msg);
+	}
 }
 
 static void on_xfer_worker(dd_view_u8 payload)

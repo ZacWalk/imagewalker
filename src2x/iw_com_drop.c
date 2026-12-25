@@ -232,7 +232,8 @@ static const iw_drop_kind folder_kind = {folder_enter, folder_over, folder_leave
 
 /* ---- The folder tree's rules (shelltree.h) ------------------------------------------------------------------------------ */
 
-/* The tree keeps the shell's target when it refuses the drag, and it has no internal moves or refusals. */
+/* The tree has no internal moves or refusals. A shell target that refuses the drag is released without a DragLeave and
+   gets no DragOver or Drop; the item stays highlighted, and the drag shows no effect until it reaches another item. */
 static HRESULT tree_over(iw_drop_target* t, DWORD keys, POINTL at, DWORD* effect)
 {
 	iw_drag_session* s = t->session;
@@ -251,6 +252,7 @@ static HRESULT tree_over(iw_drop_target* t, DWORD keys, POINTL at, DWORD* effect
 		{
 			const HRESULT hr = IDropTarget_DragEnter(t->shell, t->data, keys, at, effect);
 			if (SUCCEEDED(hr)) return hr;
+			drop_shell(t);
 		}
 	}
 	if (t->shell != NULL) return IDropTarget_DragOver(t->shell, keys, at, effect);

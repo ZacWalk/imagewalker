@@ -354,6 +354,10 @@ void iw_ui_post_call(const iw_ui_call* call);
 bool iw_frame_plan_placement(const WINDOWPLACEMENT* saved, bool has_saved, int show, int screen_width,
                              int screen_height, WINDOWPLACEMENT* out);
 
+/* A saved rectangle that lies on no screen, as when its monitor is gone, moved into the work area of the nearest one:
+   cut to the work area's size, then shifted until it lies inside it. Pure, so the tests can check it hidden. */
+RECT iw_frame_fit_work_area(RECT rect, RECT work);
+
 /* Entry points one package calls in another ------------------------------------------------------------------------- */
 
 /* The message box every legacy prompt uses: caption "ImageWalker" unless given, owned by owner (null for the start-up

@@ -284,8 +284,10 @@ static bool iw_normal_view_pre_translate(iw_view* view, MSG* msg)
 static bool iw_normal_view_history(int32_t delta)
 {
 	iw_wstring path = {L"", 0};
+	const int32_t from = app.nav.history_pos;
 	if (!iw_nav_history_move(&app.nav, delta, &path)) return false;
-	iw_frame_open_folder(path);
+	/* A folder that cannot be opened leaves the history where it was, on the folder still shown. */
+	if (!iw_frame_open_folder(path)) app.nav.history_pos = from;
 	return true;
 }
 

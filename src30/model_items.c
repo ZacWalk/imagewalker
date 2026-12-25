@@ -578,39 +578,74 @@ static void collection_recount(iw3_collection_state* self)
 	}
 }
 
+static bool collection_shows(const iw3_collection_state* self, const iw3_folder_item* item)
+{
+	return (!self->photos_only || item->kind == IW3_ITEM_IMAGE) &&
+	       (!self->videos_only || item->kind == IW3_ITEM_VIDEO) && (!self->audio_only || item->kind == IW3_ITEM_AUDIO);
+}
+
+/* The items of items the filters show, into out (initialised here): all or nothing. */
+static dd_status collection_filter_into(const iw3_collection_state* self, const iw3_array* items, iw3_array* out)
+{
+	iw3_array_init(out, sizeof(iw3_folder_item));
+	if (items->count == 0)
+	{
+		return DD_OK;
+	}
+	const dd_status st = iw3_array_reserve(out, items->count);
+	if (st != DD_OK)
+	{
+		return st;
+	}
+	for (size_t i = 0; i < items->count; ++i)
+	{
+		const iw3_folder_item* item = (const iw3_folder_item*)iw3_array_at(items, i);
+		if (collection_shows(self, item))
+		{
+			*(iw3_folder_item*)iw3_array_push(out) = *item;
+		}
+	}
+	return DD_OK;
+}
+
+/* Sorts the items and refilters them, or, when memory is refused, leaves both lists as they were: the visible items
+   then still match an order the items once had, never half a filter. */
+static dd_status collection_sort_filter(iw3_collection_state* self, bool sort)
+{
+	if (sort)
+	{
+		const dd_status sorted = iw3_sort_items(&self->items, self->sort_field, self->sort_ascending);
+		if (sorted != DD_OK)
+		{
+			return sorted;
+		}
+	}
+	iw3_array visible;
+	const dd_status st = collection_filter_into(self, &self->items, &visible);
+	if (st != DD_OK)
+	{
+		iw3_array_free(&visible);
+		return st;
+	}
+	iw3_array_free(&self->visible_items);
+	self->visible_items = visible;
+	return DD_OK;
+}
+
 static void collection_sort(iw3_collection_state* self)
 {
-	iw3_sort_items(&self->items, self->sort_field, self->sort_ascending);
 	collection_recount(self);
+	if (collection_sort_filter(self, true) != DD_OK)
+	{
+		iw3_log(iw3_cs("collection"), iw3_cs("Could not sort the items: out of memory."));
+	}
 }
 
 static void collection_filter(iw3_collection_state* self)
 {
-	iw3_array_clear(&self->visible_items);
-	if (self->items.count > 0)
+	if (collection_sort_filter(self, false) != DD_OK)
 	{
-		(void)iw3_array_reserve(&self->visible_items, self->items.count);
-	}
-	for (size_t i = 0; i < self->items.count; ++i)
-	{
-		const iw3_folder_item* item = (const iw3_folder_item*)iw3_array_at(&self->items, i);
-		if (self->photos_only && item->kind != IW3_ITEM_IMAGE)
-		{
-			continue;
-		}
-		if (self->videos_only && item->kind != IW3_ITEM_VIDEO)
-		{
-			continue;
-		}
-		if (self->audio_only && item->kind != IW3_ITEM_AUDIO)
-		{
-			continue;
-		}
-		iw3_folder_item* dst = (iw3_folder_item*)iw3_array_push(&self->visible_items);
-		if (dst != NULL)
-		{
-			*dst = *item;
-		}
+		iw3_log(iw3_cs("collection"), iw3_cs("Could not filter the items: out of memory."));
 	}
 }
 
@@ -681,15 +716,33 @@ dd_status iw3_collection_state_set_items(iw3_collection_state* self, const iw3_a
 	{
 		return DD_INVALID_ARGUMENT;
 	}
-	const dd_status st = iw3_array_copy(&self->items, scan_items);
+	/* Built aside and swapped in whole: refused memory leaves the collection as it was. */
+	iw3_array items;
+	iw3_array_init(&items, sizeof(iw3_folder_item));
+	iw3_array visible;
+	iw3_array_init(&visible, sizeof(iw3_folder_item));
+	dd_status st = iw3_array_copy(&items, scan_items);
+	if (st == DD_OK)
+	{
+		st = iw3_sort_items(&items, self->sort_field, self->sort_ascending);
+	}
+	if (st == DD_OK)
+	{
+		st = collection_filter_into(self, &items, &visible);
+	}
 	if (st != DD_OK)
 	{
+		iw3_array_free(&items);
+		iw3_array_free(&visible);
 		return st;
 	}
+	iw3_array_free(&self->items);
+	iw3_array_free(&self->visible_items);
+	self->items = items;
+	self->visible_items = visible;
+	collection_recount(self);
 	self->load_state = IW3_LOAD_READY;
 	self->load_error = DD_OK;
-	collection_sort(self);
-	collection_filter(self);
 	return DD_OK;
 }
 
@@ -715,7 +768,6 @@ void iw3_collection_state_set_sort(iw3_collection_state* self, iw3_sort_field fi
 	self->sort_field = field;
 	self->sort_ascending = ascending;
 	collection_sort(self);
-	collection_filter(self);
 }
 
 void iw3_collection_state_set_photos_only(iw3_collection_state* self, bool photos_only)
@@ -786,7 +838,6 @@ void iw3_collection_state_resort(iw3_collection_state* self)
 		return;
 	}
 	collection_sort(self);
-	collection_filter(self);
 }
 
 bool iw3_collection_state_set_dimensions(iw3_collection_state* self, dd_string path, int32_t width, int32_t height)

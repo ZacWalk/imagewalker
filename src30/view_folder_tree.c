@@ -5,7 +5,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-// Purpose: The lazily listed folder tree model (FolderTree.cpp) and its UI_TREE view in ImageWalker's left slot.
+// Purpose: The lazily listed folder tree model (FolderTree.cpp) and its UI_LIST (UI_LIST_TREE) view in ImageWalker's left slot.
 
 #include "view_folder_tree.h"
 
@@ -956,12 +956,12 @@ dd_status iw3_list_subfolders(dd_string folder, const iw3_cancel* cancel, uint64
 	return iw3_array_sort(out, compare_folders, NULL);
 }
 
-/* ---- View state & UI_TREE binding ---------------------------------------------------------------------------- */
+/* ---- View state & UI_LIST (tree) binding --------------------------------------------------------------------- */
 
 typedef struct iw3_folder_tree_view_state
 {
 	ui_view view;
-	ui_tree_state tree;
+	ui_list_state tree;
 } iw3_folder_tree_view_state;
 
 typedef struct iw3_folder_tree_module_state
@@ -973,8 +973,8 @@ typedef struct iw3_folder_tree_module_state
 
 // clang-format off
 static const ui_def folder_tree_def[] = {
-	{.kind = UI_TREE, .id = ID_FOLDER_TREE, .grow = 1, .state = offsetof(iw3_folder_tree_view_state, tree),
-	 .flags = UI_DROP | UI_FOCUSABLE | UI_SCROLL_SPLIT_RAIL}
+	{.kind = UI_LIST, .id = ID_FOLDER_TREE, .style = UI_LIST_TREE, .grow = 1,
+	 .state = offsetof(iw3_folder_tree_view_state, tree), .flags = UI_DROP | UI_FOCUSABLE | UI_SCROLL_SPLIT_RAIL}
 };
 
 static const ui_field folder_tree_fields[] = {
@@ -1103,6 +1103,22 @@ static void set_drives(iw3_folder_view roots)
 	tree_bind();
 }
 
+static void discard_folder_list(dd_view_u8 payload)
+{
+	if (payload.len != sizeof(iw3_folder_list_payload))
+	{
+		return;
+	}
+	iw3_folder_list_payload p;
+	memcpy(&p, payload.p, sizeof p);
+	free_folders(p.folders);
+}
+
+static void ui_apply_roots(dd_view_u8 payload);
+static void ui_apply_subfolders(dd_view_u8 payload);
+static const iw3_disposable_task apply_roots_task = {ui_apply_roots, discard_folder_list};
+static const iw3_disposable_task apply_subfolders_task = {ui_apply_subfolders, discard_folder_list};
+
 static void ui_apply_roots(dd_view_u8 payload)
 {
 	if (payload.len != sizeof(iw3_folder_list_payload))
@@ -1140,7 +1156,7 @@ static void worker_list_roots(dd_view_u8 payload)
 		return;
 	}
 	const iw3_folder_list_payload out = {.folders = folders, .generation = req.generation};
-	if (iw3_ui_post(ui_apply_roots, IW3_PAYLOAD(out)) != DD_OK)
+	if (iw3_ui_post_disposable(&apply_roots_task, IW3_PAYLOAD(out)) != DD_OK)
 	{
 		free_folders(folders);
 	}
@@ -1209,7 +1225,7 @@ static void worker_list_subfolders(dd_view_u8 payload)
 
 	/* Posted even without a listing, so the folder is closed again rather than left listing. */
 	const iw3_folder_list_payload out = {.folders = folders, .generation = req.generation, .folder = req.folder};
-	if (iw3_ui_post(ui_apply_subfolders, IW3_PAYLOAD(out)) != DD_OK)
+	if (iw3_ui_post_disposable(&apply_subfolders_task, IW3_PAYLOAD(out)) != DD_OK)
 	{
 		free_folders(folders);
 	}
@@ -1472,7 +1488,7 @@ void iw3_folder_tree_set_request_for_tests(iw3_folder_list_request_fn* fn, void*
 	state.model.request_ctx = fn != NULL ? ctx : NULL;
 }
 
-const ui_tree_state* iw3_folder_tree_ui_state_for_tests(void)
+const ui_list_state* iw3_folder_tree_ui_state_for_tests(void)
 {
 	return &tree_view.tree;
 }

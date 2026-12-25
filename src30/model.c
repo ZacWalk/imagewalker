@@ -1599,6 +1599,15 @@ void iw3_view_state_reset(void)
 	g_view_state_inited = true;
 }
 
+void iw3_view_state_release(void)
+{
+	if (g_view_state_inited)
+	{
+		iw3_view_state_free(&g_view_state);
+		g_view_state_inited = false;
+	}
+}
+
 void iw3_view_state_init(iw3_view_state* self, struct iw3_av_player* player)
 {
 	if (self == NULL)

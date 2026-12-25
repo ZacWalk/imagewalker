@@ -61,6 +61,7 @@ iw3_file_encode_params iw3_file_encode_params_default(void)
 	iw3_file_encode_params p;
 	memset(&p, 0, sizeof p);
 	p.quality = 85;
+	p.bit_depth = 10;
 	p.gain_map.metadata = lf_gain_map_metadata_default();
 	return p;
 }
@@ -868,6 +869,137 @@ static void encode_note_cb(void* ctx, dd_string text)
 	iw3_log(iw3_cs("encode"), text);
 }
 
+static uint32_t png_crc_byte(uint32_t crc, uint8_t byte)
+{
+	crc ^= byte;
+	for (int32_t bit = 0; bit < 8; ++bit)
+	{
+		crc = (crc >> 1) ^ ((crc & 1u) != 0 ? UINT32_C(0xedb88320) : 0u);
+	}
+	return crc;
+}
+
+static uint32_t png_crc_update(uint32_t crc, dd_view_u8 bytes)
+{
+	for (size_t i = 0; i < bytes.len; ++i)
+	{
+		crc = png_crc_byte(crc, bytes.p[i]);
+	}
+	return crc;
+}
+
+static bool png_append_u32(iw3_array* bytes, uint32_t value)
+{
+	const uint8_t out[4] = {(uint8_t)(value >> 24), (uint8_t)(value >> 16), (uint8_t)(value >> 8), (uint8_t)value};
+	return iw3_array_append(bytes, dd_view_of(out, sizeof out)) == DD_OK;
+}
+
+static bool png_append_raw_text(iw3_array* extra, dd_view_u8 type_and_data)
+{
+	static const uint8_t png_text_type[] = {'t', 'E', 'X', 't'};
+	static const uint8_t png_itext_type[] = {'i', 'T', 'X', 't'};
+	if (type_and_data.len < 6 ||
+	    (memcmp(type_and_data.p, png_text_type, 4) != 0 && memcmp(type_and_data.p, png_itext_type, 4) != 0) ||
+	    type_and_data.len - 4 > UINT32_MAX)
+	{
+		return false;
+	}
+	const size_t old_count = extra->count;
+	const uint32_t data_size = (uint32_t)(type_and_data.len - 4);
+	uint32_t crc = png_crc_update(UINT32_MAX, type_and_data);
+	crc ^= UINT32_MAX;
+	if (!png_append_u32(extra, data_size) || iw3_array_append(extra, type_and_data) != DD_OK ||
+	    !png_append_u32(extra, crc))
+	{
+		extra->count = old_count;
+		return false;
+	}
+	return true;
+}
+
+static bool png_append_named_text(iw3_array* extra, const char* keyword, dd_view_u8 text)
+{
+	static const uint8_t png_text_type[] = {'t', 'E', 'X', 't'};
+	const size_t keyword_len = strlen(keyword);
+	size_t data_size = 0;
+	if (!dd_add_size(keyword_len, 1, &data_size) || !dd_add_size(data_size, text.len, &data_size) ||
+	    data_size > UINT32_MAX)
+	{
+		return false;
+	}
+	const size_t old_count = extra->count;
+	const dd_view_u8 key = dd_view_u8_make((const uint8_t*)keyword, keyword_len);
+	uint32_t crc = png_crc_update(UINT32_MAX, dd_view_of(png_text_type, sizeof png_text_type));
+	crc = png_crc_update(crc, key);
+	crc = png_crc_byte(crc, 0);
+	crc = png_crc_update(crc, text);
+	crc ^= UINT32_MAX;
+	const uint8_t zero = 0;
+	if (!png_append_u32(extra, (uint32_t)data_size) ||
+	    iw3_array_append(extra, dd_view_of(png_text_type, sizeof png_text_type)) != DD_OK ||
+	    iw3_array_append(extra, key) != DD_OK || iw3_array_append(extra, dd_view_u8_make(&zero, 1)) != DD_OK ||
+	    iw3_array_append(extra, text) != DD_OK || !png_append_u32(extra, crc))
+	{
+		extra->count = old_count;
+		return false;
+	}
+	return true;
+}
+
+static size_t png_iend_offset(dd_view_u8 png)
+{
+	static const uint8_t signature[8] = {137, 80, 78, 71, 13, 10, 26, 10};
+	if (png.len < sizeof signature || memcmp(png.p, signature, sizeof signature) != 0)
+	{
+		return SIZE_MAX;
+	}
+	for (size_t pos = sizeof signature; pos + 12 <= png.len;)
+	{
+		const uint32_t length = ((uint32_t)png.p[pos] << 24) | ((uint32_t)png.p[pos + 1] << 16) |
+		                        ((uint32_t)png.p[pos + 2] << 8) | (uint32_t)png.p[pos + 3];
+		size_t chunk = 0;
+		if (!dd_add_size((size_t)length, 12, &chunk))
+		{
+			return SIZE_MAX;
+		}
+		if (chunk > png.len - pos)
+		{
+			return SIZE_MAX;
+		}
+		if (memcmp(png.p + pos + 4, "IEND", 4) == 0)
+		{
+			return pos;
+		}
+		pos += chunk;
+	}
+	return SIZE_MAX;
+}
+
+static const iw3_encoded_image* png_with_extra_chunks(const iw3_encoded_image* encoded, dd_view_u8 extra)
+{
+	if (encoded == NULL || extra.len == 0)
+	{
+		return NULL;
+	}
+	const dd_view_u8 png = iw3_encoded_image_data(encoded);
+	const size_t iend = png_iend_offset(png);
+	size_t output_size = 0;
+	iw3_array output;
+	iw3_array_init(&output, 1);
+	if (iend == SIZE_MAX || !dd_add_size(png.len, extra.len, &output_size) ||
+	    iw3_array_reserve(&output, output_size) != DD_OK ||
+	    iw3_array_append(&output, dd_view_u8_make(png.p, iend)) != DD_OK || iw3_array_append(&output, extra) != DD_OK ||
+	    iw3_array_append(&output, dd_view_u8_make(png.p + iend, png.len - iend)) != DD_OK)
+	{
+		iw3_array_free(&output);
+		return NULL;
+	}
+	const iw3_encoded_image* result = iw3_encoded_image_make(iw3_array_bytes(&output), encoded->dimensions,
+	                                                         encoded->format, encoded->orientation);
+	iw3_array_free(&output);
+	return result;
+}
+
 const iw3_encoded_image* iw3_save_surface(iw3_image_save_format format, const iw3_image* surface,
                                           const lf_embedded_metadata* metadata, const iw3_file_encode_params* params,
                                           dd_error* error)
@@ -883,6 +1015,19 @@ const iw3_encoded_image* iw3_save_surface(iw3_image_save_format format, const iw
 	}
 	const iw3_file_encode_params defaults = iw3_file_encode_params_default();
 	const iw3_file_encode_params* p = params != NULL ? params : &defaults;
+	lf_embedded_metadata supplied_metadata;
+	memset(&supplied_metadata, 0, sizeof supplied_metadata);
+	if (metadata != NULL)
+	{
+		supplied_metadata = *metadata;
+	}
+	if (p->has_hdr)
+	{
+		supplied_metadata.has_hdr = true;
+		supplied_metadata.hdr = p->hdr;
+		supplied_metadata.icc = iw3_bytes_empty();
+	}
+	metadata = &supplied_metadata;
 
 	dd_image_view view = iw3_image_view(surface);
 	if (view.format == DD_PIXEL_BGRA8 && !surface_has_alpha(surface))
@@ -958,6 +1103,13 @@ const iw3_encoded_image* iw3_save_surface(iw3_image_save_format format, const iw
 		lf_avif_options aopts = lf_avif_options_default();
 		aopts.quality = quality;
 		aopts.lossless = p->lossless;
+		aopts.bit_depth = p->bit_depth >= 12 ? 12 : 10;
+		if (p->has_gain_map && p->gain_map.pixels != NULL && !p->has_hdr)
+		{
+			aopts.has_gain_map = true;
+			aopts.gain_map.image = iw3_image_view(p->gain_map.pixels);
+			aopts.gain_map.metadata = p->gain_map.metadata;
+		}
 		st = lf_encode_avif(&view, metadata, &aopts, iw3_alloc(), &scratch, &writer, &notes, err);
 		break;
 	}
@@ -1020,6 +1172,9 @@ bool iw3_save_image(const iw3_image* image, dd_string path, iw3_image_save_forma
 	bool scan_allocated = false;
 	iw3_array exif_copy;
 	iw3_array_init(&exif_copy, sizeof(uint8_t));
+	iw3_array png_extra;
+	iw3_array_init(&png_extra, sizeof(uint8_t));
+	bool png_extra_failed = false;
 
 	lf_embedded_metadata metadata;
 	memset(&metadata, 0, sizeof metadata);
@@ -1072,6 +1227,12 @@ bool iw3_save_image(const iw3_image* image, dd_string path, iw3_image_save_forma
 			dd_arena_free(&scratch);
 			sys_file_close(&sf);
 		}
+	}
+	if (p->has_hdr)
+	{
+		metadata.has_hdr = true;
+		metadata.hdr = p->hdr;
+		metadata.icc = iw3_bytes_empty();
 	}
 
 	const iw3_encoded_image* encoded = NULL;
@@ -1157,60 +1318,87 @@ bool iw3_save_image(const iw3_image* image, dd_string path, iw3_image_save_forma
 			sys_file_close(&sf);
 			if (dst == DD_OK && keeper.document.metadata.len > 0)
 			{
-				iw3_array kept;
-				iw3_array_init(&kept, sizeof(lf_decoded_metadata));
-				for (size_t i = 0; i < keeper.document.metadata.len; ++i)
+				const bool wide_png = format == IW3_SAVE_PNG && draw_pixel_is_wide(image->pixels.format);
+				for (size_t i = 0; i < keeper.document.metadata.len && wide_png && !png_extra_failed; ++i)
 				{
 					const lf_decoded_metadata* m = &keeper.document.metadata.p[i];
-					if (m->kind == LF_DOCUMENT_METADATA_SOURCE_ICC ||
-					    (m->kind == LF_DOCUMENT_METADATA_ICC && !lf_icc_declares_rgb(m->bytes)))
+					switch (m->kind)
 					{
-						continue;
-					}
-					lf_decoded_metadata* slot = (lf_decoded_metadata*)iw3_array_push(&kept);
-					if (slot != NULL)
-					{
-						*slot = *m;
+					case LF_DOCUMENT_METADATA_PNG_TEXT:
+						png_extra_failed = !png_append_raw_text(&png_extra, m->bytes);
+						break;
+					case LF_DOCUMENT_METADATA_AUTHOR:
+						png_extra_failed = !png_append_named_text(&png_extra, "Author", m->bytes);
+						break;
+					case LF_DOCUMENT_METADATA_COMMENT:
+						png_extra_failed = !png_append_named_text(&png_extra, "Comment", m->bytes);
+						break;
+					case LF_DOCUMENT_METADATA_EXIF:
+					case LF_DOCUMENT_METADATA_IPTC:
+					case LF_DOCUMENT_METADATA_XMP:
+					case LF_DOCUMENT_METADATA_ICC:
+					case LF_DOCUMENT_METADATA_SOURCE_ICC:
+					case LF_DOCUMENT_METADATA_PHOTOSHOP: break;
 					}
 				}
-				const lf_document_storage storage = (image->pixels.format == DD_PIXEL_BGRA8 && surface_has_alpha(image))
-				                                        ? LF_DOCUMENT_STORAGE_BGRA32
-				                                        : LF_DOCUMENT_STORAGE_BGRX32;
-				const lf_decoded_frame frame = {.width = (uint32_t)image->pixels.width,
-				                                .height = (uint32_t)image->pixels.height,
-				                                .storage = storage,
-				                                .stride = (size_t)image->pixels.stride,
-				                                .pixels = dd_view_u8_make(image->pixels.pixels,
-				                                                          (size_t)image->pixels.height *
-				                                                              (size_t)image->pixels.stride)};
-				const lf_decoded_document doc = {.info = {.width = frame.width,
-				                                          .height = frame.height,
-				                                          .storage = storage,
-				                                          .bits_per_pixel = 32,
-				                                          .frames = 1},
-				                                 .frames = {&frame, 1},
-				                                 .metadata = {(const lf_decoded_metadata*)kept.p, kept.count}};
-				dd_arena out_arena;
-				dd_arena_init_growable(&out_arena, iw3_alloc(), 16384);
-				dd_memory_file mf;
-				dd_memory_file_growable(&mf, &out_arena);
-				const dd_file_writer writer = dd_memory_file_writer(&mf);
-				lf_document_encode_options enc_opts = lf_document_encode_options_default();
-				enc_opts.quality = iw3_clamp_i32(p->quality, 1, 100);
-				enc_opts.reset_orientation_metadata = true;
-				lf_note_sink notes = {encode_note_cb, NULL};
-				dd_error enc_err = {0};
-				if (lf_encode_document(&doc, lf_fmt, &enc_opts, iw3_alloc(), &scratch, &writer, &notes, &enc_err) ==
-				    DD_OK)
+				if (draw_pixel_is_packed(image->pixels.format))
 				{
-					const iw3_image_format iw_fmt = format == IW3_SAVE_PNG ? IW3_IMAGE_FORMAT_PNG
-					                                                       : IW3_IMAGE_FORMAT_UNKNOWN;
-					encoded = iw3_encoded_image_make(dd_memory_file_bytes(&mf),
-					                                 (ld_size){image->pixels.width, image->pixels.height}, iw_fmt,
-					                                 image->orientation);
+					iw3_array kept;
+					iw3_array_init(&kept, sizeof(lf_decoded_metadata));
+					for (size_t i = 0; i < keeper.document.metadata.len; ++i)
+					{
+						const lf_decoded_metadata* m = &keeper.document.metadata.p[i];
+						if (m->kind == LF_DOCUMENT_METADATA_SOURCE_ICC ||
+						    (m->kind == LF_DOCUMENT_METADATA_ICC && !lf_icc_declares_rgb(m->bytes)))
+						{
+							continue;
+						}
+						lf_decoded_metadata* slot = (lf_decoded_metadata*)iw3_array_push(&kept);
+						if (slot != NULL)
+						{
+							*slot = *m;
+						}
+					}
+					const lf_document_storage storage = (image->pixels.format == DD_PIXEL_BGRA8 &&
+					                                     surface_has_alpha(image))
+					                                        ? LF_DOCUMENT_STORAGE_BGRA32
+					                                        : LF_DOCUMENT_STORAGE_BGRX32;
+					const lf_decoded_frame frame = {.width = (uint32_t)image->pixels.width,
+					                                .height = (uint32_t)image->pixels.height,
+					                                .storage = storage,
+					                                .stride = (size_t)image->pixels.stride,
+					                                .pixels = dd_view_u8_make(image->pixels.pixels,
+					                                                          (size_t)image->pixels.height *
+					                                                              (size_t)image->pixels.stride)};
+					const lf_decoded_document doc = {.info = {.width = frame.width,
+					                                          .height = frame.height,
+					                                          .storage = storage,
+					                                          .bits_per_pixel = 32,
+					                                          .frames = 1},
+					                                 .frames = {&frame, 1},
+					                                 .metadata = {(const lf_decoded_metadata*)kept.p, kept.count}};
+					dd_arena out_arena;
+					dd_arena_init_growable(&out_arena, iw3_alloc(), 16384);
+					dd_memory_file mf;
+					dd_memory_file_growable(&mf, &out_arena);
+					const dd_file_writer writer = dd_memory_file_writer(&mf);
+					lf_document_encode_options enc_opts = lf_document_encode_options_default();
+					enc_opts.quality = iw3_clamp_i32(p->quality, 1, 100);
+					enc_opts.reset_orientation_metadata = true;
+					lf_note_sink notes = {encode_note_cb, NULL};
+					dd_error enc_err = {0};
+					if (lf_encode_document(&doc, lf_fmt, &enc_opts, iw3_alloc(), &scratch, &writer, &notes, &enc_err) ==
+					    DD_OK)
+					{
+						const iw3_image_format iw_fmt = format == IW3_SAVE_PNG ? IW3_IMAGE_FORMAT_PNG
+						                                                       : IW3_IMAGE_FORMAT_UNKNOWN;
+						encoded = iw3_encoded_image_make(dd_memory_file_bytes(&mf),
+						                                 (ld_size){image->pixels.width, image->pixels.height}, iw_fmt,
+						                                 image->orientation);
+					}
+					dd_arena_free(&out_arena);
+					iw3_array_free(&kept);
 				}
-				dd_arena_free(&out_arena);
-				iw3_array_free(&kept);
 			}
 			dd_arena_free(&scratch);
 			dd_arena_free(&meta_arena);
@@ -1220,7 +1408,19 @@ bool iw3_save_image(const iw3_image* image, dd_string path, iw3_image_save_forma
 	{
 		encoded = iw3_save_surface(format, image, &metadata, p, NULL);
 	}
+	if (png_extra_failed)
+	{
+		iw3_encoded_image_release(encoded);
+		encoded = NULL;
+	}
+	else if (encoded != NULL && format == IW3_SAVE_PNG && png_extra.count != 0)
+	{
+		const iw3_encoded_image* with_extra = png_with_extra_chunks(encoded, iw3_array_bytes(&png_extra));
+		iw3_encoded_image_release(encoded);
+		encoded = with_extra;
+	}
 	iw3_array_free(&exif_copy);
+	iw3_array_free(&png_extra);
 	if (scan_allocated && scan != NULL)
 	{
 		dd_block_free(&scan->block, scan_alloc);

@@ -239,6 +239,7 @@ typedef enum iw3_carry_metadata
 typedef struct iw3_file_encode_params
 {
 	int32_t quality;
+	int32_t bit_depth;
 	bool lossless;
 	iw3_carry_metadata carry;
 	dd_string metadata_source; /* path to source file for metadata carry */
@@ -294,8 +295,9 @@ dd_status iw3_scan_folder_items(dd_string folder, const iw3_cancel* cancel, uint
 dd_status iw3_scan_folder(dd_string folder, const iw3_cancel* cancel, uint32_t cancel_gen,
                           iw3_scan_progress_fn* progress, void* progress_ctx, iw3_array* out);
 
-/* Sorts an iw3_array of iw3_folder_item by group_rank then field. */
-void iw3_sort_items(iw3_array* items, iw3_sort_field field, bool ascending);
+/* Sorts an iw3_array of iw3_folder_item by group_rank then field. DD_NO_MEMORY, the order unchanged, when the sort's
+   scratch is refused. */
+dd_status iw3_sort_items(iw3_array* items, iw3_sort_field field, bool ascending);
 
 /* ---- Snapshots, attributes, digests -------------------------------------------------------------------------- */
 
@@ -309,6 +311,8 @@ uint32_t iw3_file_crc32c(dd_string path, const iw3_cancel* cancel, uint32_t canc
 
 iw3_item_metadata iw3_read_metadata(dd_string path);
 dd_string iw3_read_colour_profile(dd_string path, dd_slice_u8 out);
+/* Copies the embedded RGB ICC profile into out, or leaves it empty when none exists. */
+dd_status iw3_read_colour_profile_bytes(dd_string path, iw3_array* out);
 bool iw3_read_dimensions(dd_string path, int32_t* width, int32_t* height);
 dd_orientation iw3_read_orientation(dd_string path);
 
@@ -323,6 +327,7 @@ iw3_image* iw3_downsample_bgra_2x(const iw3_image* image);
 /* Decodes image at path into a new retained iw3_image* (refs 1), or NULL. */
 iw3_image* iw3_load_image(dd_string path);
 iw3_image* iw3_load_image_for_area(dd_string path, int32_t max_width, int32_t max_height);
+iw3_image* iw3_load_image_for_edit(dd_string path, iw3_picture_signal* signal);
 iw3_image* iw3_load_shown_image(dd_string path, int32_t max_width, int32_t max_height);
 /* Fits within positive bounds after decoding, preserving aspect ratio and never enlarging. */
 iw3_image* iw3_load_thumbnail(dd_string path, int32_t max_width, int32_t max_height);
